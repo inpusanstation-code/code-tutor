@@ -21,6 +21,7 @@ from pathlib import Path
 
 import webview
 
+import keystore
 import ladder
 import ladder_pdf
 import modviz
@@ -193,10 +194,32 @@ def init_db():
             c.execute("ALTER TABLE qa ADD COLUMN sel TEXT")
 
 
+def _read_cfg_file():
+    return json.loads(CFG_PATH.read_text(encoding="utf-8")) if CFG_PATH.exists() else {}
+
+
+def _write_cfg_file(d):
+    """설정 파일 쓰기 — API 키는 절대 파일에 쓰지 않는다 (자격 증명 관리자에 따로 보관)."""
+    d = {k: v for k, v in d.items() if k not in keystore.SECRETS}
+    CFG_PATH.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def load_cfg():
-    cfg = dict(DEFAULT_CFG)
-    if CFG_PATH.exists():
-        cfg.update(json.loads(CFG_PATH.read_text(encoding="utf-8")))
+    """프로그램 안에서 쓰는 설정 (API 키 포함). 화면에는 Api.get_config()로 키를 뺀 것만 보낸다."""
+    raw = _read_cfg_file()
+    leaked = {k: raw[k] for k in keystore.SECRETS if raw.get(k)}
+    if leaked and keystore.available():     # 예전 버전이 평문으로 저장한 키 → 자격 증명 관리자로 옮기고 파일에서 지움
+        try:
+            for k, v in leaked.items():
+                if not keystore.stored(k):
+                    keystore.put(k, v)
+            _write_cfg_file(raw)
+            leaked = {}
+        except Exception:
+            pass                             # 옮기지 못하면 이번에는 파일 값을 그대로 씀
+    cfg = {**DEFAULT_CFG, **raw}
+    for k in keystore.SECRETS:
+        cfg[k] = keystore.get(k)[0] or leaked.get(k, "")
     return cfg
 
 
@@ -1432,16 +1455,34 @@ class Api:
 
     # 설정
     def get_config(self):
-        return load_cfg()
+        """화면용 설정 — API 키 값은 보내지 않고 저장 여부·출처·끝 4글자만."""
+        c = load_cfg()
+        for k in keystore.SECRETS:
+            c[k] = ""
+        c["secrets"] = keystore.status()
+        c["keystore"] = keystore.available()
+        return c
 
     def set_config(self, cfg):
-        merged = {**load_cfg(), **cfg}
-        CFG_PATH.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
-        return merged
+        """키 칸이 비어 있으면 기존 키 유지, 값이 있으면 자격 증명 관리자에 저장, <키>_clear면 삭제."""
+        cfg = dict(cfg or {})
+        try:
+            for k in keystore.SECRETS:
+                v, clear = cfg.pop(k, None), cfg.pop(k + "_clear", False)
+                if clear:
+                    keystore.delete(k)
+                elif v and str(v).strip():
+                    keystore.put(k, str(v))
+        except Exception as e:
+            return {"error": f"API 키를 저장하지 못했습니다 — {e}"}
+        for k in ("secrets", "keystore"):
+            cfg.pop(k, None)
+        _write_cfg_file({**DEFAULT_CFG, **_read_cfg_file(), **cfg})
+        return self.get_config()
 
     def list_models(self, provider, cfg=None):
-        """설정 창에 입력 중인 값(cfg)으로 제공자의 사용 가능 모델 목록을 받아온다."""
-        c = {**load_cfg(), **(cfg or {})}
+        """설정 창에 입력 중인 값(cfg)으로 제공자의 사용 가능 모델 목록을 받아온다. 키 칸이 비어 있으면 저장된 키 사용."""
+        c = {**load_cfg(), **{k: v for k, v in (cfg or {}).items() if v or k not in keystore.SECRETS}}
         try:
             if provider == "ollama":
                 d = _get(c["ollama_url"].rstrip("/") + "/api/tags")

@@ -112,7 +112,7 @@ a.ref:hover,a.ref.on{background:rgba(var(--hlc),.4)} a.ref.on{outline:1px solid 
 dialog{background:var(--p);color:var(--t);border:1px solid var(--b);border-radius:8px;padding:16px;min-width:520px}
 dialog::backdrop{background:rgba(0,0,0,.55)}
 dialog label,dialog .lrow{display:grid;grid-template-columns:140px 1fr;gap:8px;align-items:center;margin:6px 0}
-dialog label[hidden]{display:none}
+dialog label[hidden],dialog .lrow[hidden]{display:none}
 dialog .mrow{display:flex;gap:6px} #mFind{width:110px;flex:none} #mSel{flex:1;min-width:0} #mRef{padding:2px 9px}
 dialog .merr{font-size:11px;color:var(--m)} dialog .merr.bad{color:var(--off)}
 dialog hr{border:0;border-top:1px solid var(--b);margin:10px 0}
@@ -377,9 +377,11 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
   <label>AI 제공자 <select name="provider"><option value="ollama">Ollama</option><option value="gemini">Gemini</option><option value="openai">OpenAI 호환</option></select></label>
   <label data-p="ollama">Ollama URL <input name="ollama_url"></label>
   <label data-p="ollama">num_ctx <input name="ollama_ctx" type="number"></label>
-  <label data-p="gemini">Gemini API 키 <input name="gemini_key" type="password"></label>
+  <label data-p="gemini">Gemini API 키 <span class="mrow"><input name="gemini_key" type="password" autocomplete="off" spellcheck="false" style="flex:1;min-width:0"><button class="kclr" data-clr="gemini_key" title="저장된 키를 자격 증명 관리자에서 삭제">삭제</button></span></label>
+  <div class="lrow" data-p="gemini"><span></span><span class="merr" data-kst="gemini_key"></span></div>
   <label data-p="openai">API URL <input name="openai_url"></label>
-  <label data-p="openai">API 키 <input name="openai_key" type="password"></label>
+  <label data-p="openai">API 키 <span class="mrow"><input name="openai_key" type="password" autocomplete="off" spellcheck="false" style="flex:1;min-width:0"><button class="kclr" data-clr="openai_key" title="저장된 키를 자격 증명 관리자에서 삭제">삭제</button></span></label>
+  <div class="lrow" data-p="openai"><span></span><span class="merr" data-kst="openai_key"></span></div>
   <div class="lrow">모델 <span class="mrow"><input id="mFind" placeholder="검색"><select id="mSel"></select><button id="mRef" title="목록 새로고침">↻</button></span></div>
   <div class="lrow"><span></span><span id="mErr" class="merr"></span></div>
   <hr>
@@ -1443,8 +1445,26 @@ $('#envAdd').onclick=async e=>{
   $('#envMsg').textContent=r.data.existing?'이미 등록된 환경입니다':'추가했습니다 — 저장을 누르면 이 환경으로 탐색합니다';
 };
 window.onEnvChanged=()=>{if($('#dlgCfg').open)loadEnvs()};
+// API 키: 값은 화면에 오지 않고 저장 여부·출처·끝 4글자만 표시 (실제 키는 Windows 자격 증명 관리자)
+function keyStatus(){
+  for(const k of ['gemini_key','openai_key']){
+    const st=(CFG.secrets||{})[k]||{}, inp=$(`#dlgCfg [name=${k}]`), msg=$(`#dlgCfg [data-kst=${k}]`);
+    inp.placeholder=st.set?`${st.source==='keyring'?'저장된 키':'환경변수 키'} 사용 중 (${st.masked}) — 바꾸려면 새 키 입력`:'키를 붙여넣으세요';
+    $(`#dlgCfg [data-clr=${k}]`).disabled=!(st.set&&st.source==='keyring');
+    msg.textContent=!CFG.keystore?'⚠ keyring 미설치 — run.bat으로 실행해야 키를 안전하게 저장합니다'
+      :st.source==='keyring'?'🔒 Windows 자격 증명 관리자에 암호화 저장 (설정 파일에는 저장 안 함)'
+      :st.source?`환경변수 ${st.source} 사용 중`:'입력한 키는 Windows 자격 증명 관리자에 저장됩니다 (설정 파일에는 저장 안 함)';
+    msg.className='merr'+(CFG.keystore?'':' bad');
+  }
+}
+$('#dlgCfg').addEventListener('click',async e=>{
+  const b=e.target.closest('[data-clr]'); if(!b) return; e.preventDefault();
+  if(!confirm('저장된 API 키를 삭제할까요?')) return;
+  const r=await A.set_config({[b.dataset.clr+'_clear']:true}); if(r.error){alert(r.error);return}
+  CFG.secrets=r.secrets; $(`#dlgCfg [name=${b.dataset.clr}]`).value=''; keyStatus(); loadModels(); toast('API 키를 삭제했습니다');
+});
 async function openCfg(){
-  CFG=await A.get_config(); $$('#dlgCfg [name]').forEach(el=>el.value=CFG[el.name]??'');
+  CFG=await A.get_config(); $$('#dlgCfg [name]').forEach(el=>el.value=CFG[el.name]??''); keyStatus();
   $('#mSel').dataset.mp=''; $('#mFind').value=''; MODELS=[]; fillModels();
   $('#vSel').dataset.vp=''; $('#vSel').innerHTML=''; renderSwatches();
   provUI(); $('#dlgCfg').showModal(); loadModels(); loadVision(); loadEnvs();
@@ -1457,7 +1477,7 @@ $('#cfgOk').onclick=async()=>{
   if(!m){toast('모델을 선택하세요');return}
   c[p+'_model']=m; c.vision_model=c.vision_provider?$('#vSel').value:'';
   if(c.vision_provider&&!c.vision_model){toast('이미지 인식 모델을 선택하세요');return}
-  await A.set_config(c);
+  const sr=await A.set_config(c); if(sr&&sr.error){alert(sr.error);return}
   const es=$('#envSel');
   if(es.value&&es.value!==es.dataset.active){
     $('#envMsg').textContent='환경 시작 중… (처음엔 설치된 모듈 목록을 읽느라 시간이 걸립니다)';

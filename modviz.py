@@ -10,7 +10,8 @@ ModViz 2 — 로컬 파이썬 라이브러리/모듈 구조 탐색·시각화 �
 
   AI 해설: OpenAI · Anthropic(Claude) · Google Gemini · OpenAI 호환(OpenRouter, Groq, LM Studio 등) · Ollama
   API 키는 앱의 [AI 설정]에서 입력하거나 환경변수(OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY,
-  OPENROUTER_API_KEY)로 지정합니다. 입력한 키는 ~/.modviz/config.json 에 저장됩니다.
+  OPENROUTER_API_KEY)로 지정합니다. 입력한 키는 Windows 자격 증명 관리자(keyring)에 저장하고
+  설정 파일(~/.modviz/config.json)에는 쓰지 않습니다 (pip install keyring 필요).
 """
 from __future__ import annotations
 
@@ -1122,6 +1123,55 @@ OPENAI_SKIP = ("embedding", "whisper", "tts", "dall-e", "moderation", "audio", "
 
 class AIError(Exception):
     pass
+
+
+try:                                   # API 키는 설정 파일 대신 OS 자격 증명 저장소에
+    import keyring as _keyring
+except ImportError:
+    _keyring = None
+KEY_SERVICE = "ModViz"
+
+
+def key_get(pid):
+    if _keyring is None:
+        return ""
+    try:
+        return _keyring.get_password(KEY_SERVICE, pid) or ""
+    except Exception:
+        return ""
+
+
+def key_put(pid, value):
+    if _keyring is None:
+        raise AIError("keyring 패키지가 없어 키를 안전하게 저장할 수 없습니다. "
+                      "pip install keyring 후 다시 저장하거나 환경변수로 지정하세요.")
+    _keyring.set_password(KEY_SERVICE, pid, value)
+
+
+def key_del(pid):
+    if _keyring is None:
+        return
+    try:
+        _keyring.delete_password(KEY_SERVICE, pid)
+    except Exception:
+        pass
+
+
+def migrate_keys(cfg):
+    """예전 버전이 설정 파일에 평문으로 저장한 키를 자격 증명 저장소로 옮기고 파일에서 지운다."""
+    if _keyring is None:
+        return False
+    moved = False
+    for pid, c in (cfg.get("providers") or {}).items():
+        if isinstance(c, dict) and c.get("key"):
+            try:
+                if not key_get(pid):
+                    key_put(pid, c["key"])
+                c.pop("key")
+                moved = True
+            except Exception:
+                pass
+    return moved
 
 
 def load_config():
@@ -2370,6 +2420,8 @@ class App:
     def __init__(self):
         self._lock = threading.RLock()
         self._cfg = load_config()
+        if migrate_keys(self._cfg):
+            save_config(self._cfg)
         self._jobs = {}
         self._history = {}
         self._window = None
@@ -2534,7 +2586,11 @@ class App:
             raise ValueError(f"알 수 없는 공급자: {pid}")
         p = PROVIDERS[pid]
         c = (self._cfg.get("providers") or {}).get(pid, {})
-        key, src = c.get("key", ""), "저장된 키" if c.get("key") else ""
+        key, src = key_get(pid), "자격 증명 관리자"
+        if not key and c.get("key"):           # keyring이 없을 때 예전 방식으로 남아 있는 키
+            key, src = c["key"], "설정 파일(평문)"
+        if not key:
+            src = ""
         if not key:
             for e in p["env"]:
                 if os.environ.get(e):
@@ -2553,10 +2609,10 @@ class App:
                         "default_base": p["base"], "model": r["model"],
                         "needs_key": p["needs_key"], "has_key": bool(k),
                         "key_source": r["key_source"],
-                        "masked": (k[:4] + "…" + k[-4:]) if len(k) > 12 else ("설정됨" if k else ""),
+                        "masked": ("…" + k[-4:]) if len(k) > 12 else ("설정됨" if k else ""),
                         "env": p["env"]}
         return {"providers": out, "active": self._cfg.get("provider") or "openai",
-                "config_path": str(CONFIG_FILE)}
+                "config_path": str(CONFIG_FILE), "keyring": _keyring is not None}
 
     @_wrap
     def ai_save(self, pid, data):
@@ -2567,9 +2623,11 @@ class App:
             provs = self._cfg.setdefault("providers", {})
             c = provs.setdefault(pid, {})
             if data.get("clear_key"):
+                key_del(pid)
                 c.pop("key", None)
             elif data.get("key"):
-                c["key"] = data["key"].strip()
+                key_put(pid, data["key"].strip())
+                c.pop("key", None)
             if "base" in data:
                 b = (data.get("base") or "").strip().rstrip("/")
                 if b and b != PROVIDERS[pid]["base"]:
@@ -4442,7 +4500,7 @@ function openSettings(focusPid) {
   const ps = S.ai.cfg.providers;
   openModal(`<div class="modal-head"><h2>AI 설정</h2><button class="icon" data-close title="닫기">✕</button></div>
   <div class="modal-body">
-    <p class="hint" style="margin:0 0 6px">키는 이 PC의 <span class="mono">${esc(S.ai.cfg.config_path)}</span>에 저장됩니다. 환경변수(${Object.values(ps).flatMap(p => p.env).map(esc).join(", ")})가 설정돼 있으면 따로 입력하지 않아도 됩니다.</p>
+    <p class="hint" style="margin:0 0 6px">${S.ai.cfg.keyring ? "키는 Windows 자격 증명 관리자에 암호화 저장되며 설정 파일에는 쓰지 않습니다." : "⚠ keyring 패키지가 없어 키를 저장할 수 없습니다 (pip install keyring)."} 환경변수(${Object.values(ps).flatMap(p => p.env).map(esc).join(", ")})가 설정돼 있으면 따로 입력하지 않아도 됩니다.</p>
     ${Object.entries(ps).map(([id, p]) => `<div class="provcard" data-pcard="${id}">
       <div class="pl"><b>${esc(p.label)}</b><span>${esc(p.hint)}</span></div>
       <div class="pr">

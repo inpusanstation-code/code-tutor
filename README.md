@@ -90,7 +90,12 @@ cd $HOME\Downloads\code_tutor
 - 기본값 **대화와 같은 제공자·모델** — 대화 모델이 이미지를 읽을 수 있어야 합니다
 - 대화는 로컬 Ollama로, PDF 판독만 Gemini로 하려면 여기서 **Gemini**를 고르고 **이미지 인식 모델**에서 `gemini-2.5-pro` 또는 `gemini-2.5-flash` 선택 (Gemini API 키 칸이 함께 나타납니다)
 
-설정은 `data/config.json`에 저장됩니다.
+설정은 `data/config.json`에 저장됩니다. **API 키는 이 파일에 저장하지 않고 Windows 자격 증명 관리자에 암호화해 보관합니다.**
+
+- 설정 창에는 키 값이 다시 표시되지 않고 `저장된 키 사용 중 (…abcd)`처럼 끝 4글자만 보입니다. 바꾸려면 새 키를 입력하고, **삭제**로 지울 수 있습니다
+- 환경변수 `GEMINI_API_KEY` / `OPENAI_API_KEY`가 있으면 저장된 키가 없을 때 그 값을 씁니다
+- 예전 버전이 `config.json`에 평문으로 저장한 키는 처음 실행할 때 자격 증명 관리자로 옮기고 파일에서 지웁니다
+- 저장된 키 확인·삭제: Windows **자격 증명 관리자 → Windows 자격 증명**의 `CodeTutor`(ModViz는 `ModViz`) 항목
 
 Ollama 연결 확인 — 브라우저에서 아래 주소를 열어 모델 목록이 나오면 정상:
 
@@ -532,6 +537,7 @@ code_tutor/
 ├── app.py          # pywebview 백엔드: DB, AI 스트리밍, 파일 입출력, PLC 모니터
 ├── ladder.py       # 래더 해석, 렁 구조 → 니모닉 변환, CSV 변환, 샘플 래더
 ├── ladder_pdf.py   # GX Works2 인쇄 PDF(벡터 도면) 해석기
+├── keystore.py     # API 키 보관 (Windows 자격 증명 관리자)
 ├── symbols.py      # 코드의 이름을 직접 정의 / 라이브러리 / 내장으로 구분 (ast)
 ├── tracer.py       # 실행 추적기 (별도 프로세스로 학생 코드를 한 줄씩 기록)
 ├── modviz.py       # ModViz — 라이브러리 탐색 엔진·창 (단독 실행도 가능)
@@ -545,4 +551,4 @@ code_tutor/
 .venv/              # 첫 실행 시 생성되는 가상환경 (지워도 다음 실행 때 다시 만들어짐)
 ```
 
-백업은 `data` 폴더만 복사하면 됩니다.
+백업은 `data` 폴더만 복사하면 됩니다. API 키는 백업에 포함되지 않으니 다른 PC에서는 다시 입력하세요.
