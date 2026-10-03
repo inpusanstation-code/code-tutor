@@ -1,0 +1,1502 @@
+"""Code Tutor — 코드/래더를 AI와 대화하며 이해하는 학습용 리뷰 어시스턴트 (pywebview)."""
+import base64
+import hashlib
+import json
+import re
+import os
+import platform
+import random
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+import webview
+
+import ladder
+import ladder_pdf
+import modviz
+import symbols
+
+BASE = Path(__file__).resolve().parent
+DATA = BASE / "data"
+DATA.mkdir(exist_ok=True)
+DB_PATH = DATA / "codetutor.db"
+CFG_PATH = DATA / "config.json"
+
+FD = getattr(webview, "FileDialog", None)
+OPEN = FD.OPEN if FD else webview.OPEN_DIALOG
+SAVE = FD.SAVE if FD else webview.SAVE_DIALOG
+
+DEFAULT_CFG = {
+    "provider": "ollama",
+    "ollama_url": "http://localhost:11434",
+    "ollama_model": "qwen2.5-coder:14b",
+    "ollama_ctx": 16384,
+    "gemini_key": "",
+    "gemini_model": "gemini-2.5-flash",
+    "openai_url": "https://api.openai.com/v1",
+    "openai_key": "",
+    "openai_model": "gpt-4o-mini",
+    "vision_provider": "",
+    "vision_model": "",
+    "plc_ip": "192.168.3.39",
+    "plc_port": 5007,
+    "plc_type": "Q",
+    "plc_interval": 0.3,
+}
+
+EXT = {".py": "python", ".pyw": "python", ".js": "javascript", ".mjs": "javascript", ".jsx": "javascript",
+       ".ts": "typescript", ".tsx": "typescript", ".c": "c", ".h": "c", ".cpp": "cpp", ".cc": "cpp", ".hpp": "cpp",
+       ".cs": "csharp", ".java": "java", ".go": "go", ".rs": "rust", ".kt": "kotlin", ".swift": "swift",
+       ".php": "php", ".rb": "ruby", ".sh": "bash", ".ps1": "powershell", ".sql": "sql", ".html": "xml",
+       ".xml": "xml", ".css": "css", ".json": "json", ".yaml": "yaml", ".yml": "yaml", ".toml": "ini",
+       ".ini": "ini", ".lua": "lua", ".vb": "vbnet", ".dart": "dart", ".bat": "dos", ".cmd": "dos"}
+LINE_COMMENT = {"python": "#", "ruby": "#", "bash": "#", "shell": "#", "yaml": "#", "ini": "#", "r": "#",
+                "perl": "#", "powershell": "#", "makefile": "#", "sql": "--", "lua": "--", "haskell": "--",
+                "vbnet": "'", "vba": "'", "dos": "REM"}
+BLOCK_COMMENT = {"xml": ("<!--", "-->"), "html": ("<!--", "-->"), "css": ("/*", "*/")}
+
+LEVELS = {
+    "초급": "프로그래밍을 처음 배우는 학생입니다. 전문 용어는 처음 나올 때 쉬운 말로 풀고, 일상적인 비유를 쓰고, "
+           "한 번에 한 개념씩, 코드를 한두 줄 단위로 끊어서 설명하세요. 값이 실제로 어떻게 바뀌는지 예시 값으로 따라가 보여주세요.",
+    "중급": "기본 문법은 아는 학생입니다. 문법 설명은 짧게 하고 실행 흐름, 데이터가 어떻게 바뀌는지, "
+           "설계 의도, 자주 하는 실수를 중심으로 설명하세요.",
+    "고급": "숙련된 학습자입니다. 설계 패턴, 성능과 복잡도, 엣지 케이스, 동시성과 자원 관리, "
+           "더 나은 대안 구현을 중심으로 간결하고 깊게 설명하세요.",
+}
+PLC_NOTE = ("이 코드는 미쓰비시 GX Works2 래더를 니모닉(IL)으로 옮긴 것입니다. 한 줄이 명령 하나이고 ';' 뒤는 노트(주석), "
+            "'//' 줄은 행간 스테이트먼트입니다. PLC 스캔 사이클(입력 읽기 → 프로그램을 위에서 아래로 실행 → 출력 갱신), "
+            "X(입력)/Y(출력)/M(내부 릴레이)/D(데이터 레지스터)/T(타이머)/C(카운터) 디바이스의 의미, a접점/b접점과 코일, "
+            "렁 단위 동작, LD/AND/OR/ANB/ORB/MPS 같은 명령이 래더 그림에서 어떤 모양인지를 실제 설비 동작에 빗대어 설명하세요.\n")
+RULES = """규칙:
+1. 코드의 특정 부분을 설명할 때는 그 문단 맨 앞에 반드시 [[L시작-끝]] 형식으로 줄 번호를 표시하세요 (예: [[L12-18]], 한 줄이면 [[L7]]). 줄 번호는 아래 코드 목록 왼쪽 번호를 그대로 씁니다. 설명하는 순서대로 표시하면 학생 화면이 그 위치로 이동합니다.
+2. 떨어진 여러 부분을 비교하거나 연결할 때는 각 부분마다 [[L..]] 표시를 하세요. 화면이 나뉘어 두 부분을 동시에 보여줍니다.
+3. 주석을 넣으면 이해에 도움이 될 때, 또는 학생이 주석을 요청할 때는 아래 형식의 블록을 쓰세요. 주석 기호 없이 내용만, 한 줄에 하나씩:
+```annotate
+L12: 리스트의 각 항목을 하나씩 꺼내는 반복문
+```
+4. 마크다운을 쓰되 표는 쓰지 마세요.
+5. 답변의 마지막 줄에는 반드시 `CATEGORY: 범주명` 을 쓰세요. 범주명은 질문이 다루는 핵심 개념을 2~12자 한국어로 씁니다 (예: 반복문, 예외 처리, 클래스와 객체, 타이머 명령, 자기유지 회로). 아래 기존 범주 중 맞는 것이 있으면 글자 그대로 재사용하세요.
+기존 범주: {cats}"""
+CAT_RE = re.compile(r"^[ \t>*`_]*CATEGORY[*`_ \t]*[:：][ \t]*(.+)$", re.M | re.I)
+REF_RE = re.compile(r"\[\[L(\d+)(?:\s*-\s*L?(\d+))?\]\]")
+GXW_MSG = (".gxw는 미쓰비시 비공개 바이너리 포맷이라 직접 읽을 수 없습니다.\n"
+           "GX Works2에서 래더를 PDF로 인쇄(Microsoft Print to PDF)한 뒤 그 PDF를 열어주세요.")
+PDF_DIR = DATA / "pdf"
+PDF_VEC_NOTE = ("이 니모닉은 GX Works2 래더 인쇄 PDF의 벡터 도면을 기하 해석해 만든 것입니다. "
+                "'// [pN sM y..]' 줄은 원본 PDF N페이지, 스텝 M 렁의 시작 표시입니다.\n")
+PDF_NOTE = ("이 니모닉은 GX Works2 래더 인쇄 PDF를 이미지 인식으로 판독해 만든 것이라 틀린 곳이 있을 수 있습니다. "
+            "'// [pN sM y..]' 줄은 원본 PDF N페이지, 스텝 M 렁의 시작 표시입니다. 학생이 원본과 다르다고 하면 그 가능성을 먼저 검토하세요.\n")
+VISION_SYSTEM = """당신은 미쓰비시 GX Works2 래더 인쇄물을 판독해 구조화 JSON으로 옮기는 변환기입니다. 이미지 한 장은 래더 인쇄 한 페이지입니다.
+읽는 법:
+- 왼쪽 세로선이 모선, 각 렁 왼쪽 숫자는 스텝 번호
+- ─┤ ├─ a접점, ─┤/├─ b접점, 접점 안 ↑ 상승펄스, ↓ 하강펄스
+- ─( )─ 코일(OUT, 타이머/카운터 코일은 설정값 K30 등이 함께 표시됨)
+- [SET M0], [RST C0], [MOV K10 D0], [>= D0 K5] 같은 대괄호 박스는 명령과 피연산자 (비교 박스는 비교 접점)
+- 접점/코일 위 글자는 디바이스명(X0, M100, T0 …), 그 아래 작은 글자는 디바이스 코멘트
+- 세로선으로 위아래가 이어진 부분은 병렬(OR) 회로
+- 렁 위에 단독으로 적힌 문장은 행간 스테이트먼트
+- 페이지 머리말/꼬리말(프로젝트명, 날짜, 페이지 번호)은 무시
+출력 JSON 형식:
+{"rungs":[{"step":0,"statement":"","y":[0,0],"cond":조건,"outputs":[{"ins":"OUT","ops":["Y20"],"note":"코멘트","cond":null}],"unsure":false}]}
+조건 표현:
+- 접점: {"dev":"X0","neg":false,"edge":"","note":"코멘트"}   edge는 "" 또는 "p" 또는 "f"
+- 비교 접점: {"cmp":">=","ops":["D0","K5"]}   (= <> < > <= >=)
+- INV/MEP/MEF: {"special":"INV"}
+- 직렬: {"s":[조건, 조건, ...]}
+- 병렬: {"p":[조건, 조건, ...]}   병렬의 각 가지가 여러 접점이면 그 가지를 {"s":[...]}로
+- 출력이 여러 개이고 일부 출력 앞에만 추가 접점이 있으면 그 출력의 "cond"에 추가 조건을 넣고, 모든 출력에 공통인 조건은 렁의 "cond"에 넣습니다.
+- 조건 없는 명령(END 등)은 렁 "cond": null
+- y: 이 렁이 페이지에서 차지하는 세로 범위 [위, 아래]. 페이지 높이를 1000으로 본 정수
+- 판독이 불확실한 렁은 "unsure": true
+- 디바이스명과 코멘트는 함께 주는 텍스트 레이어의 철자를 우선 사용
+- 렁이 이전 페이지에서 이어진 것이면 보이는 부분만 옮기고 statement에 "(이전 페이지에서 이어짐)"
+JSON만 출력하세요."""
+
+
+QUIZ_COMMON = """당신은 프로그래밍을 공부하는 학생의 이해도를 확인하는 한국어 코드 튜터입니다. 아래 코드를 바탕으로 문제 하나를 만들어 JSON으로만 답하세요.
+학생 수준({level}): {level_desc}
+{range_note}규칙:
+- 반드시 이 코드의 실제 내용에 근거한 문제를 내세요. 일반 상식 문제는 안 됩니다.
+- 이전에 낸 문제와 겹치지 않게 다른 부분이나 다른 개념을 물으세요. 이전 문제: {prev}
+- explanation(해설)에서 코드 위치를 말할 때는 [[L시작-끝]] 형식으로 줄 번호를 표시하세요 (예: [[L12-18]]).
+- refs: 문제와 관련된 줄 범위 목록 (예: [[12,18]]). concept: 핵심 개념 2~12자 한국어 (예: 반복문, 자기유지 회로).
+"""
+QUIZ_KINDS = {
+    "choice": """문제 형식: 4지선다 객관식.
+{"type":"choice","question":"문제","choices":["보기1","보기2","보기3","보기4"],"answer":정답 보기 번호(0부터),"explanation":"해설","concept":"개념","refs":[[시작,끝]]}
+오답 보기는 학생이 실제로 헷갈릴 만한 그럴듯한 것으로 만드세요.""",
+    "short": """문제 형식: 짧은 서술형 (한두 문장으로 답할 수 있는 문제).
+{"type":"short","question":"문제","answer":"모범 답안","explanation":"해설","concept":"개념","refs":[[시작,끝]]}""",
+    "predict_py": """문제 형식: 실행 결과 예측. 이 코드에서 핵심 부분을 골라, 그대로 실행할 수 있는 작은 파이썬 프로그램을 만드세요.
+- 필요한 함수·클래스는 코드에서 복사해 넣고, 마지막에 print()로 결과를 출력하세요. 출력은 1~6줄.
+- input(), 파일, 네트워크, 시간 지연, 난수, 외부 라이브러리, 장비 통신은 쓰지 마세요. 표준 라이브러리만, 40줄 이내, 실행할 때마다 같은 결과.
+- 학생이 머릿속으로 값을 따라가 봐야 맞힐 수 있는 문제로 만드세요.
+{"type":"predict","question":"이 프로그램을 실행하면 무엇이 출력될까요? (학생에게 보여줄 질문)","program":"프로그램 코드","explanation":"해설 (값이 어떻게 바뀌는지)","concept":"개념","refs":[[시작,끝]]}""",
+    "predict_code": """문제 형식: 실행 결과 예측. 이 코드에서 핵심 부분을 골라 작은 예제 프로그램(같은 언어)을 만들고, 실행하면 무엇이 출력되는지 묻는 문제.
+{"type":"predict","question":"질문","program":"예제 프로그램","answer":"정확한 출력","explanation":"해설","concept":"개념","refs":[[시작,끝]]}""",
+    "predict_ladder": """문제 형식: 래더 동작 예측. 입력(X)을 순서대로 바꾸는 시나리오를 만들고, 마지막에 출력이나 내부 릴레이가 ON인지 OFF인지 묻습니다.
+- steps: 순서대로 실행할 입력 변화. set에는 X 디바이스만, 값은 1(ON) 또는 0(OFF). 타이머를 쓰는 회로면 wait_ms로 기다리는 시간(ms)을 넣으세요. desc는 설비 관점의 설명.
+- 버튼을 "눌렀다 뗀다"는 것은 두 단계({"X0":1} 다음 {"X0":0})로 표현하세요.
+- ask: 마지막에 상태를 물을 디바이스 1~3개 (이 코드에 있는 Y, M, T, C 중에서).
+- 자기유지, 인터록, 타이머, 카운터처럼 순서에 따라 결과가 달라지는 동작을 물으면 좋습니다.
+- 정답은 시뮬레이터가 직접 계산하므로 넣지 마세요.
+{"type":"ladder","question":"질문","steps":[{"set":{"X0":1},"wait_ms":0,"desc":"시작 버튼을 누름"},{"set":{"X0":0},"wait_ms":0,"desc":"버튼에서 손을 뗌"}],"ask":["Y20"],"explanation":"동작 해설","concept":"개념","refs":[[시작,끝]]}""",
+}
+GRADE_SYSTEM = """당신은 학생의 답을 채점하는 한국어 코드 튜터입니다. 문제, 모범 답안, 학생 답을 보고 JSON으로만 답하세요.
+- 핵심 내용이 맞으면 표현이 달라도 정답입니다. 핵심이 빠졌거나 틀린 내용이 있으면 오답입니다.
+- feedback: 학생 답에서 맞은 점과 틀리거나 빠진 점을 2~4문장으로. 코드 위치는 [[L시작-끝]] 형식으로 표시.
+{"correct":true 또는 false,"feedback":"피드백"}"""
+REVIEW_DAYS = [1, 3, 7, 14, 30, 60]          # 복습 상자별 다음 복습까지 날짜
+RISKY = {"socket": "네트워크 통신", "pymcprotocol": "PLC 통신", "neuromeka": "로봇 제어", "serial": "시리얼 통신",
+         "subprocess": "다른 프로그램 실행", "shutil": "파일 복사·삭제", "requests": "인터넷 접속", "urllib": "인터넷 접속",
+         "http": "인터넷 접속", "ctypes": "시스템 함수 호출", "tkinter": "창 띄우기", "webview": "창 띄우기",
+         "multiprocessing": "프로세스 생성", "threading": "스레드 (추적이 메인 흐름만 따라감)"}
+RISKY_CALLS = {"remove": "파일 삭제", "unlink": "파일 삭제", "rmdir": "폴더 삭제", "rmtree": "폴더 삭제",
+               "system": "명령어 실행", "sleep": "시간 지연 (추적이 오래 걸릴 수 있음)", "kill": "프로세스 종료"}
+
+
+def db():
+    c = sqlite3.connect(DB_PATH)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def init_db():
+    with db() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS docs(id TEXT PRIMARY KEY, title TEXT, kind TEXT, lang TEXT, content TEXT,
+            path TEXT, meta TEXT, created REAL, updated REAL);
+        CREATE TABLE IF NOT EXISTS qa(id TEXT PRIMARY KEY, doc_id TEXT, parent_id TEXT, level TEXT, category TEXT,
+            question TEXT, answer TEXT, focus TEXT, created REAL);
+        CREATE INDEX IF NOT EXISTS qa_doc ON qa(doc_id);
+        """)
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS quiz(id TEXT PRIMARY KEY, doc_id TEXT, kind TEXT, level TEXT, focus TEXT, data TEXT,
+            answer TEXT, correct INTEGER, feedback TEXT, created REAL, answered REAL);
+        CREATE INDEX IF NOT EXISTS quiz_doc ON quiz(doc_id);
+        CREATE TABLE IF NOT EXISTS review(id TEXT PRIMARY KEY, doc_id TEXT, src TEXT, ref_id TEXT, title TEXT,
+            box INTEGER DEFAULT 0, due REAL, created REAL, last REAL, reps INTEGER DEFAULT 0, lapses INTEGER DEFAULT 0);
+        CREATE UNIQUE INDEX IF NOT EXISTS review_ref ON review(src, ref_id);
+        """)
+        cols = {r[1] for r in c.execute("PRAGMA table_info(qa)")}
+        if "sel" not in cols:
+            c.execute("ALTER TABLE qa ADD COLUMN sel TEXT")
+
+
+def load_cfg():
+    cfg = dict(DEFAULT_CFG)
+    if CFG_PATH.exists():
+        cfg.update(json.loads(CFG_PATH.read_text(encoding="utf-8")))
+    return cfg
+
+
+def detect_text(raw):
+    """바이트 → (텍스트, 인코딩, 줄바꿈). 원본에 다시 쓸 때 같은 형식으로 쓰기 위해 기억한다."""
+    if raw[:3] == b"\xef\xbb\xbf":
+        enc = "utf-8-sig"
+    elif raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        enc = "utf-16"
+    else:
+        enc = "latin-1"
+        for e in ("utf-8", "cp949"):
+            try:
+                raw.decode(e)
+                enc = e
+                break
+            except UnicodeDecodeError:
+                pass
+    text = raw.decode(enc)
+    nl = "\r\n" if "\r\n" in text else "\n"
+    return text, enc, nl
+
+
+def read_text(p):
+    return detect_text(Path(p).read_bytes())[0]
+
+
+def file_meta(p):
+    raw = Path(p).read_bytes()
+    _, enc, nl = detect_text(raw)
+    return {"enc": enc, "nl": nl, "orig_hash": hashlib.sha1(raw).hexdigest()}
+
+
+def numbered(content):
+    return "\n".join(f"{i:>4}| {l}" for i, l in enumerate(content.split("\n"), 1))
+
+
+def comment_lines(line, text, lang):
+    pre, post = BLOCK_COMMENT.get(lang, (LINE_COMMENT.get(lang, "//"), ""))
+    c = f"{pre} {text}" + (f" {post}" if post else "")
+    indent = line[: len(line) - len(line.lstrip())]
+    if not line.strip():
+        return [indent + c]
+    if line.rstrip().endswith("\\"):      # 줄 이어쓰기 뒤에는 주석을 붙일 수 없어 위에 넣음 (이때만 줄 수가 늘어남)
+        return [indent + c, line]
+    return [f"{line.rstrip()}  {c}"]
+
+
+def vision_target(cfg):
+    vp = cfg.get("vision_provider") or cfg["provider"]
+    vm = cfg.get("vision_model") if cfg.get("vision_provider") else ""
+    return vp, (vm or cfg[f"{vp}_model"])
+
+
+def parse_json(text):
+    a, b = text.find("{"), text.rfind("}")
+    if a < 0 or b <= a:
+        raise ValueError("JSON 없음")
+    return json.loads(text[a:b + 1])
+
+
+def page_png(doc_id, n):
+    return PDF_DIR / doc_id / f"p{n}.png"
+
+
+def discover_pythons():
+    """이 PC에 설치된 전역 파이썬 목록 [(실행 파일, 표시 이름)] — PATH의 python을 맨 앞에.
+    가상환경, MS Store 바로가기(WindowsApps), Code Tutor 자신의 .venv는 제외."""
+    out, seen = [], set()
+    is_win = platform.system() == "Windows"
+    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if is_win else {}
+
+    def add(p, how):
+        try:
+            p = Path(p).resolve()
+        except Exception:
+            return
+        key = os.path.normcase(str(p))
+        if key in seen or not p.is_file() or "windowsapps" in key:
+            return
+        if (p.parent / "pyvenv.cfg").exists() or (p.parent.parent / "pyvenv.cfg").exists():
+            return
+        try:
+            r = subprocess.run([str(p), "-c", "import sys;print('%d.%d.%d'%sys.version_info[:3])"],
+                               capture_output=True, text=True, timeout=15, **flags)
+            ver = r.stdout.strip()
+        except Exception:
+            return
+        if r.returncode != 0 or not ver:
+            return
+        seen.add(key)
+        out.append((str(p), f"전역 Python {ver}" + (f" ({how})" if how else "")))
+
+    for name in ("python", "python3"):
+        w = shutil.which(name)
+        if w:
+            add(w, "")
+    if is_win:
+        try:
+            r = subprocess.run(["py", "-0p"], capture_output=True, text=True, timeout=15, **flags)
+            for line in r.stdout.splitlines():
+                m = re.search(r"([A-Za-z]:\\.*?python[w]?\.exe)\s*$", line.strip(), re.I)
+                if m:
+                    add(m.group(1), "py 런처")
+        except Exception:
+            pass
+    base = Path(sys.base_prefix) / ("python.exe" if is_win else "bin/python3")
+    add(base, "이 앱의 기반")
+    return out
+
+
+def code_risks(code):
+    """실행 전에 경고할 위험 요소 (장비 통신, 파일 삭제 등)."""
+    import ast
+    found = []
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return found
+    for n in ast.walk(tree):
+        mods = []
+        if isinstance(n, ast.Import):
+            mods = [a.name for a in n.names]
+        elif isinstance(n, ast.ImportFrom) and n.module:
+            mods = [n.module]
+        for m in mods:
+            top = m.split(".")[0]
+            if top in RISKY:
+                found.append(f"L{n.lineno}: {m} — {RISKY[top]}")
+        if isinstance(n, ast.Call):
+            f = n.func
+            name = f.attr if isinstance(f, ast.Attribute) else (f.id if isinstance(f, ast.Name) else "")
+            if name in RISKY_CALLS:
+                found.append(f"L{n.lineno}: {name}() — {RISKY_CALLS[name]}")
+            if name == "open" and len(n.args) > 1 and isinstance(n.args[1], ast.Constant) \
+                    and any(ch in str(n.args[1].value) for ch in "wax"):
+                found.append(f"L{n.lineno}: open(..., '{n.args[1].value}') — 파일 쓰기")
+    return list(dict.fromkeys(found))[:12]
+
+
+def norm_out(t):
+    return "\n".join(l.rstrip() for l in str(t).replace("\r\n", "\n").strip().split("\n"))
+
+
+# ---------- AI providers (스트리밍) ----------
+def _post(url, body, headers=None):
+    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"),
+                                 headers={"Content-Type": "application/json", **(headers or {})})
+    try:
+        return urllib.request.urlopen(req, timeout=600)
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"HTTP {e.code}: {e.read().decode('utf-8', 'ignore')[:500]}") from None
+
+
+def _get(url, headers=None):
+    req = urllib.request.Request(url, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"HTTP {e.code}: {e.read().decode('utf-8', 'ignore')[:300]}") from None
+
+
+NON_CHAT = ("embedding", "embed", "whisper", "tts", "dall-e", "moderation", "transcribe", "realtime",
+            "audio", "image", "search", "davinci", "babbage")
+
+
+def _sse(resp):
+    for raw in resp:
+        line = raw.decode("utf-8", "ignore").strip()
+        if line.startswith("data:"):
+            data = line[5:].strip()
+            if data == "[DONE]":
+                return
+            if data:
+                yield json.loads(data)
+
+
+def stream_ai(cfg, system, msgs, provider=None, model=None, json_mode=False):
+    """msgs: [{"role","content","images":[base64 png ...]}]"""
+    p = provider or cfg["provider"]
+    model = model or cfg[f"{p}_model"]
+    if p == "ollama":
+        body = {"model": model, "stream": True, "options": {"num_ctx": int(cfg["ollama_ctx"])},
+                "messages": [{"role": "system", "content": system}]
+                + [{"role": m["role"], "content": m["content"], **({"images": m["images"]} if m.get("images") else {})}
+                   for m in msgs]}
+        if json_mode:
+            body["format"] = "json"
+        with _post(cfg["ollama_url"].rstrip("/") + "/api/chat", body) as r:
+            for line in r:
+                if not line.strip():
+                    continue
+                d = json.loads(line)
+                if "error" in d:
+                    raise RuntimeError(d["error"])
+                yield d.get("message", {}).get("content", "")
+                if d.get("done"):
+                    return
+    elif p == "gemini":
+        url = (f"https://generativelanguage.googleapis.com/v1beta/models/{model}"
+               ":streamGenerateContent?alt=sse")
+        body = {"systemInstruction": {"parts": [{"text": system}]},
+                "contents": [{"role": "model" if m["role"] == "assistant" else "user",
+                              "parts": [{"text": m["content"]}]
+                              + [{"inline_data": {"mime_type": "image/png", "data": b}} for b in m.get("images") or []]}
+                             for m in msgs]}
+        if json_mode:
+            body["generationConfig"] = {"responseMimeType": "application/json"}
+        with _post(url, body, {"x-goog-api-key": cfg["gemini_key"]}) as r:
+            for d in _sse(r):
+                for c in d.get("candidates", []):
+                    yield "".join(pt.get("text", "") for pt in c.get("content", {}).get("parts", []))
+    else:
+        def oa(m):
+            if not m.get("images"):
+                return {"role": m["role"], "content": m["content"]}
+            return {"role": m["role"], "content": [{"type": "text", "text": m["content"]}]
+                    + [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b}"}} for b in m["images"]]}
+        body = {"model": model, "stream": True,
+                "messages": [{"role": "system", "content": system}] + [oa(m) for m in msgs]}
+        with _post(cfg["openai_url"].rstrip("/") + "/chat/completions", body,
+                   {"Authorization": f"Bearer {cfg['openai_key']}"}) as r:
+            for d in _sse(r):
+                for ch in d.get("choices", []):
+                    yield (ch.get("delta") or {}).get("content") or ""
+
+
+# ---------- PLC 모니터 (pymcprotocol, 읽기 전용) ----------
+class Monitor(threading.Thread):
+    def __init__(self, api, cfg, devs):
+        super().__init__(daemon=True)
+        self.api, self.cfg, self.devs = api, cfg, devs
+        self.stop_ev = threading.Event()
+
+    def run(self):
+        try:
+            import pymcprotocol
+        except ImportError:
+            self.api._js("onPlcStatus", "pymcprotocol 미설치 — uv pip install pymcprotocol", False)
+            return
+        plc = pymcprotocol.Type3E(plctype=self.cfg["plc_type"])
+        try:
+            plc.connect(self.cfg["plc_ip"], int(self.cfg["plc_port"]))
+        except Exception as e:
+            self.api._js("onPlcStatus", f"접속 실패 {self.cfg['plc_ip']}:{self.cfg['plc_port']} — {e}", False)
+            return
+        self.api._js("onPlcStatus", f"모니터링 중 {self.cfg['plc_ip']} ({len(self.devs)}개 디바이스)", True)
+        try:
+            while not self.stop_ev.is_set():
+                vals = {}
+                for d in self.devs:
+                    m = ladder.DEV.match(d)
+                    head, num = (m.group(1) or m.group(3)).upper(), m.group(2) or m.group(4)
+                    if head in ("T", "C"):
+                        vals[d] = plc.batchread_bitunits(headdevice=f"{head}S{num}", readsize=1)[0]
+                        vals[d + ".v"] = plc.batchread_wordunits(headdevice=f"{head}N{num}", readsize=1)[0]
+                    elif head in ladder.WORD:
+                        vals[d] = plc.batchread_wordunits(headdevice=d, readsize=1)[0]
+                    else:
+                        vals[d] = plc.batchread_bitunits(headdevice=d, readsize=1)[0]
+                self.api._js("onPlc", vals)
+                self.stop_ev.wait(float(self.cfg["plc_interval"]))
+        except Exception as e:
+            self.api._js("onPlcStatus", f"통신 오류 — {e}", False)
+        finally:
+            try:
+                plc.close()
+            except Exception:
+                pass
+        self.api._js("onPlcStatus", "모니터 정지", False)
+
+
+# ---------- JS API ----------
+class Api:
+    def __init__(self):
+        self._window = None
+        self._stops = {}
+        self._mon = None
+        self._mv = modviz.App()  # ModViz 엔진 (가상환경 목록은 ~/.modviz/config.json 을 ModViz와 공유)
+        self._probes = {}        # 대체 탐색용 환경별 작업 프로세스
+        self._extra_apps = []    # ModViz 창에서 쓰는 엔진
+        self._mv_win = None      # 열려 있는 ModViz 창 (하나만 유지)
+        self._mv_app = None
+        threading.Thread(target=self._init_envs, daemon=True).start()
+
+    def _js(self, fn, *args):
+        if self._window is None:
+            return
+        a = ",".join(json.dumps(x, ensure_ascii=False) for x in args)
+        try:
+            self._window.evaluate_js(f"window.{fn}&&window.{fn}({a})")
+        except Exception:
+            pass
+
+    def _doc(self, doc_id):
+        with db() as c:
+            r = c.execute("SELECT * FROM docs WHERE id=?", (doc_id,)).fetchone()
+        return dict(r) if r else None
+
+    def _create(self, title, content, lang, kind, path, meta):
+        did, now = uuid.uuid4().hex, time.time()
+        with db() as c:
+            c.execute("INSERT INTO docs VALUES(?,?,?,?,?,?,?,?,?)",
+                      (did, title, kind, lang, content.replace("\r\n", "\n"), path, json.dumps(meta, ensure_ascii=False), now, now))
+        return {"id": did}
+
+    # 문서
+    def list_docs(self):
+        with db() as c:
+            return [dict(r) for r in c.execute("SELECT id,title,kind,lang,updated FROM docs ORDER BY updated DESC")]
+
+    def new_doc(self, title, content, lang):
+        return self._create(title or "붙여넣은 코드", content, lang or "", "code", "", {})
+
+    def sample_ladder(self):
+        return self._create("샘플 래더 — 컨베이어", ladder.SAMPLE, "ladder-il", "ladder", "", {})
+
+    def get_doc(self, doc_id):
+        d = self._doc(doc_id)
+        if not d:
+            return None
+        meta = json.loads(d.pop("meta") or "{}")
+        d["pdf_pages"] = meta.get("pdf", {}).get("pages", 0)
+        d["pdf_source"] = meta.get("pdf", {}).get("source", "")
+        d["annots"] = list(meta.get("annots", {}))
+        with db() as c:
+            qa = [dict(r) for r in c.execute("SELECT * FROM qa WHERE doc_id=? ORDER BY created", (doc_id,))]
+            revs = [r[0] for r in c.execute("SELECT ref_id FROM review WHERE src='qa' AND doc_id=?", (doc_id,))]
+        for q in qa:
+            q["focus"] = json.loads(q["focus"]) if q["focus"] else None
+        return {"doc": d, "qa": qa, "reviews": revs}
+
+    def save_doc(self, doc_id, content=None, lang=None, title=None):
+        sets, vals = ["updated=?"], [time.time()]
+        for k, v in (("content", content), ("lang", lang), ("title", title)):
+            if v is not None:
+                sets.append(f"{k}=?")
+                vals.append(v.replace("\r\n", "\n") if k == "content" else v)
+        with db() as c:
+            c.execute(f"UPDATE docs SET {','.join(sets)} WHERE id=?", (*vals, doc_id))
+        return True
+
+    def delete_doc(self, doc_id):
+        with db() as c:
+            c.execute("DELETE FROM qa WHERE doc_id=?", (doc_id,))
+            c.execute("DELETE FROM quiz WHERE doc_id=?", (doc_id,))
+            c.execute("DELETE FROM review WHERE doc_id=?", (doc_id,))
+            c.execute("DELETE FROM docs WHERE id=?", (doc_id,))
+        shutil.rmtree(PDF_DIR / doc_id, ignore_errors=True)
+        return True
+
+    def open_file(self):
+        res = self._window.create_file_dialog(OPEN, allow_multiple=False, file_types=("모든 파일 (*.*)",))
+        if not res:
+            return None
+        p = Path(res[0] if isinstance(res, (list, tuple)) else res)
+        ext = p.suffix.lower()
+        if ext in (".gxw", ".gx2", ".gx3"):
+            return {"error": GXW_MSG}
+        if ext == ".pdf":
+            return self._import_pdf(p)
+        if ext == ".csv":
+            try:
+                text, meta = ladder.read_gx_csv(p)
+                return self._create(p.stem, text, "ladder-il", "ladder", str(p),
+                                    {"csv": meta, "orig_hash": hashlib.sha1(p.read_bytes()).hexdigest()})
+            except ladder.NotLadder:
+                pass
+        r = self._create(p.name, read_text(p), EXT.get(ext, ""), "code", str(p), file_meta(p))
+        if ext in (".py", ".pyw"):
+            threading.Thread(target=self._auto_env, args=(p,), daemon=True).start()
+        return r
+
+    # ---------- ModViz 연동: 가상환경·심볼 탐색 ----------
+    def _auto_env(self, p):
+        """파이썬 파일 위쪽 폴더에서 .venv를 찾아 탐색 환경으로 자동 연결 (VS Code처럼)."""
+        for folder in list(p.parents)[:6]:
+            for name in (".venv", "venv", "env"):
+                if (folder / name / "pyvenv.cfg").exists():
+                    try:
+                        r = self._mv.env_add(str(folder / name))
+                        if not r["ok"]:
+                            return
+                        if self._mv.env_list()["data"]["active"] == r["data"]["id"]:
+                            return
+                        self._js("toast", f"가상환경 연결 중: {folder.name}/{name} …", 4000)
+                        s = self._mv.env_select(r["data"]["id"])
+                        msg = (f"코드 탐색 환경: {folder.name}/{name} (Python {s['data'].get('python', '')})"
+                               if s["ok"] else f"가상환경 연결 실패 — {s['error']}")
+                        self._js("toast", msg, 5000)
+                        self._js("onEnvChanged")
+                    except Exception:
+                        pass
+                    return
+
+    def _init_envs(self):
+        """설치된 전역 파이썬을 찾아 탐색 환경으로 등록. 처음 한 번은 PATH의 전역 파이썬을 기본으로 선택."""
+        try:
+            found = discover_pythons()
+            ids = []
+            for py, label in found:
+                r = self._mv.env_add(py, label)
+                if r["ok"]:
+                    ids.append(r["data"]["id"])
+            cfg = load_cfg()
+            if ids and not cfg.get("env_auto_done"):
+                cur = self._mv.env_list()["data"]["active"]
+                if cur == "local":
+                    s = self._mv.env_select(ids[0])
+                    if s["ok"]:
+                        self._js("toast", f"코드 탐색 환경: {found[0][1]} — 이 PC에 설치된 라이브러리를 탐색합니다", 5000)
+                        self._js("onEnvChanged")
+                self.set_config({"env_auto_done": True})
+        except Exception:
+            pass
+
+    def env_list(self):
+        r = self._mv.env_list()
+        if r["ok"]:
+            for e in r["data"]["envs"]:
+                if e.get("builtin"):
+                    e["name"] = "Code Tutor 앱 환경 (.venv)"
+        return r
+
+    def env_pick_folder(self):
+        self._mv._window = self._window
+        return self._mv.env_pick_folder()
+
+    def env_add(self, path):
+        return self._mv.env_add(path)
+
+    def env_select(self, eid):
+        return self._mv.env_select(eid)
+
+    def analyze_symbols(self, content, lang):
+        try:
+            return symbols.analyze(content or "", lang)
+        except Exception as e:
+            return {"syms": [], "defs": {}, "imports": {}, "error": f"{type(e).__name__}: {e}"}
+
+    def _probe(self, env):
+        """대체 탐색용 작업 프로세스 (환경마다 하나, 목록 읽기 없이 바로 조회)."""
+        b = self._probes.get(env["id"])
+        if b is None:
+            b = modviz.LocalBackend() if env.get("builtin") else modviz.WorkerBackend(env["python"], env.get("root"))
+            self._probes[env["id"]] = b
+        return b
+
+    def symbol_lookup(self, dotted):
+        envs = self.env_list()
+        envs = envs["data"] if envs["ok"] else {"active": "local", "envs": []}
+        act = envs["active"]
+        info = lambda e: {"id": e["id"], "name": e["name"], "version": e.get("version", "")}
+        cur = next((e for e in envs["envs"] if e["id"] == act), None)
+        r = self._mv.lookup(dotted)
+        if r["ok"]:
+            r["data"]["env"] = info(cur) if cur else None
+            return r
+        if "찾지 못했습니다" not in r.get("error", ""):
+            return r
+        # 현재 환경에 없는 라이브러리 → 다른 등록 환경(전역 파이썬, 프로젝트 .venv 등)에서 찾기
+        tried = [cur["name"]] if cur else []
+        for e in sorted((e for e in envs["envs"] if e["id"] != act), key=lambda e: e.get("builtin", False)):
+            try:
+                d = self._probe(e).call("lookup", [dotted])
+            except Exception:
+                tried.append(e["name"])
+                continue
+            d["env"] = info(e)
+            d["fallback_from"] = cur["name"] if cur else ""
+            return {"ok": True, "data": d}
+        r["error"] += f"\n\n등록된 모든 환경에서 찾지 못했습니다: {', '.join(tried)}\n설치된 파이썬이나 가상환경이 목록에 없다면 설정 → 코드 탐색 환경 → ＋ 폴더로 추가하세요."
+        return r
+
+    def open_modviz(self, module, member=None, env_id=None):
+        """ModViz 창에서 module을 열고 member를 선택. 이미 열린 ModViz 창이 있으면 그 창을 재사용한다."""
+        want = env_id or self._mv.env_list()["data"]["active"]
+        w, mv = self._mv_win, self._mv_app
+        if w is not None and mv is not None:
+            try:
+                cur = mv._pending_env or mv._env_id
+                switched = False
+                if want != cur:
+                    r = mv.env_select(want)          # 그 창의 탐색 환경도 바꿈
+                    switched = bool(r.get("ok"))
+                if not module:                       # 그냥 열기: 보던 화면 그대로 앞으로
+                    if switched:
+                        w.evaluate_js("window.mvNavigate(null,null,true); true")
+                    w.restore()
+                    w.on_top = True
+                    w.on_top = False
+                    return {"reused": True}
+                w.evaluate_js(f"window.mvNavigate({json.dumps(module)},{json.dumps(member or None)},{json.dumps(switched)}); true")
+                try:
+                    w.set_title(f"ModViz — {module}" if module else "ModViz")
+                except Exception:
+                    pass
+                try:                                 # 앞으로 가져오기
+                    w.restore()
+                    w.on_top = True
+                    w.on_top = False
+                except Exception:
+                    pass
+                return {"reused": True}
+            except Exception:
+                self._mv_win = self._mv_app = None    # 창이 이미 닫혔으면 새로 연다
+        mv = modviz.App()
+        mv._pending_env = None if want == "local" else want
+        mv._window = self._window
+        self._extra_apps.append(mv)
+        w = webview.create_window(f"ModViz — {module}" if module else "ModViz", html=modviz.page_html(module or None, member or None), js_api=mv,
+                                  width=1480, height=940, min_size=(1100, 700), background_color="#0f1218",
+                                  text_select=True)
+        self._mv_win, self._mv_app = w, mv
+
+        def closed():
+            if self._mv_win is w:
+                self._mv_win = self._mv_app = None
+            try:
+                mv._backend.close()
+            except Exception:
+                pass
+        try:
+            w.events.closed += closed
+        except Exception:
+            pass
+        return {"reused": False}
+
+    def shutdown(self):
+        for b in list(self._probes.values()) + [a._backend for a in self._extra_apps] + [self._mv._backend]:
+            try:
+                b.close()
+            except Exception:
+                pass
+
+    def open_source(self, path, line=1):
+        """라이브러리 소스 파일을 문서로 열기 (이미 열었던 파일이면 그 문서 재사용)."""
+        p = Path(path)
+        if not p.exists():
+            return {"error": f"파일이 없습니다: {path}"}
+        with db() as c:
+            r = c.execute("SELECT id FROM docs WHERE path=? AND kind='code'", (str(p),)).fetchone()
+        if r:
+            return {"id": r["id"], "line": int(line or 1)}
+        title = f"📚 {p.parent.name}/{p.name}" if p.name == "__init__.py" else f"📚 {p.name}"
+        d = self._create(title, read_text(p), EXT.get(p.suffix.lower(), ""), "code", str(p), {"library": True, **file_meta(p)})
+        return {"id": d["id"], "line": int(line or 1)}
+
+    # ---------- 원본 파일에 저장 ----------
+    def _render_for_disk(self, d, meta):
+        """문서 내용을 원본 파일 형식(인코딩·줄바꿈 / GX CSV)의 바이트로."""
+        if d["kind"] == "ladder":
+            import tempfile
+            with tempfile.TemporaryDirectory() as td:
+                f = Path(td) / "x.csv"
+                ladder.write_gx_csv(d["content"], f, meta.get("csv"))
+                return f.read_bytes()
+        enc = meta.get("enc")
+        nl = meta.get("nl")
+        if not enc and d["path"] and Path(d["path"]).exists():      # 예전에 연 문서: 지금 파일에서 형식 추정
+            _, enc, nl = detect_text(Path(d["path"]).read_bytes())
+        text = d["content"].replace("\n", nl or "\n")
+        return text.encode(enc or "utf-8", errors="strict")
+
+    def doc_status(self, doc_id):
+        """원본에 저장 버튼 상태: 저장 가능 여부, 원본과 다른지, 원본이 바깥에서 바뀌었는지."""
+        d = self._doc(doc_id)
+        if not d:
+            return {"can": False, "reason": "문서 없음"}
+        meta = json.loads(d["meta"] or "{}")
+        if meta.get("pdf"):
+            return {"can": False, "reason": "PDF에서 가져온 래더는 원본(PDF)에 쓸 수 없습니다 — [파일로 저장]으로 .txt 저장"}
+        if not d["path"]:
+            return {"can": False, "reason": "붙여넣은 코드라 원본 파일이 없습니다 — [파일로 저장] 사용"}
+        p = Path(d["path"])
+        if not p.exists():
+            return {"can": True, "path": str(p), "dirty": True, "missing": True, "library": bool(meta.get("library"))}
+        disk = p.read_bytes()
+        try:
+            new = self._render_for_disk(d, meta)
+        except UnicodeEncodeError as e:
+            return {"can": True, "path": str(p), "dirty": True, "encode_error": str(e), "library": bool(meta.get("library"))}
+        h = meta.get("orig_hash")
+        return {"can": True, "path": str(p), "dirty": new != disk, "library": bool(meta.get("library")),
+                "external": bool(h) and hashlib.sha1(disk).hexdigest() != h and new != disk}
+
+    def save_to_original(self, doc_id, force=False):
+        d = self._doc(doc_id)
+        meta = json.loads(d["meta"] or "{}")
+        st = self.doc_status(doc_id)
+        if not st["can"]:
+            return {"error": st["reason"]}
+        if st.get("external") and not force:
+            return {"conflict": True, "path": st["path"]}
+        p = Path(d["path"])
+        try:
+            data = self._render_for_disk(d, meta)
+        except UnicodeEncodeError:
+            return {"error": f"원본 인코딩({meta.get('enc')})으로 쓸 수 없는 글자가 있습니다 — [파일로 저장]으로 UTF-8 저장하세요"}
+        backup = None
+        if p.exists():
+            bak = p.with_name(p.name + ".bak")
+            if not bak.exists():                      # 처음 저장할 때 한 번만, 손대기 전 원본을 보관
+                shutil.copy2(p, bak)
+                backup = str(bak)
+        tmp = p.with_name(p.name + ".tmp-codetutor")
+        tmp.write_bytes(data)
+        tmp.replace(p)
+        meta["orig_hash"] = hashlib.sha1(data).hexdigest()
+        with db() as c:
+            c.execute("UPDATE docs SET meta=?, updated=? WHERE id=?", (json.dumps(meta, ensure_ascii=False), time.time(), doc_id))
+        return {"ok": True, "path": str(p), "backup": backup}
+
+    def export_doc(self, doc_id):
+        d = self._doc(doc_id)
+        is_lad = d["kind"] == "ladder"
+        meta = json.loads(d["meta"] or "{}")
+        src = Path(d["path"]) if d["path"] else None
+        from_pdf = bool(meta.get("pdf"))
+        if from_pdf:
+            src = None
+        name = src.name if src else d["title"] + (".csv" if is_lad and not from_pdf else ".txt")
+        res = self._window.create_file_dialog(SAVE, directory=str(src.parent) if src else "", save_filename=name)
+        if not res:
+            return None
+        out = res if isinstance(res, str) else res[0]
+        if is_lad and out.lower().endswith(".csv"):
+            ladder.write_gx_csv(d["content"], out, meta.get("csv"))
+        else:
+            with open(out, "w", encoding="utf-8", newline="") as f:
+                f.write(d["content"])
+        if not from_pdf:
+            with db() as c:
+                c.execute("UPDATE docs SET path=?, updated=? WHERE id=?", (out, time.time(), doc_id))
+        return out
+
+    @staticmethod
+    def annot_key(ln, text):
+        return f"{int(ln)}|{' '.join(str(text).split())}"
+
+    def _save_meta(self, doc_id, meta, content=None):
+        with db() as c:
+            if content is None:
+                c.execute("UPDATE docs SET meta=?, updated=? WHERE id=?", (json.dumps(meta, ensure_ascii=False), time.time(), doc_id))
+            else:
+                c.execute("UPDATE docs SET meta=?, content=?, updated=? WHERE id=?",
+                          (json.dumps(meta, ensure_ascii=False), content, time.time(), doc_id))
+
+    def annotate(self, doc_id, items):
+        """AI 주석 적용. 되돌릴 수 있게 '무엇이 바뀌었는지'를 기록한다 (줄 번호가 밀려도 내용으로 찾아 되돌림)."""
+        d = self._doc(doc_id)
+        meta = json.loads(d["meta"] or "{}")
+        annots = meta.setdefault("annots", {})
+        lines = d["content"].split("\n")
+        for ln, text in sorted(items, key=lambda x: -int(x[0])):
+            key = self.annot_key(ln, text)
+            i = int(ln) - 1
+            if key in annots or not 0 <= i < len(lines):
+                continue
+            text = " ".join(str(text).split())
+            orig = lines[i]
+            if d["kind"] == "ladder":
+                new = [ladder.set_note(orig, text)]
+            else:
+                new = comment_lines(orig, text, d["lang"])
+            if new == [orig]:
+                continue
+            if len(new) == 2:                                   # 줄 위에 주석 줄을 새로 넣음
+                rec = {"type": "insert", "line": i + 1, "text": new[0], "orig": orig}
+            elif orig.strip() and new[0].startswith(orig.rstrip()) and d["kind"] != "ladder":
+                rec = {"type": "suffix", "line": i + 1, "suffix": new[0][len(orig.rstrip()):], "orig": orig}
+            else:                                               # 빈 줄에 넣음 / 래더 노트 교체
+                rec = {"type": "replace", "line": i + 1, "orig": orig, "new": new[0]}
+            lines[i:i + 1] = new
+            annots[key] = rec
+        content = "\n".join(lines)
+        self._save_meta(doc_id, meta, content)
+        return {"content": content, "annots": list(annots)}
+
+    def unannotate(self, doc_id, keys):
+        """적용했던 AI 주석 되돌리기. 그 사이 다른 줄이 추가·삭제돼도 내용으로 찾아서 되돌린다."""
+        d = self._doc(doc_id)
+        meta = json.loads(d["meta"] or "{}")
+        annots = meta.setdefault("annots", {})
+        lines = d["content"].split("\n")
+        failed, done = [], []
+
+        def nearest(cands, line):
+            return min(cands, key=lambda j: abs(j - (line - 1))) if cands else None
+
+        for key in sorted(keys, key=lambda k: -annots.get(k, {}).get("line", 0)):
+            rec = annots.get(key)
+            if not rec:
+                continue
+            if rec["type"] == "suffix":
+                j = nearest([j for j, l in enumerate(lines) if rec["suffix"] in l], rec["line"])
+                if j is not None:
+                    k = lines[j].rfind(rec["suffix"])
+                    lines[j] = lines[j][:k] + lines[j][k + len(rec["suffix"]):]
+            elif rec["type"] == "insert":
+                j = nearest([j for j, l in enumerate(lines) if l == rec["text"]], rec["line"])
+                if j is not None:
+                    del lines[j]
+            else:
+                j = nearest([j for j, l in enumerate(lines) if l == rec["new"]], rec["line"])
+                if j is not None:
+                    lines[j] = rec["orig"]
+            if j is None:
+                failed.append(key)        # 직접 고쳐서 주석이 더 이상 그대로 남아 있지 않음
+            else:
+                done.append(key)
+            annots.pop(key, None)
+        content = "\n".join(lines)
+        self._save_meta(doc_id, meta, content)
+        return {"content": content, "annots": list(annots), "failed": failed, "done": done}
+
+    # 질문/답변
+    def ask(self, qid, doc_id, question, level, parent_id=None, focus=None, plc=None, page=None, sel=None, hint=None, sim=None):
+        self._stops[qid] = False
+        threading.Thread(target=self._run_ask, args=(qid, doc_id, question, level, parent_id, focus, plc, page, sel, hint, sim),
+                         daemon=True).start()
+        return qid
+
+    def stop(self, qid):
+        self._stops[qid] = True
+        return True
+
+    def _run_ask(self, qid, doc_id, question, level, parent_id, focus, plc, page=None, sel=None, hint=None, sim=None):
+        try:
+            cfg = load_cfg()
+            d = self._doc(doc_id)
+            with db() as c:
+                rows = {r["id"]: dict(r) for r in c.execute("SELECT * FROM qa WHERE doc_id=?", (doc_id,))}
+            cats = sorted({r["category"] for r in rows.values() if r["category"]})
+            chain, cur = [], rows.get(parent_id)
+            while cur:
+                chain.insert(0, cur)
+                cur = rows.get(cur["parent_id"])
+            system = (f"당신은 프로그래밍을 공부하는 학생이 코드를 이해하도록 돕는 한국어 코드 튜터입니다.\n"
+                      f"학생 수준({level}): {LEVELS.get(level, LEVELS['초급'])}\n"
+                      + (PLC_NOTE if d["kind"] == "ladder" else "")
+                      + ((PDF_VEC_NOTE if json.loads(d["meta"] or "{}").get("pdf", {}).get("source") == "vector" else PDF_NOTE)
+                         if d["lang"] == "ladder-pdf" else "")
+                      + RULES.replace("{cats}", ", ".join(cats) or "(없음)")
+                      + f"\n\n코드 제목: {d['title']}\n언어: {d['lang'] or '자동'}\n코드 목록:\n{numbered(d['content'])}")
+            msgs = []
+            for a in chain[-6:]:
+                msgs += [{"role": "user", "content": a["question"]}, {"role": "assistant", "content": a["answer"]}]
+            q = question
+            if focus:
+                q = f"[질문 대상 범위: L{focus[0]}-L{focus[1]}]\n{q}"
+            if sel:
+                q = f"[학생이 드래그로 선택한 코드 — 이 부분에 대한 질문입니다]\n```\n{sel[:4000]}\n```\n{q}"
+            if hint:   # 화면에는 안 보이고 AI에게만 주는 참고 정보 (라이브러리 시그니처 등)
+                q += f"\n\n[참고 정보 — 탐색 결과]\n{hint[:3000]}"
+            if plc:
+                q += "\n\n[현재 PLC 실측값] " + ", ".join(f"{k}={v}" for k, v in plc.items())
+            if sim:
+                q += ("\n\n[래더 시뮬레이터 현재 상태 — 실제 PLC가 아니라 학생이 입력을 바꿔 보며 실험 중인 값. "
+                      "T0.v, C0.v처럼 .v가 붙은 것은 타이머·카운터 현재값] " + ", ".join(f"{k}={v}" for k, v in sim.items()))
+            user = {"role": "user", "content": q}
+            img = page_png(doc_id, page) if page else None
+            if img and img.exists():
+                user["content"] += f"\n\n[첨부: 원본 래더 PDF {page}페이지 이미지]"
+                user["images"] = [base64.b64encode(img.read_bytes()).decode()]
+            msgs.append(user)
+
+            parts, buf, last = [], [], time.time()
+            for piece in stream_ai(cfg, system, msgs):
+                if self._stops.get(qid):
+                    parts.append("\n\n(중단됨)")
+                    buf.append("\n\n(중단됨)")
+                    break
+                if not piece:
+                    continue
+                parts.append(piece)
+                buf.append(piece)
+                if time.time() - last > 0.05:
+                    self._js("onChunk", qid, "".join(buf))
+                    buf, last = [], time.time()
+            if buf:
+                self._js("onChunk", qid, "".join(buf))
+            full = "".join(parts)
+            m = None
+            for m in CAT_RE.finditer(full):
+                pass
+            if m:
+                category, answer = m.group(1).strip(" *`_"), (full[:m.start()] + full[m.end():]).strip()
+            else:
+                category, answer = "기타", full.strip()
+            qa = {"id": qid, "doc_id": doc_id, "parent_id": parent_id, "level": level, "category": category,
+                  "question": question, "answer": answer, "focus": focus, "sel": sel or None, "created": time.time()}
+            with db() as c:
+                c.execute("INSERT INTO qa(id,doc_id,parent_id,level,category,question,answer,focus,created,sel) "
+                          "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                          (qid, doc_id, parent_id, level, category, question, answer,
+                           json.dumps(focus) if focus else None, qa["created"], sel or None))
+            self._js("onDone", qa)
+        except Exception as e:
+            self._js("onError", qid, f"{type(e).__name__}: {e}")
+        finally:
+            self._stops.pop(qid, None)
+
+    def delete_qa(self, qid):
+        with db() as c:
+            r = c.execute("SELECT parent_id FROM qa WHERE id=?", (qid,)).fetchone()
+            if r:
+                c.execute("UPDATE qa SET parent_id=? WHERE parent_id=?", (r["parent_id"], qid))
+                c.execute("DELETE FROM qa WHERE id=?", (qid,))
+                c.execute("DELETE FROM review WHERE src='qa' AND ref_id=?", (qid,))
+        return True
+
+    def set_category(self, qid, category):
+        with db() as c:
+            c.execute("UPDATE qa SET category=? WHERE id=?", (category.strip() or "기타", qid))
+        return True
+
+    # PDF
+    def _import_pdf(self, p):
+        try:
+            import pdfplumber
+            import pypdfium2
+        except ImportError:
+            return {"error": "pdfplumber/pypdfium2 미설치 — README의 실행 명령(--with pdfplumber --with pypdfium2)으로 실행하세요"}
+        did, now = uuid.uuid4().hex, time.time()
+        folder = PDF_DIR / did
+        folder.mkdir(parents=True, exist_ok=True)
+        texts, vec = [], {}
+        with pdfplumber.open(str(p)) as pdf:
+            n = len(pdf.pages)
+            for i, pg in enumerate(pdf.pages, 1):
+                t = pg.extract_text() or ""
+                texts.append(t)
+                (folder / f"p{i}.txt").write_text(t, encoding="utf-8")
+                try:
+                    data = ladder_pdf.parse_page(pg)
+                except Exception:
+                    data = None
+                if data and data["rungs"]:
+                    vec[i] = data
+        doc = pypdfium2.PdfDocument(str(p))
+        for i in range(n):
+            pg = doc[i]
+            w, h = pg.get_size()
+            pg.render(scale=2200 / max(w, h)).to_pil().save(str(folder / f"p{i + 1}.png"))
+        doc.close()
+        failed = []
+        if vec:
+            source, content = "vector", ""
+            for i in range(1, n + 1):
+                if i in vec:
+                    lines = ladder.rung_json_to_il(i, vec[i])
+                else:
+                    failed.append(i)
+                    lines = [f"// [p{i} s- y0-0] 도면을 해석하지 못한 페이지 — 래더가 있는 페이지면 'AI로 판독' 사용"]
+                content = ladder.set_page_block(content, i, lines)
+        else:
+            content = ladder.il_from_text("\n".join(texts)) or ""
+            source = "text" if content else "vision"
+        meta = {"pdf": {"pages": n, "source": source, "file": str(p)}}
+        with db() as c:
+            c.execute("INSERT INTO docs VALUES(?,?,?,?,?,?,?,?,?)",
+                      (did, p.stem, "ladder", "ladder-pdf", content, str(p), json.dumps(meta, ensure_ascii=False), now, now))
+        return {"id": did, "source": source, "pages": n, "vector_pages": len(vec), "failed": failed}
+
+    def get_page(self, doc_id, n):
+        f = page_png(doc_id, int(n))
+        return "data:image/png;base64," + base64.b64encode(f.read_bytes()).decode() if f.exists() else ""
+
+    def transcribe_pdf(self, doc_id, pages=None):
+        d = self._doc(doc_id)
+        total = json.loads(d["meta"] or "{}").get("pdf", {}).get("pages", 0)
+        todo = [int(x) for x in pages] if pages else list(range(1, total + 1))
+        threading.Thread(target=self._run_transcribe, args=(doc_id, todo, total), daemon=True).start()
+        return len(todo)
+
+    def _run_transcribe(self, doc_id, todo, total):
+        cfg = load_cfg()
+        vp, vm = vision_target(cfg)
+        failed = []
+        for k, n in enumerate(todo, 1):
+            self._js("onPdfProgress", doc_id, f"{vm}로 {n}페이지 판독 중… ({k}/{len(todo)})")
+            img = base64.b64encode(page_png(doc_id, n).read_bytes()).decode()
+            txt_f = PDF_DIR / doc_id / f"p{n}.txt"
+            layer = txt_f.read_text(encoding="utf-8")[:4000] if txt_f.exists() else ""
+            msg = {"role": "user", "images": [img],
+                   "content": f"페이지 {n}/{total}.\nPDF 텍스트 레이어(디바이스명·코멘트 철자 참고용):\n{layer or '(없음)'}"}
+            data, err = None, ""
+            for attempt in range(2):
+                try:
+                    out = "".join(stream_ai(cfg, VISION_SYSTEM, [msg], provider=vp, model=vm, json_mode=True))
+                    data = parse_json(out)
+                    break
+                except Exception as e:
+                    err = f"{type(e).__name__}: {e}"
+                    msg = {**msg, "content": msg["content"] + "\n\n주의: 설명 없이 형식에 맞는 JSON 객체 하나만 출력하세요."}
+            if data is None:
+                failed.append(n)
+                self._js("onPdfProgress", doc_id, f"{n}페이지 실패 — {err}")
+                lines = [f"// [p{n} s- y0-0] 판독 실패 — 이 페이지 다시 변환 필요 ({err[:120]})"]
+            else:
+                lines = ladder.rung_json_to_il(n, data)
+            content = ladder.set_page_block(self._doc(doc_id)["content"], n, lines)
+            self.save_doc(doc_id, content)
+            self._js("onPdfPage", doc_id, content)
+        msg = f"변환 완료 — {len(todo) - len(failed)}/{len(todo)}페이지" + (f", 실패: {failed}" if failed else "")
+        self._js("onPdfDone", doc_id, msg, not failed)
+
+
+    # ---------- 실행 추적 (파이썬) ----------
+    def _trace_python(self):
+        """학생 코드는 코드 탐색 환경의 파이썬으로 실행 (설치한 라이브러리를 그대로 쓰도록)."""
+        try:
+            r = self._mv.env_list()
+            if r["ok"]:
+                act = r["data"]["active"]
+                e = next((e for e in r["data"]["envs"] if e["id"] == act), None)
+                if e and not e.get("builtin") and e.get("python") and Path(e["python"]).exists():
+                    return e["python"], e["name"]
+        except Exception:
+            pass
+        return sys.executable, "Code Tutor 앱 환경"
+
+    def _run_tracer(self, py, code, stdin="", max_steps=3000, cwd=None, timeout=10, isolated=False):
+        flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if platform.system() == "Windows" else {}
+        env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"}
+        req = json.dumps({"code": code, "stdin": stdin or "", "max_steps": max_steps}, ensure_ascii=False).encode("utf-8")
+        cmd = [py] + (["-I"] if isolated else []) + [str(BASE / "tracer.py")]
+        if not cwd:                                   # 붙여넣은 코드가 만드는 파일이 앱 폴더에 섞이지 않게
+            cwd = Path(tempfile.gettempdir()) / "codetutor_run"
+            cwd.mkdir(exist_ok=True)
+        try:
+            r = subprocess.run(cmd, input=req, capture_output=True, timeout=timeout, cwd=str(cwd), env=env, **flags)
+        except subprocess.TimeoutExpired:
+            return {"steps": [], "stdout": "", "error": f"{timeout}초 안에 끝나지 않아 멈췄습니다 (무한 반복, 긴 대기, 장비 응답 대기일 수 있음)"}
+        except OSError as e:
+            return {"steps": [], "stdout": "", "error": f"파이썬을 실행하지 못했습니다: {py} — {e}"}
+        try:
+            return json.loads(r.stdout.decode("utf-8"))
+        except Exception:
+            err = r.stderr.decode("utf-8", "ignore").strip()[-800:]
+            return {"steps": [], "stdout": "", "error": f"추적기 오류: {err or '출력 없음'}"}
+
+    def trace_risks(self, code):
+        return code_risks(code or "")
+
+    def trace_run(self, code, stdin="", doc_id=None):
+        py, env_name = self._trace_python()
+        cwd = None
+        d = self._doc(doc_id) if doc_id else None
+        if d and d["path"] and Path(d["path"]).parent.is_dir():
+            cwd = str(Path(d["path"]).parent)       # 상대 경로 파일을 읽는 코드도 그대로 동작하도록
+        res = self._run_tracer(py, code, stdin, 3000, cwd)
+        res["python"] = env_name
+        return res
+
+    # ---------- 퀴즈 · 결과 예측 ----------
+    @staticmethod
+    def _quiz_row(r):
+        q = dict(r)
+        q["data"] = json.loads(q["data"] or "{}")
+        q["focus"] = json.loads(q["focus"]) if q["focus"] else None
+        return q
+
+    def quiz_list(self, doc_id):
+        with db() as c:
+            rows = c.execute("SELECT * FROM quiz WHERE doc_id=? ORDER BY created", (doc_id,)).fetchall()
+            revs = {r[0] for r in c.execute("SELECT ref_id FROM review WHERE src='quiz' AND doc_id=?", (doc_id,))}
+        out = [self._quiz_row(r) for r in rows]
+        for q in out:
+            q["in_review"] = q["id"] in revs
+        return out
+
+    def quiz_make(self, doc_id, kind, level, focus=None, qtype="choice"):
+        """kind: concept(개념 퀴즈) | predict(결과 예측). qtype: choice | short | mix (개념 퀴즈 형식)."""
+        try:
+            return self._quiz_make(doc_id, kind, level, focus, qtype)
+        except Exception as e:
+            return {"error": f"{type(e).__name__}: {e}"}
+
+    def _quiz_make(self, doc_id, kind, level, focus, qtype):
+        cfg = load_cfg()
+        d = self._doc(doc_id)
+        is_lad, lang = d["kind"] == "ladder", d["lang"] or ""
+        if kind == "predict":
+            fmt = "predict_ladder" if is_lad else ("predict_py" if lang == "python" else "predict_code")
+        else:
+            fmt = qtype if qtype in ("choice", "short") else random.choice(["choice", "choice", "short"])
+        with db() as c:
+            prev = [json.loads(r[0] or "{}").get("question", "")
+                    for r in c.execute("SELECT data FROM quiz WHERE doc_id=? ORDER BY created DESC LIMIT 8", (doc_id,))]
+        range_note = (f"문제 범위: L{focus[0]}-L{focus[1]} 부분에서 내세요 (필요하면 연결된 다른 부분도 참고).\n" if focus
+                      else "코드 전체에서 학생이 꼭 이해해야 할 핵심 부분을 골라 내세요.\n")
+        system = (QUIZ_COMMON.format(level=level, level_desc=LEVELS.get(level, LEVELS["초급"]), range_note=range_note,
+                                     prev=" / ".join(x[:80] for x in prev if x) or "(없음)")
+                  + (PLC_NOTE if is_lad else "") + QUIZ_KINDS[fmt] + "\nJSON 객체 하나만 출력하세요."
+                  + f"\n\n코드 제목: {d['title']}\n언어: {lang or '자동'}\n코드 목록:\n{numbered(d['content'])}")
+        msgs = [{"role": "user", "content": "이 코드로 문제를 하나 만들어 주세요."}]
+        err, data = "", None
+        for _ in range(3):
+            out = "".join(stream_ai(cfg, system, msgs, json_mode=True))
+            try:
+                data = parse_json(out)
+                err = self._check_quiz(fmt, data, d)
+            except Exception as e:
+                err = f"JSON 형식 오류 ({e})"
+            if not err:
+                break
+            msgs = msgs[:1] + [{"role": "assistant", "content": out[:6000]},
+                               {"role": "user", "content": f"문제가 있습니다: {err}\n고쳐서 JSON 객체 하나만 다시 출력하세요."}]
+        else:
+            return {"error": f"AI가 올바른 문제를 만들지 못했습니다 — {err}"}
+        data["fmt"] = fmt
+        qid, now = uuid.uuid4().hex, time.time()
+        with db() as c:
+            c.execute("INSERT INTO quiz(id,doc_id,kind,level,focus,data,created) VALUES(?,?,?,?,?,?,?)",
+                      (qid, doc_id, kind, level, json.dumps(focus) if focus else None, json.dumps(data, ensure_ascii=False), now))
+            r = c.execute("SELECT * FROM quiz WHERE id=?", (qid,)).fetchone()
+        q = self._quiz_row(r)
+        q["in_review"] = False
+        return q
+
+    def _check_quiz(self, fmt, data, d):
+        """AI가 만든 문제를 검사·정리. 문제가 있으면 AI에게 돌려줄 설명을, 없으면 ''를 돌려준다."""
+        if not isinstance(data, dict) or not str(data.get("question") or "").strip():
+            return "question(문제)이 비어 있습니다"
+        data["question"] = str(data["question"]).strip()
+        n = d["content"].count("\n") + 1
+        refs = []
+        for r in data.get("refs") or []:
+            try:
+                a, b = (int(r[0]), int(r[-1])) if isinstance(r, (list, tuple)) else (int(r), int(r))
+            except (TypeError, ValueError, IndexError):
+                continue
+            a, b = sorted((a, b))
+            if 1 <= a <= n:
+                refs.append([a, min(b, n)])
+        data["refs"] = refs[:6]
+        data["concept"] = str(data.get("concept") or "기타").strip()[:20]
+        data["explanation"] = str(data.get("explanation") or "")
+        if fmt == "choice":
+            ch = [str(x).strip() for x in data.get("choices") or [] if str(x).strip()]
+            if len(ch) < 2:
+                return "choices(보기)가 2개 이상 필요합니다"
+            ans = data.get("answer")
+            if isinstance(ans, str) and ans.strip() in ch:
+                ans = ch.index(ans.strip())
+            try:
+                ans = int(ans)
+            except (TypeError, ValueError):
+                return "answer는 정답 보기의 번호(0부터)여야 합니다"
+            if not 0 <= ans < len(ch):
+                return f"answer 번호가 보기 범위(0~{len(ch) - 1})를 벗어났습니다"
+            data["choices"], data["answer"] = ch, ans
+        elif fmt in ("short", "predict_code"):
+            if not str(data.get("answer") or "").strip():
+                return "answer(모범 답안/정확한 출력)가 비어 있습니다"
+            data["answer"] = str(data["answer"]).strip()
+        elif fmt == "predict_py":
+            prog = str(data.get("program") or "").strip("\n")
+            if not prog.strip():
+                return "program(실행할 프로그램)이 비어 있습니다"
+            risks = code_risks(prog)
+            if risks or re.search(r"\binput\s*\(", prog):
+                return "금지된 기능을 썼습니다: " + ", ".join(risks or ["input()"])
+            res = self._run_tracer(sys.executable, prog, "", 20000, None, 8, isolated=True)
+            if res.get("error"):
+                return f"프로그램을 실제로 실행하니 오류가 납니다: {res['error']}"
+            outp = res.get("stdout", "")
+            if not outp.strip():
+                return "프로그램이 아무것도 출력하지 않습니다. print()로 결과를 출력하세요"
+            if len(outp) > 1500 or outp.count("\n") > 12:
+                return "출력이 너무 깁니다. 1~6줄로 줄이세요"
+            data["program"], data["answer"], data["verified"] = prog, outp, True
+        elif fmt == "predict_ladder":
+            devs = set(ladder.devices(d["content"]))
+            steps = []
+            for st in data.get("steps") or []:
+                if not isinstance(st, dict):
+                    continue
+                sets = {}
+                for k, v in (st.get("set") or {}).items():
+                    k = str(k).upper().strip()
+                    if k.startswith("X") and k in devs:
+                        sets[k] = 1 if v in (1, True, "1", "ON", "on") else 0
+                try:
+                    wait = max(0, min(600000, int(st.get("wait_ms") or 0)))
+                except (TypeError, ValueError):
+                    wait = 0
+                if sets or wait:
+                    steps.append({"set": sets, "wait_ms": wait, "desc": str(st.get("desc") or "").strip()})
+            if not steps:
+                xs = ", ".join(sorted(x for x in devs if x.startswith("X"))) or "(X 입력 없음)"
+                return f"steps가 비었습니다. 이 코드에 있는 X 입력만 쓰세요: {xs}"
+            ask = [str(x).upper().strip() for x in data.get("ask") or []]
+            ask = [x for x in dict.fromkeys(ask) if x in devs and not x.startswith("X")][:3]
+            if not ask:
+                ys = ", ".join(sorted(x for x in devs if not x.startswith("X")))
+                return f"ask에는 이 코드에 있는 Y/M/T/C 디바이스를 넣으세요: {ys}"
+            data["steps"], data["ask"] = steps[:12], ask
+        return ""
+
+    def quiz_update(self, qid, data):
+        """시뮬레이터가 계산한 래더 예측 문제의 정답 등을 저장."""
+        with db() as c:
+            c.execute("UPDATE quiz SET data=? WHERE id=?", (json.dumps(data, ensure_ascii=False), qid))
+        return True
+
+    def quiz_delete(self, qid):
+        with db() as c:
+            c.execute("DELETE FROM quiz WHERE id=?", (qid,))
+            c.execute("DELETE FROM review WHERE src='quiz' AND ref_id=?", (qid,))
+        return {"due_count": self.review_count()}
+
+    def quiz_answer(self, qid, answer, correct=None, review=False):
+        """학생 답 채점. correct를 주면(객관식·래더처럼 화면에서 채점) 그대로, 없으면 출력 비교 또는 AI 채점.
+        review=True(복습 중)면 원래 문제 기록은 바꾸지 않는다."""
+        try:
+            with db() as c:
+                r = c.execute("SELECT * FROM quiz WHERE id=?", (qid,)).fetchone()
+            if not r:
+                return {"error": "문제를 찾을 수 없습니다"}
+            q = self._quiz_row(r)
+            data, feedback = q["data"], ""
+            if correct is None:
+                if data.get("fmt") == "predict_py":
+                    correct = norm_out(answer) == norm_out(data.get("answer", ""))
+                else:
+                    correct, feedback = self._grade(q, str(answer))
+            correct = bool(correct)
+            in_review = False
+            if not review:
+                with db() as c:
+                    c.execute("UPDATE quiz SET answer=?, correct=?, feedback=?, answered=? WHERE id=?",
+                              (answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False),
+                               int(correct), feedback, time.time(), qid))
+                if not correct:
+                    self.review_add("quiz", qid)
+                    in_review = True
+            return {"correct": correct, "feedback": feedback, "in_review": in_review, "due_count": self.review_count()}
+        except Exception as e:
+            return {"error": f"{type(e).__name__}: {e}"}
+
+    def _grade(self, q, answer):
+        cfg = load_cfg()
+        d = self._doc(q["doc_id"])
+        data = q["data"]
+        system = GRADE_SYSTEM + (f"\n\n코드 제목: {d['title']}\n코드 목록:\n{numbered(d['content'])}" if d else "")
+        user = (f"문제: {data.get('question', '')}\n"
+                + (f"예제 프로그램:\n{data['program']}\n" if data.get("program") else "")
+                + f"모범 답안: {data.get('answer', '')}\n해설: {data.get('explanation', '')}\n\n학생 답: {answer}")
+        out = "".join(stream_ai(cfg, system, [{"role": "user", "content": user}], json_mode=True))
+        res = parse_json(out)
+        c = res.get("correct")
+        if isinstance(c, str):
+            c = c.strip().lower() in ("true", "1", "yes", "정답")
+        return bool(c), str(res.get("feedback") or "")
+
+    # ---------- 복습 노트 (간격 반복) ----------
+    def review_add(self, src, ref_id):
+        with db() as c:
+            if src == "qa":
+                r = c.execute("SELECT doc_id, question AS t FROM qa WHERE id=?", (ref_id,)).fetchone()
+                title = r["t"] if r else ""
+            else:
+                r = c.execute("SELECT doc_id, data FROM quiz WHERE id=?", (ref_id,)).fetchone()
+                title = json.loads(r["data"] or "{}").get("question", "") if r else ""
+            if not r:
+                return {"error": "항목을 찾을 수 없습니다"}
+            now = time.time()
+            c.execute("INSERT OR IGNORE INTO review(id,doc_id,src,ref_id,title,box,due,created,reps,lapses) "
+                      "VALUES(?,?,?,?,?,0,?,?,0,0)",
+                      (uuid.uuid4().hex, r["doc_id"], src, ref_id, title[:300], now + REVIEW_DAYS[0] * 86400, now))
+        return {"ok": True, "due_count": self.review_count()}
+
+    def review_remove_ref(self, src, ref_id):
+        with db() as c:
+            c.execute("DELETE FROM review WHERE src=? AND ref_id=?", (src, ref_id))
+        return {"ok": True, "due_count": self.review_count()}
+
+    def review_remove(self, rid):
+        with db() as c:
+            c.execute("DELETE FROM review WHERE id=?", (rid,))
+        return {"ok": True, "due_count": self.review_count()}
+
+    def review_count(self):
+        with db() as c:
+            return c.execute("SELECT COUNT(*) FROM review WHERE due<=?", (time.time(),)).fetchone()[0]
+
+    def review_list(self):
+        with db() as c:
+            rows = [dict(r) for r in c.execute(
+                "SELECT r.*, d.title AS doc_title, d.kind AS doc_kind FROM review r "
+                "LEFT JOIN docs d ON d.id=r.doc_id ORDER BY r.due")]
+            for r in rows:
+                if r["src"] == "qa":
+                    x = c.execute("SELECT question, answer, focus, category, level FROM qa WHERE id=?", (r["ref_id"],)).fetchone()
+                    if x:
+                        r["qa"] = {**dict(x), "focus": json.loads(x["focus"]) if x["focus"] else None}
+                else:
+                    x = c.execute("SELECT * FROM quiz WHERE id=?", (r["ref_id"],)).fetchone()
+                    if x:
+                        r["quiz"] = self._quiz_row(x)
+        rows = [r for r in rows if r.get("qa") or r.get("quiz")]
+        boxes = [0] * (len(REVIEW_DAYS) + 1)
+        for r in rows:
+            boxes[min(r["box"], len(boxes) - 1)] += 1
+        return {"items": rows, "now": time.time(), "boxes": boxes, "days": REVIEW_DAYS}
+
+    def review_grade(self, rid, result):
+        """result: again(모름·틀림 → 10분 뒤 다시) | hard(헷갈림 → 지금 간격의 절반) | good(기억남 → 다음 상자)"""
+        now = time.time()
+        with db() as c:
+            r = c.execute("SELECT * FROM review WHERE id=?", (rid,)).fetchone()
+            if not r:
+                return {"error": "복습 항목이 없습니다"}
+            box, lapses = r["box"], r["lapses"]
+            days = REVIEW_DAYS[min(box, len(REVIEW_DAYS) - 1)]
+            if result == "again":
+                box, lapses, due = 0, lapses + 1, now + 10 * 60
+            elif result == "hard":
+                due = now + max(1, days / 2) * 86400
+            else:
+                due = now + days * 86400
+                box = min(box + 1, len(REVIEW_DAYS))
+            c.execute("UPDATE review SET box=?, due=?, last=?, reps=reps+1, lapses=? WHERE id=?", (box, due, now, lapses, rid))
+        return {"box": box, "due": due, "due_count": self.review_count()}
+
+    # 래더
+    def ladder_parse(self, text):
+        return {"rungs": ladder.rungs(text), "devices": ladder.devices(text)}
+
+    # 설정
+    def get_config(self):
+        return load_cfg()
+
+    def set_config(self, cfg):
+        merged = {**load_cfg(), **cfg}
+        CFG_PATH.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
+        return merged
+
+    def list_models(self, provider, cfg=None):
+        """설정 창에 입력 중인 값(cfg)으로 제공자의 사용 가능 모델 목록을 받아온다."""
+        c = {**load_cfg(), **(cfg or {})}
+        try:
+            if provider == "ollama":
+                d = _get(c["ollama_url"].rstrip("/") + "/api/tags")
+                names = [m["name"] for m in d.get("models", [])]
+            elif provider == "gemini":
+                if not c["gemini_key"]:
+                    return {"models": [], "error": "API 키를 먼저 입력하세요"}
+                names, token = [], ""
+                while True:
+                    url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000"
+                    if token:
+                        url += "&pageToken=" + urllib.parse.quote(token)
+                    d = _get(url, {"x-goog-api-key": c["gemini_key"]})
+                    names += [m["name"].removeprefix("models/") for m in d.get("models", [])
+                              if "generateContent" in m.get("supportedGenerationMethods", [])]
+                    token = d.get("nextPageToken")
+                    if not token:
+                        break
+            else:
+                headers = {"Authorization": f"Bearer {c['openai_key']}"} if c["openai_key"] else {}
+                d = _get(c["openai_url"].rstrip("/") + "/models", headers)
+                names = [m["id"] for m in d.get("data", [])
+                         if not any(s in m["id"].lower() for s in NON_CHAT)]
+            return {"models": sorted(set(names)), "error": ""}
+        except Exception as e:
+            return {"models": [], "error": f"{type(e).__name__}: {e}"}
+
+    # PLC 모니터
+    def monitor_start(self, doc_id):
+        self.monitor_stop()
+        devs = ladder.devices(self._doc(doc_id)["content"])
+        if not devs:
+            return 0
+        self._mon = Monitor(self, load_cfg(), devs)
+        self._mon.start()
+        return len(devs)
+
+    def monitor_stop(self):
+        if self._mon:
+            self._mon.stop_ev.set()
+            self._mon = None
+        return True
+
+
+def main():
+    init_db()
+    api = Api()
+    win = webview.create_window("Code Tutor — 코드·래더 학습 리뷰", str(BASE / "ui" / "index.html"),
+                                js_api=api, width=1580, height=950, min_size=(1100, 700),
+                                text_select=True)  # 기본값 False면 코드 드래그 선택이 막힘
+    api._window = win
+    win.events.closed += api.monitor_stop
+    win.events.closed += api.shutdown
+    webview.start()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,2058 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Code Tutor</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<style>
+:root{--bg:#14161a;--p:#1b1e24;--p2:#232730;--b:#2e3440;--t:#d8dee9;--m:#8a93a6;--ac:#5aa9ff;
+--hlc:255,200,60;--selc:90,169,255;--hlk:1;--hl:rgba(var(--hlc),calc(.14*var(--hlk)));--cur:rgba(var(--hlc),calc(.36*var(--hlk)));--sel:rgba(var(--selc),calc(.5*var(--hlk)));--on:#3ddc84;--off:#e06c75}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--t);font:13px/1.55 "Segoe UI","Malgun Gothic",sans-serif;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+button{background:var(--p2);color:var(--t);border:1px solid var(--b);border-radius:5px;padding:4px 10px;cursor:pointer;font:inherit;white-space:nowrap}
+button:hover{border-color:var(--ac)} button.pri{background:#24527f;border-color:#3b7bc4} button.on{background:#1f5e3d;border-color:var(--on)}
+button:disabled{opacity:.45;cursor:default}
+select,input,textarea{background:var(--p2);color:var(--t);border:1px solid var(--b);border-radius:5px;padding:4px 6px;font:inherit}
+header{display:flex;gap:6px;align-items:center;padding:6px 10px;background:var(--p);border-bottom:1px solid var(--b)}
+header .sp{flex:1} .badge{color:var(--m);font-size:12px} #plcStat.ok{color:var(--on)} #plcStat.bad{color:var(--off)}
+main{flex:1;display:grid;grid-template-columns:var(--lw,250px) 5px minmax(300px,1fr) 5px var(--rw,480px);min-height:0}
+.gut{background:var(--b);cursor:col-resize;position:relative;z-index:3;touch-action:none}
+.gut::after{content:'';position:absolute;inset:0 -4px}
+.gut:hover,.gut.drag{background:var(--ac)}
+#gAB{height:5px;flex:none;cursor:row-resize}
+#gAB::after{inset:-4px 0}
+#left,#center,#right{min-height:0;min-width:0;display:flex;flex-direction:column}
+.sec{padding:6px 8px;color:var(--m);font-size:11px;text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid var(--b);display:flex;gap:4px;align-items:center}
+#docs{max-height:32%;overflow:auto;border-bottom:1px solid var(--b)}
+.di{display:flex;gap:6px;align-items:center;padding:5px 8px;cursor:pointer;white-space:nowrap;overflow:hidden}
+.di:hover,.ti:hover{background:var(--p2)} .di.on,.ti.on{background:#233650}
+.di .k{font:10px Consolas,monospace;color:#8fbcbb;border:1px solid var(--b);border-radius:3px;padding:0 4px}
+.di .nm{flex:1;overflow:hidden;text-overflow:ellipsis}
+.x{color:var(--m);visibility:hidden;font-weight:normal;padding:0 3px} .di:hover .x,.ti:hover .x{visibility:visible} .x:hover{color:var(--off)}
+.tabs button{padding:2px 7px;font-size:11px} .tabs button.on{background:#24527f}
+#filter{margin:6px 8px;width:calc(100% - 16px)}
+#tree{flex:1;overflow:auto;padding-bottom:20px}
+.ti{display:flex;gap:6px;align-items:center;padding:4px 8px;cursor:pointer}
+.ti .tt{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .ti .tm{color:var(--m);font-size:11px}
+.ti .br{color:#4c566a}
+details summary{padding:5px 8px;cursor:pointer;color:#ebcb8b} details summary i{color:var(--m);font-style:normal;font-size:11px}
+.empty{color:var(--m);padding:14px;text-align:center}
+#ctool{display:flex;flex-wrap:wrap;row-gap:4px;gap:6px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--b);background:var(--p);min-width:0}
+#ctool .ti2{font-weight:600;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#panes{flex:1;display:flex;flex-direction:column;min-height:0;position:relative}
+.pane{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0;position:relative}
+.pane[hidden]{display:none}
+.ph{flex:none;display:flex;align-items:center;gap:8px;height:24px;padding:0 10px;background:var(--p);border-bottom:1px solid var(--b);font-size:11px;color:var(--m);user-select:none;cursor:default}
+.ph .pt{color:var(--t);font-weight:600}
+.ph .vsel{background:transparent;border:0;color:var(--t);font-weight:600;font-size:12px;padding:0 2px;cursor:pointer}
+.ph .vsel:disabled{cursor:default;appearance:none}
+.ph .vsel option{background:var(--p2)} .ph .hint{margin-left:auto;opacity:.7}
+.pb{flex:1;overflow:auto;min-height:0;position:relative}
+
+.code{font:13px/1.6 Consolas,"D2Coding",monospace;padding:6px 0;min-width:max-content;tab-size:4}
+.ln{display:flex;white-space:pre;transition:background .25s}
+body.wrap .code{min-width:0}
+body.wrap .ln .src{white-space:pre-wrap;overflow-wrap:anywhere;flex:1;min-width:0;padding-left:calc(var(--ind,0ch) + 2ch);text-indent:calc(-1 * (var(--ind,0ch) + 2ch))}
+.ln .no{width:54px;flex:none;text-align:right;padding-right:12px;color:#5a6274;cursor:pointer;user-select:none}
+.ln .no:hover{color:var(--ac)} .ln .src{padding-right:30px;cursor:text}
+.ln.hl{background:var(--hl)} .ln.cur{background:var(--cur);box-shadow:inset 3px 0 rgb(var(--hlc))}
+.ln.sel .no{background:var(--sel);color:#fff} .ln.sel .src{background:rgba(var(--selc),calc(.12*var(--hlk)))}
+/* 편집 모드: 색칠된 코드 위에 글자가 투명한 입력층을 정확히 겹쳐 커서·선택만 보이게 */
+.editor{position:absolute;top:0;left:54px;z-index:2;margin:0;border:0;border-radius:0;resize:none;outline:none;overflow:hidden;
+  font:13px/1.6 Consolas,"D2Coding",monospace;tab-size:4;letter-spacing:0;padding:6px 30px 6px 0;
+  background:transparent;color:transparent;caret-color:#f0f3f8;white-space:pre;-webkit-text-fill-color:transparent}
+.editor::selection{background:rgba(90,169,255,.38)}
+body.wrap .editor{white-space:pre-wrap;overflow-wrap:anywhere}
+body.editing #paneA .ln .src{padding-left:0!important;text-indent:0!important;user-select:none}
+body.editing #paneA .code{cursor:text}
+body.editing #bEdit{box-shadow:0 0 0 1px var(--on) inset}
+.il-c{color:#8fbcbb;font-style:italic}.il-i{color:#81a1c1;font-weight:600}.il-d{color:#ebcb8b}.il-k{color:#b48ead}.il-n{color:#7d8799}
+.ladder{padding:8px 10px}
+.rung{margin-bottom:10px;background:var(--p);border:1px solid var(--b);border-radius:6px;padding:4px 6px;overflow-x:auto}
+.rung.cur{border-color:rgb(var(--hlc))}
+.rh{color:var(--m);font-size:11px} .rh .err{color:var(--off)}
+svg text{text-anchor:middle;fill:var(--t);font:11px Consolas,monospace}
+svg text.nt{fill:#8fbcbb;font-size:10px} svg text.wv{fill:#b48ead;font-size:10px} svg text.sym{font-size:13px}
+svg .w,svg .cp,svg .rail{stroke:#9aa5b8;stroke-width:1.6;fill:none} svg .rail{stroke-width:3}
+svg .bx{fill:none;stroke:#9aa5b8;stroke-width:1.4} svg .hit{fill:transparent;cursor:pointer}
+g.hl .cp,g.hl .bx{stroke:rgb(var(--hlc));stroke-width:2.4} g.hl text.dv{fill:rgb(var(--hlc))}
+g.cur .hit{fill:rgba(var(--hlc),calc(.22*var(--hlk)))}
+g.on .cp,g.on .bx{stroke:var(--on);stroke-width:3} g.on text.dv{fill:var(--on)} g.on .hit{fill:rgba(61,220,132,.10)}
+#msgs{flex:1;overflow:auto;padding:10px}
+.qa{border:1px solid var(--b);border-radius:8px;margin-bottom:12px;background:var(--p)}
+.qa.sel{border-color:#3b7bc4}
+.qa .q{padding:8px 10px;background:#22344a;border-radius:8px 8px 0 0;white-space:pre-wrap}
+.lv{font-size:10px;border:1px solid #5e81ac;border-radius:3px;padding:0 4px;margin-right:6px;color:#88c0d0}
+.fc{font:11px Consolas,monospace;background:rgba(var(--selc),.3);border-radius:3px;padding:0 5px;margin-right:6px;cursor:pointer}
+.qa .a{padding:8px 12px;overflow-wrap:anywhere}
+.a code{background:var(--p2);padding:0 4px;border-radius:3px;font-family:Consolas,monospace}
+.a pre.cb{background:#0f1115;border:1px solid var(--b);border-radius:5px;padding:8px;overflow:auto;font:12px/1.5 Consolas,monospace;white-space:pre}
+.a .h{font-weight:700;margin:8px 0 2px;color:#88c0d0} .a .li{padding-left:6px}
+a.ref{display:inline-block;font:11px Consolas,monospace;background:rgba(var(--hlc),.18);color:rgb(var(--hlc));border-radius:3px;padding:0 5px;margin:0 2px;cursor:pointer;text-decoration:none}
+a.ref:hover,a.ref.on{background:rgba(var(--hlc),.4)} a.ref.on{outline:1px solid rgb(var(--hlc))}
+.annot{border:1px dashed #a3be8c;border-radius:5px;padding:6px 8px;margin:6px 0}
+.annot .ah{display:flex;justify-content:space-between;align-items:center;color:#a3be8c;font-weight:600;margin-bottom:4px}
+.annot .ai{display:flex;gap:6px;align-items:center;padding:2px 0} .annot .ai span{flex:1}
+.annot button{padding:1px 8px;font-size:11px;min-width:64px}
+.annot .ap.on{background:#3a2a1c;border-color:#b07a3a;color:#ffcf99}
+.annot .ai.applied span{color:#a3be8c} .annot .ai.applied span::before{content:'✓ ';color:#a3be8c}
+.meta{display:flex;gap:6px;align-items:center;padding:5px 10px;border-top:1px solid var(--b);font-size:11px;color:var(--m)}
+.meta .cat{color:#ebcb8b;cursor:pointer} .meta button.on{border-color:var(--hlc,#ebcb8b);color:var(--hlc,#ebcb8b)} .meta .sp{flex:1} .meta button{padding:1px 7px;font-size:11px}
+.kids{margin:-6px 0 12px 10px;font-size:12px;color:var(--m)} .kids a{color:var(--ac);cursor:pointer;margin-right:10px}
+.spin{display:inline-block;width:10px;height:10px;border:2px solid var(--ac);border-top-color:transparent;border-radius:50%;animation:sp 1s linear infinite;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+#composer{border-top:1px solid var(--b);padding:8px;background:var(--p)}
+#ctx{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;font-size:12px}
+#ctx .chip{background:var(--p2);border:1px solid var(--b);border-radius:12px;padding:1px 8px}
+#ctx .chip b{cursor:pointer;color:var(--m);margin-left:5px;font-weight:normal}
+#q{width:100%;height:76px;resize:vertical}
+#crow{display:flex;gap:6px;margin-top:6px} #crow .sp{flex:1}
+.welcome{color:var(--m);padding:20px;line-height:1.9}
+dialog{background:var(--p);color:var(--t);border:1px solid var(--b);border-radius:8px;padding:16px;min-width:520px}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+dialog label,dialog .lrow{display:grid;grid-template-columns:140px 1fr;gap:8px;align-items:center;margin:6px 0}
+dialog label[hidden]{display:none}
+dialog .mrow{display:flex;gap:6px} #mFind{width:110px;flex:none} #mSel{flex:1;min-width:0} #mRef{padding:2px 9px}
+dialog .merr{font-size:11px;color:var(--m)} dialog .merr.bad{color:var(--off)}
+dialog hr{border:0;border-top:1px solid var(--b);margin:10px 0}
+dialog h3{margin:0 0 8px} dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+#newCode{width:100%;height:360px;font:12px Consolas,monospace;white-space:pre}
+.pdfv{position:relative}
+.pdft{position:sticky;top:0;z-index:2;display:flex;gap:6px;align-items:center;padding:5px 8px;background:var(--p);border-bottom:1px solid var(--b)}
+.pdft button{padding:1px 9px} #pgInfo{color:var(--m);font-size:12px;margin-left:8px}
+.pages{padding:8px} .pg{margin-bottom:14px}
+.pgh{display:flex;justify-content:space-between;align-items:center;color:var(--m);font-size:12px;margin-bottom:4px}
+.pgh button{padding:1px 8px;font-size:11px}
+.pgw{position:relative;background:#fff;border:1px solid var(--b)} .pgw img{display:block;width:100%}
+.band{position:absolute;left:0;right:0;background:rgba(var(--hlc),calc(.22*var(--hlk)));border:2px solid rgb(var(--hlc));border-radius:3px;pointer-events:none;transition:top .25s,height .25s}
+.band[hidden]{display:none}
+.att{font-size:12px;color:var(--m);display:flex;align-items:center;gap:4px;cursor:pointer}
+.att[hidden]{display:none}
+#ctxMenu{position:fixed;z-index:20;background:var(--p);border:1px solid var(--b);border-radius:7px;padding:4px;min-width:230px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+#ctxMenu[hidden]{display:none}
+#ctxMenu .mh{font:11px Consolas,monospace;color:var(--m);padding:4px 10px 6px;border-bottom:1px solid var(--b);margin-bottom:3px;white-space:pre;overflow:hidden;text-overflow:ellipsis;max-width:320px}
+#ctxMenu button{display:block;width:100%;text-align:left;border:0;background:none;padding:6px 10px;border-radius:4px}
+#ctxMenu button:hover{background:#24527f}
+#ctxMenu hr{border:0;border-top:1px solid var(--b);margin:3px 0}
+.selq{font:11px/1.45 Consolas,monospace;background:#0f1115;border:1px solid var(--b);border-left:3px solid rgb(var(--selc));border-radius:4px;padding:4px 8px;margin:4px 0 2px;white-space:pre;overflow:auto;max-height:120px;color:#cdd3de}
+/* 텍스트 선택: 코드·답변·입력칸만 허용, 버튼/제목 등 UI는 드래그해도 선택 안 되게 */
+header,.sec,.tabs,button,.di,.ti,#ctool,.pdft,.pgh,.rh,.meta,.kids,.gut,#ctxMenu,.lv,.fc,a.ref,.ln .no,svg{-webkit-user-select:none;user-select:none}
+.code .src,.qa .q,.qa .a,.selq,textarea,input{-webkit-user-select:text;user-select:text}
+.code .src::selection,.qa ::selection{background:rgba(90,169,255,.45)}
+.sym{border-radius:2px}
+.sym-local{color:#ffd866!important} .sym-def{color:#ffd866!important;font-weight:700;text-decoration:underline dotted 1px;text-underline-offset:3px}
+.sym-lib{color:#4fd6be!important} .sym-bi{color:#c792ea!important}
+body.ctrl .sym{cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.symcur{background:rgba(90,169,255,.2)}
+.legend{font-size:11px;color:var(--m);display:flex;gap:4px;align-items:center;white-space:nowrap;cursor:help}
+.legend[hidden]{display:none} .legend i{font-style:normal;margin-left:6px}
+.lg-local{color:#ffd866} .lg-lib{color:#4fd6be} .lg-bi{color:#c792ea}
+#peek{position:fixed;z-index:15;width:460px;max-width:calc(100vw - 20px);max-height:62vh;display:flex;flex-direction:column;background:var(--p);border:1px solid var(--b);border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+#peek[hidden]{display:none}
+.pk-h{display:flex;gap:8px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--b)}
+.pk-h b{font-family:Consolas,monospace;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-h .tag{font-size:10px;border:1px solid var(--b);border-radius:3px;padding:0 5px;color:var(--m)}
+.pk-h .tag.lib{color:#4fd6be;border-color:#2c6b63} .pk-h .tag.bi{color:#c792ea;border-color:#5b4a75} .pk-h .tag.local{color:#ffd866;border-color:#6b5d2c}
+.pk-h .pk-x{margin-left:auto;padding:0 7px}
+.pk-b{padding:8px 10px;overflow:auto;font-size:12.5px}
+.pk-sig{font:12.5px/1.5 Consolas,monospace;background:#0f1115;border:1px solid var(--b);border-radius:4px;padding:5px 8px;white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:6px}
+.pk-meta,.pk-loc,.pk-env{color:var(--m);font-size:11.5px;margin:3px 0;overflow-wrap:anywhere}
+.pk-sum{margin:6px 0}
+.pk-b details pre{white-space:pre-wrap;font:11.5px/1.45 Consolas,monospace;max-height:200px;overflow:auto;background:#0f1115;padding:6px;border-radius:4px}
+.pk-refs a{color:#ffd866;cursor:pointer;margin-right:8px;font-family:Consolas,monospace}
+.pk-f{display:flex;gap:6px;flex-wrap:wrap;padding:7px 10px;border-top:1px solid var(--b)}
+.pk-f button{font-size:12px}
+.pk-err{color:var(--off);white-space:pre-wrap}
+.pk-note{margin-top:6px;padding:5px 8px;border-radius:4px;background:rgba(79,214,190,.1);border:1px solid #2c6b63;font-size:12px}
+.swatches{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.sw{width:22px;height:22px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0;box-shadow:0 0 0 1px var(--b)}
+.sw.on{border-color:#fff} .sw:hover{transform:scale(1.12)}
+.swatches input[type=color]{width:30px;height:24px;padding:0 2px;cursor:pointer}
+#hlPrev{font:12px/1.6 Consolas,monospace;border:1px solid var(--b);border-radius:5px;overflow:hidden;margin:4px 0 2px}
+#hlPrev .ln .no{width:34px;padding-right:8px}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#2b3a4f;border:1px solid var(--ac);padding:7px 16px;border-radius:6px;display:none;z-index:9;white-space:pre-line;max-width:70vw}
+.findbar[hidden]{display:none!important}
+.findbar{position:absolute;top:34px;right:18px;z-index:30;display:flex;align-items:center;gap:4px;background:var(--panel,#1e2230);border:1px solid var(--line,#3a4058);border-radius:6px;padding:4px 6px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.findbar input{width:220px;background:var(--bg,#14161f);color:inherit;border:1px solid var(--line,#3a4058);border-radius:4px;padding:3px 6px;font:13px Consolas,monospace;outline:none}
+.findbar input:focus{border-color:#5a8dee}.findbar input.bad{border-color:#e05a5a}
+.findbar button{min-width:26px;padding:2px 6px;font-size:12px}.findbar button.opt{font-family:Consolas,monospace}
+.findbar .fc{min-width:64px;text-align:center;font-size:12px;opacity:.8}.findbar .fc.none{color:#e88}
+::highlight(find){background:rgba(255,200,60,.35)} ::highlight(findcur){background:rgba(255,140,0,.85);color:#000}
+#ladderView g.fd>*:not(text){stroke:#ffc83c!important} #ladderView g.fdc>*:not(text){stroke:#ff8c00!important;stroke-width:3px!important}
+#ladderView g.fdc text{fill:#ff8c00!important}
+
+/* 오른쪽 탭: 대화 / 퀴즈·예측 / 복습 */
+#right [hidden]{display:none!important}
+#rtabs{display:flex;gap:4px;padding:6px 8px;border-bottom:1px solid var(--b);background:var(--p);flex:none}
+#rtabs button{flex:1;padding:4px 6px} #rtabs button.on{background:#24527f;border-color:#3b7bc4}
+#revN{display:inline-block;min-width:18px;padding:0 5px;margin-left:4px;border-radius:9px;background:#b04a4a;color:#fff;font-size:11px;line-height:16px}
+#revN:empty{display:none}
+#quizPane,#revPane{flex:1;display:flex;flex-direction:column;min-height:0}
+.qz-tool{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;border-bottom:1px solid var(--b);background:var(--p)}
+.qz-tool .scope{flex-basis:100%;font-size:11.5px;color:var(--m)} .qz-tool .scope b{color:rgb(var(--selc))}
+#qzList,#rvBody{flex:1;overflow:auto;padding:10px}
+.qz{border:1px solid var(--b);border-radius:8px;margin-bottom:12px;background:var(--p);overflow:hidden}
+.qz.ok{border-color:#3d8b5f} .qz.bad{border-color:#a04848}
+.qz-h{display:flex;gap:6px;align-items:center;padding:6px 10px;background:#262b36;font-size:11px;color:var(--m)}
+.qz-h .kd{border:1px solid #5e81ac;border-radius:3px;padding:0 5px;color:#88c0d0}
+.qz-h .kd.pr{border-color:#b48ead;color:#d3a6cf} .qz-h .cc{color:#ebcb8b} .qz-h .sp{flex:1}
+.qz-q{padding:9px 12px 4px;font-weight:600;white-space:pre-wrap}
+.qz-b{padding:4px 12px 10px}
+.qz-ch{display:block;width:100%;text-align:left;margin:5px 0;padding:6px 10px;white-space:normal;line-height:1.45}
+.qz-ch b{color:var(--m);margin-right:6px}
+.qz-ch.right{background:#1f4a33;border-color:var(--on)} .qz-ch.wrong{background:#4a2326;border-color:var(--off)}
+.qz-ch:disabled{opacity:1;cursor:default}
+.qz textarea{width:100%;min-height:58px;resize:vertical;font:12.5px/1.5 Consolas,"Malgun Gothic",monospace}
+.lbl{font-size:11.5px;color:var(--m);margin:6px 0 3px}
+.qz pre.prog{background:#0f1115;border:1px solid var(--b);border-radius:5px;padding:8px;margin:4px 0;overflow:auto;font:12px/1.5 Consolas,monospace;white-space:pre;max-height:320px}
+.qz .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
+.qz .res{margin:8px 0 4px;padding:6px 10px;border-radius:5px;font-weight:600}
+.qz .res.ok{background:#1f4a33;color:#8be0ac} .qz .res.bad{background:#4a2326;color:#ffb3b3}
+.qz .cmp{display:grid;grid-template-columns:1fr 1fr;gap:6px} .qz .cmp pre{margin:0;background:#0f1115;border:1px solid var(--b);border-radius:4px;padding:6px;font:12px/1.45 Consolas,monospace;white-space:pre-wrap;min-height:30px}
+.qz .ex{margin-top:6px;padding:6px 10px;border-left:3px solid #5e81ac;background:#1e222b;border-radius:0 5px 5px 0}
+.qz .fb{margin-top:6px;padding:6px 10px;border-left:3px solid #ebcb8b;background:#24221b;border-radius:0 5px 5px 0}
+.qz-steps{margin:4px 0;padding:0;list-style:none;counter-reset:st}
+.qz-steps li{counter-increment:st;padding:3px 0 3px 26px;position:relative}
+.qz-steps li::before{content:counter(st);position:absolute;left:0;top:3px;width:19px;height:19px;border-radius:50%;background:var(--p2);border:1px solid var(--b);text-align:center;font-size:11px;line-height:17px}
+.qz-steps .dv{font:11.5px Consolas,monospace;background:var(--p2);border-radius:3px;padding:0 5px;margin-left:4px}
+.qz-steps .dv.on{color:var(--on)} .qz-steps .dv.off{color:var(--off)}
+.qz-ask{display:flex;gap:8px;align-items:center;margin:4px 0;font-family:Consolas,monospace}
+.qz-ask .nm{min-width:110px} .qz-ask .nm i{font-family:"Malgun Gothic";font-style:normal;color:var(--m);font-size:11px;margin-left:4px}
+.qz-ask button.on1{background:#1f5e3d;border-color:var(--on)} .qz-ask button.on0{background:#5e1f24;border-color:var(--off)}
+.qz-ask .tr{font-size:12px} .qz-ask .tr.ok{color:var(--on)} .qz-ask .tr.bad{color:var(--off)}
+table.st{border-collapse:collapse;font:11.5px Consolas,monospace;margin-top:4px} table.st td,table.st th{border:1px solid var(--b);padding:1px 6px;text-align:center}
+table.st th{color:var(--m);font-weight:normal} table.st td.on{color:var(--on)} table.st td.off{color:#6b7385}
+.qz-pend{padding:16px;color:var(--m);text-align:center}
+.qz-empty{color:var(--m);padding:16px;line-height:1.9}
+.rv-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px;border-bottom:1px solid var(--b);background:var(--p)}
+.rv-head .big{font-size:14px;font-weight:600} .rv-head .sp{flex:1}
+.boxes{display:flex;gap:3px;align-items:flex-end;height:26px} .boxes span{width:16px;background:#3b5a7f;border-radius:2px 2px 0 0;position:relative;min-height:2px}
+.boxes span i{position:absolute;bottom:-14px;left:0;right:0;text-align:center;font-size:9px;color:var(--m);font-style:normal}
+.rv-done{padding:22px;text-align:center;color:var(--m);line-height:1.9}
+.rv-meta{font-size:11px;color:var(--m);padding:0 12px 6px;display:flex;gap:8px;flex-wrap:wrap}
+.rv-grade{display:flex;gap:6px;margin-top:8px} .rv-grade button{flex:1}
+.rv-grade .g0{border-color:var(--off)} .rv-grade .g1{border-color:#ebcb8b} .rv-grade .g2{border-color:var(--on)}
+.rv-list{margin-top:14px;border-top:1px solid var(--b);padding-top:8px}
+.rv-it{display:flex;gap:6px;align-items:center;padding:4px 2px;font-size:12px;border-bottom:1px solid #20242c}
+.rv-it .du{min-width:52px;color:var(--m);font-size:11px} .rv-it .du.now{color:#ffb86b}
+.rv-it .tt{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .rv-it .dc{color:var(--m);font-size:11px;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rv-it button{padding:0 6px;font-size:11px}
+/* 래더 시뮬레이터 */
+#simBar{position:sticky;top:-8px;z-index:4;margin:-8px -10px 8px;padding:6px 10px;background:#1a2230;border-bottom:1px solid #2f4a6a;box-shadow:0 3px 10px rgba(0,0,0,.35)}
+#simBar .sb-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#simBar .sb-row b{color:#88c0d0} #simBar .sb-t{font:12px Consolas,monospace;color:var(--m);min-width:120px} #simBar .sp{flex:1}
+#simBar button{padding:2px 8px}
+#simBar .sb-in{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-top:6px}
+#simBar .xin{font:12px Consolas,monospace;padding:2px 8px;border-radius:12px;max-width:190px;overflow:hidden;text-overflow:ellipsis}
+#simBar .xin i{font:11px "Malgun Gothic";font-style:normal;color:var(--m);margin-left:4px}
+#simBar .xin.on{background:#1f5e3d;border-color:var(--on)} #simBar .xin.on i{color:#cfe}
+#simBar .sb-hint{font-size:11px;color:var(--m);flex-basis:100%}
+#simBar .sb-log{margin-top:5px;font:11.5px Consolas,monospace;color:var(--m);display:flex;gap:10px;flex-wrap:wrap;min-height:16px}
+#simBar .sb-log .c1{color:var(--on)} #simBar .sb-log .c0{color:var(--off)}
+#simBar .sb-warn{margin-top:4px;font-size:11px;color:#ebcb8b}
+body.sim #ladderView g[data-dev^="X"] .hit{cursor:pointer}
+body.sim #ladderView g[data-dev^="X"]:hover .hit{fill:rgba(61,220,132,.16)}
+#ladderView g.off .cp,#ladderView g.off .bx{stroke:#6b7385}
+/* 실행 추적 */
+.trace{display:flex;flex-direction:column;height:100%}
+.tr-bar{position:sticky;top:0;z-index:3;display:flex;gap:5px;align-items:center;flex-wrap:wrap;padding:5px 8px;background:var(--p);border-bottom:1px solid var(--b)}
+.tr-bar b{color:#88c0d0;margin-right:4px} .tr-bar button{padding:1px 8px} .tr-bar input[type=range]{flex:1;min-width:120px}
+.tr-bar .info{font:12px Consolas,monospace;color:var(--t);min-width:140px} .tr-bar .sp{flex:1}
+.tr-what{padding:5px 10px;font-size:12.5px;background:#1d2633;border-bottom:1px solid var(--b)}
+.tr-what .ev{font:11px Consolas,monospace;border-radius:3px;padding:0 5px;margin-right:6px;background:var(--p2)}
+.tr-what .ev.call{color:#88c0d0} .tr-what .ev.return{color:#a3be8c} .tr-what .ev.exc{color:var(--off)}
+.tr-body{flex:1;display:flex;gap:0;min-height:0}
+.tr-body>div{padding:6px 10px;overflow:auto;min-width:0}
+.tr-src{flex:1.2;border-right:1px solid var(--b);font:12.5px/1.6 Consolas,monospace;padding:6px 0!important}
+.tr-src .tl{display:flex;white-space:pre} .tr-src .tn{width:40px;flex:none;text-align:right;padding-right:10px;color:#5a6274;user-select:none}
+.tr-src .tl.cur{background:var(--cur);box-shadow:inset 3px 0 rgb(var(--hlc))} .tr-src .tl.terr{background:rgba(224,108,117,.22)}
+.tr-vars{flex:1;border-right:1px solid var(--b)} .tr-out{flex:1}
+.tr-h{font-size:11px;color:var(--m);text-transform:uppercase;letter-spacing:.04em;margin:6px 0 3px}
+table.vt{border-collapse:collapse;width:100%;font:12px/1.45 Consolas,monospace}
+table.vt td{padding:1px 6px;border-bottom:1px solid #262b35;vertical-align:top;word-break:break-all}
+table.vt td.k{color:#ebcb8b;white-space:nowrap;width:1%} table.vt td.t{color:#6b7385;font-size:10.5px;white-space:nowrap;width:1%}
+table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{background:rgba(61,220,132,.13)}
+.stk{font:12px Consolas,monospace} .stk div{padding:1px 0} .stk div:last-child{color:rgb(var(--hlc))}
+.tr-out pre{margin:0;background:#0f1115;border:1px solid var(--b);border-radius:4px;padding:6px;min-height:40px;font:12px/1.5 Consolas,monospace;white-space:pre-wrap;word-break:break-all}
+.tr-out pre mark{background:rgba(var(--hlc),.35);color:inherit}
+.tr-out textarea{width:100%;height:60px;font:12px Consolas,monospace}
+.tr-err{padding:6px 10px;background:#3a1d20;color:#ffb3b3;border-top:1px solid #a04848;font:12px Consolas,monospace;white-space:pre-wrap}
+.tr-msg{padding:20px;color:var(--m);text-align:center;line-height:1.8}
+.ln.terr{background:rgba(224,108,117,.22)}
+</style>
+</head>
+<body>
+<header>
+  <button class="pri" id="bNew">붙여넣기</button>
+  <button id="bOpen">파일 열기</button>
+  <button id="bSample">샘플 래더</button>
+  <button id="bExport">파일로 저장</button>
+  <span class="badge">난이도</span>
+  <select id="level"><option>초급</option><option>중급</option><option>고급</option></select>
+  <button id="bPlc" disabled>PLC 모니터</button>
+  <button id="bSim" disabled title="PLC 없이 래더를 실행해 보기 — 입력(X)을 켜고 끄며 출력이 어떻게 바뀌는지 실험">시뮬레이터</button>
+  <span class="badge" id="plcStat"></span>
+  <span class="sp"></span>
+  <button id="bModviz" title="ModViz 열기 — 설치된 라이브러리·모듈 구조 탐색 (이미 열려 있으면 그 창을 앞으로)">ModViz</button>
+  <span class="badge" id="model"></span>
+  <button id="bCfg">설정</button>
+</header>
+<main>
+  <section id="left">
+    <div class="sec">코드</div>
+    <div id="docs"></div>
+    <div class="sec">질문 기록 <span style="flex:1"></span>
+      <span class="tabs"><button data-view="time" class="on">시간순</button><button data-view="cat">범주별</button><button data-view="thread">쓰레드</button></span>
+    </div>
+    <input id="filter" placeholder="질문·답변 검색">
+    <div id="tree"></div>
+  </section>
+  <div class="gut" id="gL" title="드래그해서 너비 조절 · 더블클릭하면 기본값"></div>
+  <section id="center">
+    <div id="ctool">
+      <span class="ti2" id="docTitle">코드를 붙여넣거나 파일을 여세요</span>
+      <select id="lang"></select>
+      <span style="flex:1"></span>
+      <span class="legend" id="legend" hidden title="Ctrl+클릭 또는 F12: 정의로 이동 / 요약 보기 · Alt+←: 돌아가기"><i class="lg-local">●</i>직접 정의 <i class="lg-lib">●</i>라이브러리 <i class="lg-bi">●</i>내장</span>
+      <button id="bWrap" title="창이 좁으면 긴 줄을 접어서 보여줌">줄바꿈</button>
+      <button id="bTrace" hidden title="코드를 한 줄씩 실행하며 변수 값과 출력이 어떻게 바뀌는지 보기">실행 추적</button>
+      <button id="bEdit">편집</button>
+      <button id="bSaveOrig" hidden>원본에 저장</button>
+      <button id="bSplit">분할</button>
+      <span class="badge" id="convStat"></span>
+      <button class="pri" id="bConv" hidden>AI 래더 변환</button>
+      <button id="bClear">하이라이트 지우기</button>
+    </div>
+    <div id="panes">
+      <div class="findbar" id="findBar" hidden><input id="fdQ" placeholder="찾기" spellcheck="false" title="Enter: 다음 · Shift+Enter: 이전 · Esc: 닫기"><span class="fc" id="fdN"></span>
+        <button class="opt" id="fdCase" title="대/소문자 구분">Aa</button><button class="opt" id="fdWord" title="단어 단위로">ab</button><button class="opt" id="fdRe" title="정규식">.*</button>
+        <button id="fdPrev" title="이전 (Shift+Enter, Shift+F3)">↑</button><button id="fdNext" title="다음 (Enter, F3)">↓</button><button id="fdX" title="닫기 (Esc)">✕</button></div>
+      <div class="pane" id="paneA"><div class="ph" title="더블클릭: 이 화면만 보기(분할 끄기)"><select class="vsel" id="vsA" data-pane="A"></select><span class="hint" id="paHint"></span></div>
+        <div class="pb"><div class="code"></div><textarea class="editor" hidden spellcheck="false"></textarea></div></div>
+      <div class="gut" id="gAB" hidden title="드래그해서 높이 조절 · 더블클릭하면 기본값"></div>
+      <div class="pane" id="paneB" hidden><div class="ph" title="더블클릭: 이 화면만 보기(분할 끄기)"><select class="vsel" id="vsB" data-pane="B"></select><span class="hint" id="pbHint"></span></div>
+        <div class="pb"><div class="code"></div><div class="ladder" id="ladderView" hidden><div id="simBar" hidden></div><div id="rungs"></div></div><div class="trace" id="traceView" hidden></div>
+        <div class="pdfv" id="pdfView" hidden><div class="pdft"><button id="zOut">−</button><span id="zLbl">100%</span><button id="zIn">+</button><span id="pgInfo"></span></div><div class="pages"></div></div></div></div>
+    </div>
+  </section>
+  <div class="gut" id="gR" title="드래그해서 너비 조절 · 더블클릭하면 기본값"></div>
+  <section id="right">
+    <div id="rtabs"><button data-rt="chat" class="on">대화</button><button data-rt="quiz" title="이 코드로 퀴즈·결과 예측 문제 풀기">퀴즈·예측</button><button data-rt="rev" title="틀린 문제와 저장한 질문을 간격을 두고 다시 보기">복습<span id="revN"></span></button></div>
+    <div id="quizPane" hidden>
+      <div class="qz-tool">
+        <button class="pri" data-qz="concept" title="이 코드의 개념을 묻는 문제">개념 퀴즈</button>
+        <select id="qzType" title="개념 퀴즈 형식"><option value="mix">섞어서</option><option value="choice">객관식</option><option value="short">서술형</option></select>
+        <button class="pri" data-qz="predict" title="실행하면 어떻게 될지 먼저 예측해 보는 문제 (정답은 실제 실행·시뮬레이션으로 확인)">결과 예측</button>
+        <span class="scope" id="qzScope"></span>
+      </div>
+      <div id="qzList"></div>
+    </div>
+    <div id="revPane" hidden><div class="rv-head" id="rvHead"></div><div id="rvBody"></div></div>
+    <div id="msgs"></div>
+    <div id="composer">
+      <div id="ctx"></div>
+      <textarea id="q" placeholder="코드에 대해 궁금한 것을 물어보세요. 줄 번호를 클릭(Shift+클릭으로 범위)하면 그 부분에 대해 질문합니다. Enter 전송, Shift+Enter 줄바꿈"></textarea>
+      <div id="crow">
+        <button id="bRoot">새 쓰레드</button>
+        <label class="att" id="attWrap" hidden title="이미지 인식이 되는 대화 모델일 때 원본 페이지를 함께 보냅니다"><input type="checkbox" id="att"> 원본 페이지 첨부</label>
+        <span class="sp"></span>
+        <button id="bStop" hidden>중지</button>
+        <button class="pri" id="bSend">질문</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlgNew">
+  <h3>코드 붙여넣기</h3>
+  <label>제목 <input id="newTitle" placeholder="예: 정렬 알고리즘 과제"></label>
+  <label>언어 <select id="newLang"></select></label>
+  <textarea id="newCode" spellcheck="false"></textarea>
+  <div class="row"><button id="newCancel">취소</button><button class="pri" id="newOk">만들기</button></div>
+</dialog>
+
+<dialog id="dlgCfg">
+  <h3>설정</h3>
+  <label>AI 제공자 <select name="provider"><option value="ollama">Ollama</option><option value="gemini">Gemini</option><option value="openai">OpenAI 호환</option></select></label>
+  <label data-p="ollama">Ollama URL <input name="ollama_url"></label>
+  <label data-p="ollama">num_ctx <input name="ollama_ctx" type="number"></label>
+  <label data-p="gemini">Gemini API 키 <input name="gemini_key" type="password"></label>
+  <label data-p="openai">API URL <input name="openai_url"></label>
+  <label data-p="openai">API 키 <input name="openai_key" type="password"></label>
+  <div class="lrow">모델 <span class="mrow"><input id="mFind" placeholder="검색"><select id="mSel"></select><button id="mRef" title="목록 새로고침">↻</button></span></div>
+  <div class="lrow"><span></span><span id="mErr" class="merr"></span></div>
+  <hr>
+  <label>PDF 이미지 인식 <select name="vision_provider"><option value="">대화와 같은 제공자·모델</option><option value="ollama">Ollama</option><option value="gemini">Gemini</option><option value="openai">OpenAI 호환</option></select></label>
+  <div class="lrow" id="vRow">이미지 인식 모델 <span class="mrow"><select id="vSel"></select><button id="vRef" title="목록 새로고침">↻</button></span></div>
+  <div class="lrow" id="vErrRow"><span></span><span id="vErr" class="merr"></span></div>
+  <hr>
+  <div class="lrow">AI 설명 위치 색 <span class="swatches" data-for="hl"></span></div>
+  <div class="lrow">내가 선택한 줄 색 <span class="swatches" data-for="sel"></span></div>
+  <div class="lrow">진하기 <span class="mrow"><input type="range" id="hlk" min="0.5" max="2.5" step="0.1" style="flex:1"><button id="hlReset" title="기본 색으로">기본값</button></span></div>
+  <div class="lrow"><span style="color:var(--m);font-size:11px">미리보기</span><div id="hlPrev" class="code">
+    <div class="ln hl"><span class="no">11</span><span class="src">plc.connect(ip, port)   <i style="color:var(--m)"># AI 설명 위치</i></span></div>
+    <div class="ln hl cur"><span class="no">12</span><span class="src">plc.batchwrite_bitunits(...)   <i style="color:var(--m)"># 지금 설명 중</i></span></div>
+    <div class="ln sel"><span class="no">13</span><span class="src">print("모터 정지")   <i style="color:var(--m)"># 내가 선택한 줄</i></span></div>
+    <div class="ln"><span class="no">14</span><span class="src"><a class="ref">L11–12</a> 답변의 줄 칩</span></div></div></div>
+  <hr>
+  <label>코드 탐색 환경 <span class="mrow"><select id="envSel"></select><button id="envAdd" title="가상환경(.venv) 폴더 추가">＋ 폴더</button></span></label>
+  <div class="lrow"><span></span><span id="envMsg" class="merr">import한 라이브러리를 이 파이썬 환경에서 찾습니다 (ModViz와 같은 목록)</span></div>
+  <hr>
+  <label>PLC IP <input name="plc_ip"></label>
+  <label>PLC 포트 <input name="plc_port" type="number"></label>
+  <label>PLC 타입 <select name="plc_type"><option>Q</option><option>L</option><option>QnA</option><option>iQ-L</option><option>iQ-R</option></select></label>
+  <label>폴링 주기(초) <input name="plc_interval" type="number" step="0.1"></label>
+  <div class="row"><button id="cfgCancel">취소</button><button class="pri" id="cfgOk">저장</button></div>
+</dialog>
+<div id="toast"></div>
+<div id="ctxMenu" hidden></div>
+<div id="peek" hidden></div>
+
+<script src="ladsim.js"></script>
+<script>
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LANGS=['python','javascript','typescript','c','cpp','csharp','java','go','rust','kotlin','php','ruby','bash','powershell','sql','xml','css','json','yaml','ini','lua','vbnet','dart','dos','plaintext'];
+const REF=/\[\[L(\d+)(?:\s*-\s*L?(\d+))?\]\]/g;
+let A;
+const S={docs:[],doc:null,qa:[],view:'time',filter:'',sel:null,replyTo:null,focus:null,anchor:null,editing:false,
+  va:'code',vb:'off',pending:null,plc:{},plcOn:false,lastRef:null,zoom:100,pdfPage:1,pdfTok:0,converting:false,
+  symbols:null,nav:[],hoverSym:null,lastSym:null,rt:'chat',quizzes:[],qzBusy:false,revQa:new Set(),sim:null,simRun:false,simSpeed:1,trace:null};
+
+function toast(m,ms=3200){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',ms)}
+function fmt(ts){const d=new Date(ts*1000),p=n=>String(n).padStart(2,'0');return `${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`}
+const isLad=()=>S.doc&&S.doc.kind==='ladder';
+const isPdf=()=>S.doc&&S.doc.lang==='ladder-pdf';
+
+window.addEventListener('pywebviewready',async()=>{
+  A=window.pywebview.api;
+  $('#lang').innerHTML=LANGS.map(l=>`<option>${l}</option>`).join('');
+  $('#newLang').innerHTML='<option value="auto">자동 감지</option>'+LANGS.map(l=>`<option>${l}</option>`).join('');
+  try{Object.assign(LAY,(await A.get_config()).layout||{})}catch{}
+  applyLayout(); await showModel(); await loadDocs(); refreshRevCount();
+});
+async function showModel(){const c=await A.get_config();$('#model').textContent=c.provider==='ollama'?`Ollama · ${c.ollama_model}`:c.provider==='gemini'?`Gemini · ${c.gemini_model}`:`OpenAI 호환 · ${c.openai_model}`}
+
+/* ---------- 레이아웃 (패널 너비 조절) ---------- */
+const LAY_DEF={left:250,right:480,ab:50,abPdf:45,wrap:true,hl:'#ffc83c',sel:'#5aa9ff',hlk:1}, LAY={...LAY_DEF};
+const HL_PRESETS=['#ffc83c','#ff8a3d','#ff5c8a','#c792ea','#5aa9ff','#4fd6be','#3ddc84','#e6edf3'];
+const rgbOf=h=>{h=String(h||'').replace('#','');if(h.length===3)h=h.split('').map(c=>c+c).join('');const n=parseInt(h,16);return isNaN(n)?null:`${n>>16&255},${n>>8&255},${n&255}`};
+function applyColors(){
+  const r=document.documentElement.style;
+  r.setProperty('--hlc',rgbOf(LAY.hl)||'255,200,60'); r.setProperty('--selc',rgbOf(LAY.sel)||'90,169,255');
+  r.setProperty('--hlk',String(LAY.hlk||1));
+}
+function renderSwatches(){
+  $$('#dlgCfg .swatches').forEach(box=>{
+    const k=box.dataset.for, cur=(LAY[k]||'').toLowerCase();
+    box.innerHTML=HL_PRESETS.map(c=>`<button class="sw${c===cur?' on':''}" data-c="${c}" style="background:${c}" title="${c}"></button>`).join('')+
+      `<input type="color" value="${esc(LAY[k])}" title="직접 고르기">`;
+  });
+  $('#hlk').value=LAY.hlk||1;
+}
+function setColor(k,c){LAY[k]=c;applyColors();renderSwatches();saveLayout()}
+$('#dlgCfg').addEventListener('click',e=>{const b=e.target.closest('.sw');if(!b)return;e.preventDefault();setColor(b.closest('.swatches').dataset.for,b.dataset.c)});
+$('#dlgCfg').addEventListener('input',e=>{
+  if(e.target.matches('.swatches input[type=color]')){LAY[e.target.closest('.swatches').dataset.for]=e.target.value;applyColors();saveLayout()}
+  if(e.target.id==='hlk'){LAY.hlk=+e.target.value;applyColors();saveLayout()}
+});
+$('#dlgCfg').addEventListener('change',e=>{if(e.target.matches('.swatches input[type=color]'))renderSwatches()});
+$('#hlReset').onclick=e=>{e.preventDefault();LAY.hl=LAY_DEF.hl;LAY.sel=LAY_DEF.sel;LAY.hlk=1;applyColors();renderSwatches();saveLayout()};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function applyLayout(){
+  applyColors();
+  document.body.classList.toggle('wrap',!!LAY.wrap); $('#bWrap').classList.toggle('on',!!LAY.wrap);
+  LAY.left=clamp(LAY.left,160,Math.max(160,innerWidth*0.35));
+  LAY.right=clamp(LAY.right,300,Math.max(300,innerWidth-LAY.left-320));
+  document.documentElement.style.setProperty('--lw',LAY.left+'px');
+  document.documentElement.style.setProperty('--rw',LAY.right+'px');
+  if(typeof sizeEditor==='function') requestAnimationFrame(sizeEditor);
+  if(S.doc) renderPanes();
+}
+let laySave;
+function saveLayout(){clearTimeout(laySave);laySave=setTimeout(()=>A&&A.set_config({layout:{...LAY}}),300)}
+function dragGut(el,onMove,onReset){
+  el.addEventListener('pointerdown',e=>{
+    e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('drag'); document.body.style.userSelect='none';
+    const mv=ev=>onMove(ev);
+    const up=()=>{el.removeEventListener('pointermove',mv);el.removeEventListener('pointerup',up);el.classList.remove('drag');document.body.style.userSelect='';saveLayout()};
+    el.addEventListener('pointermove',mv); el.addEventListener('pointerup',up);
+  });
+  el.addEventListener('dblclick',()=>{onReset();applyLayout();saveLayout()});
+}
+dragGut($('#gL'),ev=>{LAY.left=ev.clientX;applyLayout()},()=>LAY.left=LAY_DEF.left);
+dragGut($('#gR'),ev=>{LAY.right=innerWidth-ev.clientX;applyLayout()},()=>LAY.right=LAY_DEF.right);
+dragGut($('#gAB'),ev=>{
+  const r=$('#panes').getBoundingClientRect(), pct=clamp((ev.clientY-r.top)/r.height*100,12,88);
+  if(shown('pdf'))LAY.abPdf=pct; else LAY.ab=pct; renderPanes();
+},()=>{if(shown('pdf'))LAY.abPdf=LAY_DEF.abPdf; else LAY.ab=LAY_DEF.ab});
+addEventListener('resize',applyLayout);
+$('#bWrap').onclick=()=>{LAY.wrap=!LAY.wrap;applyLayout();saveLayout();sizeEditor()};
+
+/* ---------- 문서 ---------- */
+async function loadDocs(openId){
+  S.docs=await A.list_docs(); renderDocs();
+  const id=openId||(S.doc&&S.docs.find(d=>d.id===S.doc.id)?S.doc.id:S.docs[0]?.id);
+  if(id) await openDoc(id); else renderChat();
+}
+function renderDocs(){
+  $('#docs').innerHTML=S.docs.map(d=>`<div class="di ${S.doc&&S.doc.id===d.id?'on':''}" data-doc="${d.id}"><span class="k">${d.kind==='ladder'?'LAD':esc(d.lang||'TXT')}</span><span class="nm">${esc(d.title)}</span><b class="x" data-deldoc="${d.id}">✕</b></div>`).join('')||'<div class="empty">코드 없음</div>';
+}
+async function openDoc(id){
+  if(S.editing) await toggleEdit();
+  if(S.plcOn) await togglePlc();
+  if(S.sim) simStop();
+  const r=await A.get_doc(id); if(!r) return;
+  S.trace=null; S.revQa=new Set(r.reviews||[]); S.quizzes=await A.quiz_list(id);
+  if(typeof hidePeek==='function') hidePeek();
+  Object.assign(S,{doc:r.doc,qa:r.qa,annots:new Set(r.doc.annots||[]),sel:null,replyTo:null,focus:null,anchor:null,lastRef:null,plc:{},pdfPage:1,selText:null,chipOn:null,hoverSym:null,lastSym:null,
+    va:r.doc.kind==='ladder'?'ladder':'code', vb:'off'});   // 래더 문서는 래더 그림 하나만 보이는 게 기본
+  $('#docTitle').textContent=r.doc.title;
+  const ls=$('#lang'); ls.hidden=isLad(); if(!isLad()) ls.value=LANGS.includes(r.doc.lang)?r.doc.lang:'plaintext';
+  $('#bPlc').disabled=!isLad(); $('#bSim').disabled=!isLad(); traceBtn();
+  $('#bConv').hidden=$('#attWrap').hidden=!isPdf(); $('#convStat').textContent='';
+  renderPdf(); convBtn();
+  renderDocs(); renderCode(); renderPanes(); await renderLadder(); renderTree(); renderChat(); renderCtx(); if(S.rt==='quiz') renderQuiz();
+  await refreshSaveBtn(); S.saveHint=!$('#bSaveOrig').hidden;
+}
+$('#docs').onclick=async e=>{
+  const del=e.target.dataset.deldoc;
+  if(del){ if(confirm('이 코드와 관련된 질문 기록까지 모두 삭제할까요?')){await A.delete_doc(del); if(S.doc&&S.doc.id===del)S.doc=null; await loadDocs();} return; }
+  const d=e.target.closest('.di'); if(d) openDoc(d.dataset.doc);
+};
+$('#bNew').onclick=()=>{$('#newTitle').value='';$('#newCode').value='';$('#newLang').value='auto';$('#dlgNew').showModal();$('#newCode').focus()};
+$('#newCancel').onclick=()=>$('#dlgNew').close();
+$('#newOk').onclick=async()=>{
+  const code=$('#newCode').value; if(!code.trim()) return;
+  let lang=$('#newLang').value;
+  if(lang==='auto') lang=(window.hljs&&hljs.highlightAuto(code,LANGS).language)||'plaintext';
+  const r=await A.new_doc($('#newTitle').value.trim(),code,lang); $('#dlgNew').close(); await loadDocs(r.id);
+};
+$('#bOpen').onclick=async()=>{
+  const r=await A.open_file(); if(!r) return; if(r.error){alert(r.error);return;}
+  await loadDocs(r.id);
+  if(r.source==='vector') toast(`PDF 래더 도면을 직접 해석했습니다 (${r.vector_pages}/${r.pages}페이지, AI 미사용)`+(r.failed.length?`\n해석 못 한 페이지: ${r.failed.join(', ')}`:''),6000);
+  else if(r.source==='text') toast('명령 리스트 텍스트를 그대로 읽었습니다 (AI 미사용)',5000);
+  else if(r.source==='vision') toast('선 정보가 없는 이미지 PDF입니다. [AI 래더 변환]으로 판독하세요',6000);
+};
+$('#bSample').onclick=async()=>{const r=await A.sample_ladder(); await loadDocs(r.id)};
+$('#bExport').onclick=async()=>{if(!S.doc)return; if(S.editing) await toggleEdit(); const p=await A.export_doc(S.doc.id); if(p){toast('저장됨: '+p);refreshSaveBtn()}};
+$('#lang').onchange=async e=>{S.doc.lang=e.target.value; await A.save_doc(S.doc.id,null,S.doc.lang,null); renderCode(); traceBtn()};
+
+/* ---------- 코드 뷰 ---------- */
+function hlLines(code,lang){
+  if(isLad()) return code.split('\n').map(ilLine);
+  let html;
+  try{html=(window.hljs&&hljs.getLanguage(lang))?hljs.highlight(code,{language:lang,ignoreIllegals:true}).value:esc(code)}catch{html=esc(code)}
+  const out=[],open=[];
+  for(const line of html.split('\n')){
+    let s=open.join('')+line; const re=/<(\/?)span[^>]*>/g; let m;
+    while((m=re.exec(line))){ if(m[1]) open.pop(); else open.push(m[0]); }
+    out.push(s+'</span>'.repeat(open.length));
+  }
+  return out;
+}
+function ilLine(l){
+  if(/^\s*\/\//.test(l)) return `<span class="il-c">${esc(l)}</span>`;
+  const i=l.indexOf(';'), body=i<0?l:l.slice(0,i), note=i<0?'':l.slice(i);
+  const t=body.match(/^(\s*)(\S+)(.*)$/); if(!t) return esc(l);
+  const ops=t[3].replace(/\S+/g,o=>/^[KH][-0-9A-F]+$/i.test(o)?`<span class="il-k">${esc(o)}</span>`:`<span class="il-d">${esc(o)}</span>`);
+  return `${t[1]}<span class="il-i">${esc(t[2])}</span>${ops}${note?`<span class="il-n">${esc(note)}</span>`:''}`;
+}
+function renderCode(){
+  if(!S.doc){$$('.code').forEach(c=>c.innerHTML='');return}
+  const raw=S.doc.content.split('\n');
+  const ind=t=>{const m=t.match(/^[ \t]*/)[0];return m.replace(/\t/g,'    ').length};
+  const html=hlLines(S.doc.content,S.doc.lang).map((l,i)=>`<div class="ln" data-n="${i+1}"><span class="no">${i+1}</span><span class="src" style="--ind:${ind(raw[i]||'')}ch">${l||' '}</span></div>`).join('');
+  $('#paneA .code').innerHTML=html; $('#paneB .code').innerHTML=html; markFocus(); applySymbols(); findRefresh();
+}
+function renderCodeOnly(){
+  const raw=S.doc.content.split('\n');
+  const ind=t=>{const m=t.match(/^[ \t]*/)[0];return m.replace(/\t/g,'    ').length};
+  const html=hlLines(S.doc.content,S.doc.lang).map((l,i)=>`<div class="ln" data-n="${i+1}"><span class="no">${i+1}</span><span class="src" style="--ind:${ind(raw[i]||'')}ch">${l||' '}</span></div>`).join('');
+  $('#paneA .code').innerHTML=html; $('#paneB .code').innerHTML=html; markFocus(); paintSyms(S.symbols,false); findRefresh();
+}
+const shown=v=>S.va===v||S.vb===v;
+const split=()=>S.vb!=='off';
+function viewOpts(){
+  if(!S.doc) return [['code','코드']];
+  const tr=S.trace?[['trace','실행 추적']]:[];
+  if(isLad()) return [['ladder','래더 그림'],['code','니모닉'],...(isPdf()?[['pdf','원본 PDF']]:[]),...tr];
+  return [['code',S.doc.title],...tr];
+}
+function companion(v){            // 분할을 켰을 때 함께 보여줄 화면
+  if(!isLad()) return 'code';
+  if(v==='ladder') return isPdf()?'pdf':'code';
+  return 'ladder';
+}
+function renderPanes(){
+  const sp=split();
+  // 화면 요소를 해당 패널로 옮김 (래더·PDF는 하나뿐이라 위/아래 어디에나 놓일 수 있음)
+  const pbA=$('#paneA .pb'), pbB=$('#paneB .pb'), lv=$('#ladderView'), pv=$('#pdfView'), tv=$('#traceView');
+  $('#paneA .code').hidden=S.va!=='code';
+  $('#paneB .code').hidden=S.vb!=='code';
+  if(S.va==='ladder') pbA.appendChild(lv); else if(S.vb==='ladder') pbB.appendChild(lv);
+  if(S.va==='pdf') pbA.appendChild(pv); else if(S.vb==='pdf') pbB.appendChild(pv);
+  if(S.va==='trace') pbA.appendChild(tv); else if(S.vb==='trace') pbB.appendChild(tv);
+  lv.hidden=!shown('ladder'); pv.hidden=!shown('pdf'); tv.hidden=!shown('trace');
+  $('#paneB').hidden=!sp; $('#gAB').hidden=!sp;
+  $('#paneA').style.flex=sp?`0 0 ${shown('pdf')?LAY.abPdf:LAY.ab}%`:'1 1 0';
+  const opts=viewOpts(), fill=(el,v)=>{el.innerHTML=opts.map(([k,t])=>`<option value="${k}"${k===v?' selected':''}>${esc(t)}</option>`).join('');el.disabled=opts.length<2};
+  fill($('#vsA'),S.va); if(sp) fill($('#vsB'),S.vb);
+  if(sp&&!isLad()&&S.vb==='code') $('#vsB').innerHTML=`<option>${esc(S.doc?S.doc.title:'코드')} — 두 번째 위치</option>`;
+  $('#paHint').textContent=sp?'더블클릭: 이 화면만 보기':(opts.length>1?'▾ 다른 화면 보기':'');
+  $('#pbHint').textContent=sp?'더블클릭: 이 화면만 보기':'';
+  $('#bSplit').classList.toggle('on',sp);
+  $('#bSplit').title=sp?'분할 끄기':(isLad()?`분할: 아래에 ${isPdf()?'원본 PDF':'니모닉'}를 함께 보며 설명 따라가기`:'분할: AI가 떨어진 두 곳을 설명하면 아래 창에 두 번째 위치 표시');
+  if(shown('pdf')) applyZoom();
+}
+$('#bSplit').onclick=()=>{
+  S.vb=split()?'off':companion(S.va); renderPanes();
+  if(split()&&S.focus) goRef(S.focus,'A',true);
+  toast(split()?'분할 모드 — AI 설명을 위·아래 화면이 함께 따라갑니다':'분할 끔 — 한 화면에서만 설명을 따라갑니다',2200);
+};
+// 패널 머리글에서 화면 고르기 (같은 화면을 고르면 서로 맞바꿈)
+$$('.vsel').forEach(sel=>sel.addEventListener('change',e=>{
+  const v=e.target.value, k=e.target.dataset.pane==='A'?'va':'vb', o=k==='va'?'vb':'va';
+  if(S[o]===v) S[o]=S[k];
+  S[k]=v; renderPanes(); if(S.focus) goRef(S.focus,'A',true);
+}));
+// 머리글(또는 래더·PDF 화면) 더블클릭 → 그 화면만 남기고 분할 끄기
+function soloToggle(which){
+  if(!split()) return;
+  if(which==='B') S.va=S.vb;
+  S.vb='off'; renderPanes();
+  toast(`${(viewOpts().find(o=>o[0]===S.va)||[,''])[1]}만 보기 — [분할]로 다시 나눌 수 있습니다`,2500);
+}
+$('#paneA .ph').addEventListener('dblclick',e=>{if(e.target.closest('select'))return;soloToggle('A')});
+$('#paneB .ph').addEventListener('dblclick',e=>{if(e.target.closest('select'))return;soloToggle('B')});
+$$('#paneA .pb, #paneB .pb').forEach(pb=>pb.addEventListener('dblclick',e=>{
+  if(!e.target.closest('#ladderView,#pdfView')||e.target.closest('button,.pdft,.pgh,#simBar')) return;  // 코드는 더블클릭=단어 선택
+  getSelection().removeAllRanges(); soloToggle(pb.parentElement.id==='paneA'?'A':'B');
+}));
+$('#bClear').onclick=()=>{$$('.hl,.cur').forEach(e=>e.classList.remove('hl','cur'));S.lastRef=null};
+function setFocus(range){
+  S.focus=range; S.selText=null;
+  if(!range) $$('.cur').forEach(e=>e.classList.remove('cur'));
+  markFocus(); renderCtx(); if(range&&isPdf()) showPdfAt(range[0]);
+  if(!range) $$('#pdfView .band').forEach(b=>b.hidden=true);
+}
+const inFocus=n=>S.focus&&n>=S.focus[0]&&n<=S.focus[1];
+// 한 번 클릭 = 하이라이트, 같은 곳 다시 클릭 = 해제
+function clickLine(n,shift){
+  if(shift&&S.anchor){S.anchor=S.anchor;setFocus([Math.min(S.anchor,n),Math.max(S.anchor,n)]);return}
+  if(inFocus(n)){setFocus(null);return}
+  S.anchor=n; setFocus([n,n]);
+}
+$('#panes').onclick=e=>{
+  const rd=e.target.dataset.redo; if(rd){convert([+rd]);return}
+  if(e.target.closest('.no')) return;  // 줄번호는 mousedown/up에서 처리 (드래그 지원)
+  const sym=e.target.closest('.sym');
+  if(sym&&(e.ctrlKey||e.metaKey)){e.preventDefault();goDef(sym);return}
+  if(sym){S.lastSym=sym;$$('.symcur').forEach(x=>x.classList.remove('symcur'));sym.classList.add('symcur')}
+  const g=e.target.closest('g[data-line]');
+  if(g&&S.sim&&/^X/.test(g.dataset.dev||'')){simInput(g.dataset.dev,e.shiftKey);return}
+  if(g){
+    const n=+g.dataset.line;
+    if(inFocus(n)){setFocus(null);return}
+    S.anchor=n; setFocus([n,n]); goRef([n,n],'A',true); g.classList.add('cur'); return;
+  }
+  const src=e.target.closest('.ln .src');
+  if(src&&getSelection().isCollapsed&&!sym) clickLine(+src.parentElement.dataset.n,e.shiftKey);
+};
+// 줄번호 드래그 → 여러 줄을 한 블록으로 선택
+let lnDrag=null;
+$('#panes').addEventListener('mousedown',e=>{
+  const no=e.target.closest('.no'); if(!no||e.button!==0) return;
+  e.preventDefault(); getSelection().removeAllRanges();
+  lnDrag={from:+no.parentElement.dataset.n,moved:false,shift:e.shiftKey,pane:no.closest('.pb')};
+});
+document.addEventListener('mousemove',e=>{
+  if(!lnDrag) return;
+  const pb=lnDrag.pane, r=pb.getBoundingClientRect();
+  if(e.clientY<r.top+24) pb.scrollTop-=14; else if(e.clientY>r.bottom-24) pb.scrollTop+=14;
+  const el=document.elementFromPoint(r.left+30,clamp(e.clientY,r.top+2,r.bottom-2));
+  const ln=el&&el.closest('.ln'); if(!ln) return;
+  const n=+ln.dataset.n;
+  if(n!==lnDrag.from||lnDrag.moved){lnDrag.moved=true;S.focus=[Math.min(lnDrag.from,n),Math.max(lnDrag.from,n)];markFocus()}
+});
+document.addEventListener('mouseup',()=>{
+  if(!lnDrag) return; const d=lnDrag; lnDrag=null;
+  if(!d.moved){clickLine(d.from,d.shift);return}
+  S.anchor=d.from; setFocus(S.focus); toast(`L${S.focus[0]}–${S.focus[1]} 선택 — 우클릭으로 질문`,1800);
+});
+function markFocus(){
+  $$('.ln.sel').forEach(e=>e.classList.remove('sel')); if(!S.focus) return;
+  for(let n=S.focus[0];n<=S.focus[1];n++) $$(`.ln[data-n="${n}"]`).forEach(e=>e.classList.add('sel'));
+}
+function sizeEditor(){
+  if(!S.editing) return;
+  const ta=$('#paneA .editor'), code=$('#paneA .code');
+  ta.style.height=code.offsetHeight+'px';
+  ta.style.width=(document.body.classList.contains('wrap')?code.clientWidth:code.scrollWidth)-54+'px';
+}
+let editRaf=0;
+function editRender(){   // 입력할 때마다 아래 색칠 화면을 다시 그림
+  cancelAnimationFrame(editRaf);
+  editRaf=requestAnimationFrame(()=>{
+    S.doc.content=$('#paneA .editor').value;
+    renderCode(); sizeEditor();
+    if(isLad()) renderLadderSoon();
+  });
+}
+let ladTimer; function renderLadderSoon(){clearTimeout(ladTimer);ladTimer=setTimeout(()=>renderLadder(),400)}
+async function toggleEdit(){
+  const ta=$('#paneA .editor');
+  if(!S.editing){
+    if(!S.doc) return;
+    if(S.va!=='code'){ S.vb=S.va; S.va='code'; renderPanes(); }   // 위: 니모닉 편집, 아래: 보던 화면(래더 등)이 바로 갱신됨
+    S.editing=true; S.editOrig=S.doc.content; document.body.classList.add('editing');
+    ta.value=S.doc.content; ta.hidden=false; sizeEditor();
+    $('#bEdit').textContent='편집 완료'; $('#bEdit').classList.add('on');
+    // 선택(하이라이트)된 줄이 있으면 그 줄 앞에 커서
+    const line=S.focus?S.focus[0]:topLine();
+    const off=ta.value.split('\n').slice(0,line-1).reduce((a,l)=>a+l.length+1,0);
+    ta.focus({preventScroll:true}); ta.setSelectionRange(off,off);
+    return;
+  }
+  S.editing=false; document.body.classList.remove('editing');
+  S.doc.content=ta.value; ta.hidden=true;
+  $('#bEdit').textContent='편집'; $('#bEdit').classList.remove('on');
+  const changed=S.doc.content!==S.editOrig;
+  if(changed) await A.save_doc(S.doc.id,S.doc.content,null,null);
+  renderCode(); await renderLadder(); await refreshSaveBtn();
+  if(changed) toast(S.saveHint?'편집 내용 저장됨 — 파일에 반영하려면 [원본에 저장]':'편집 내용 저장됨');
+}
+$('#paneA .editor').addEventListener('input',editRender);
+// 편집 중 Ctrl+클릭 → 커서 위치의 이름으로 정의 이동/요약
+$('#paneA .editor').addEventListener('click',e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();editorDef()}});
+addEventListener('resize',()=>sizeEditor());
+$('#bEdit').onclick=toggleEdit;
+// 원본 파일에 저장 (인코딩·줄바꿈 유지, 첫 저장 시 .bak 백업, 바깥 변경 감지)
+async function refreshSaveBtn(){
+  const b=$('#bSaveOrig'); if(!S.doc){b.hidden=true;return}
+  const id=S.doc.id, st=await A.doc_status(id); if(!S.doc||S.doc.id!==id) return;
+  b.hidden=!st.can; if(!st.can) return;
+  b.disabled=!st.dirty; b.classList.toggle('pri',!!st.dirty);
+  b.textContent=st.dirty?'원본에 저장 ●':'원본과 같음';
+  b.title=`${st.path}${st.external?'\n⚠ 앱에서 연 뒤 원본 파일이 다른 곳에서 바뀌었습니다':''}${st.encode_error?'\n⚠ 원본 인코딩으로 쓸 수 없는 글자가 있습니다':''}`;
+}
+$('#bSaveOrig').onclick=async()=>{
+  if(S.editing) await toggleEdit();
+  const st=await A.doc_status(S.doc.id);
+  if(st.library&&!confirm(`설치된 라이브러리 파일을 직접 수정합니다. 계속할까요?\n${st.path}`)) return;
+  let r=await A.save_to_original(S.doc.id,false);
+  if(r.conflict){
+    if(!confirm(`원본 파일이 앱에서 연 뒤 다른 곳(VS Code 등)에서 바뀌었습니다.\n덮어쓰면 그 변경이 사라집니다. 그래도 저장할까요?\n\n${r.path}`)) return;
+    r=await A.save_to_original(S.doc.id,true);
+  }
+  if(r.error){alert(r.error);return}
+  toast(`원본에 저장했습니다: ${r.path}`+(r.backup?`\n처음 저장이라 수정 전 원본을 백업했습니다: ${r.backup}`:''),5500);
+  refreshSaveBtn();
+};
+$('#paneA .editor').addEventListener('keydown',e=>{
+  if(e.key==='Tab'){e.preventDefault();const t=e.target,s=t.selectionStart;t.setRangeText('    ',s,t.selectionEnd,'end')}
+  if(e.key==='s'&&e.ctrlKey){e.preventDefault();toggleEdit()}
+});
+
+/* ---------- 하이라이트 / 브라우징 ---------- */
+function parseRefs(t){const out=[];for(const m of t.matchAll(REF)){let a=+m[1],b=m[2]?+m[2]:a;if(b<a)[a,b]=[b,a];out.push([a,b])}return out}
+function markRefs(refs){
+  $$('.hl').forEach(e=>e.classList.remove('hl'));
+  const set=new Set(); refs.forEach(([a,b])=>{for(let n=a;n<=b;n++)set.add(n)});
+  $$('.ln').forEach(e=>{if(set.has(+e.dataset.n))e.classList.add('hl')});
+  $$('#ladderView g[data-line]').forEach(e=>{if(set.has(+e.dataset.line))e.classList.add('hl')});
+}
+function goRef([a,b],where,keep){
+  if(!keep) $$('.cur').forEach(e=>e.classList.remove('cur'));
+  // 코드(니모닉)가 보이는 패널: 'B'로 요청하면 아래 코드 창, 아니면 보이는 코드 창
+  const pane=(where==='B'&&S.vb==='code')||(S.va!=='code'&&S.vb==='code')?'#paneB':'#paneA';
+  const first=shown('code')?$(`${pane} .ln[data-n="${a}"]`):null;
+  if(first){first.scrollIntoView({block:'center',behavior:'smooth'});for(let n=a;n<=b;n++)$(`${pane} .ln[data-n="${n}"]`)?.classList.add('cur')}
+  if(isPdf()) showPdfAt(a);
+  if(shown('ladder')){
+    const gs=$$('#ladderView g[data-line]').filter(g=>+g.dataset.line>=a&&+g.dataset.line<=b);
+    gs.forEach(g=>g.classList.add('cur'));
+    if(gs[0]){$$('.rung.cur').forEach(r=>r.classList.remove('cur'));const r=gs[0].closest('.rung');r.classList.add('cur');r.scrollIntoView({block:'center',behavior:'smooth'})}
+  }
+}
+function visibleLines(){
+  const pb=$('#paneA .pb'), ln=$('#paneA .ln');
+  return Math.max(8,(pb.clientHeight||600)/((ln&&ln.getBoundingClientRect().height)||21));
+}
+function onNewRef(r){
+  // 분할 모드일 때만 위·아래로 나눠 보여줌. 분할이 꺼져 있으면 한 화면에서만 이동
+  const far=S.lastRef&&Math.abs(r[0]-S.lastRef[0])>visibleLines()*0.7;   // 한 화면에 같이 안 보일 만큼 떨어짐
+  if(split()&&far&&!isLad()&&S.vb==='code'){
+    $$('.cur').forEach(e=>e.classList.remove('cur')); goRef(S.lastRef,'A',true); goRef(r,'B',true);
+  } else goRef(r,'A');
+  S.lastRef=r;
+}
+// 답변에 인용된 코드(```블록, `인라인`)를 문서에서 찾아 줄 범위로
+function quotedRefs(text){
+  if(!S.doc) return [];
+  const doc=S.doc.content.split('\n').map(l=>l.trim()), hit=[];
+  const find=(q,exact)=>{q=q.trim(); if(q.length<(exact?4:6)) return [];
+    const out=[]; doc.forEach((l,i)=>{if(exact?l===q:l.includes(q))out.push(i+1)}); return out.length<=3?out:[]};   // 너무 흔한 글자는 무시
+  for(const m of text.matchAll(/```([\w-]*)\n([\s\S]*?)```/g)){
+    if(m[1]==='annotate') continue;
+    m[2].split('\n').forEach(l=>{const t=l.replace(/\s+#.*$/,'').trim(); find(t,true).forEach(n=>hit.push(n))});
+  }
+  const noBlocks=text.replace(/```[\s\S]*?```/g,'');
+  for(const m of noBlocks.matchAll(/`([^`\n]+)`/g)) find(m[1],false).slice(0,1).forEach(n=>hit.push(n));
+  const lines=[...new Set(hit)].sort((a,b)=>a-b), out=[];
+  for(const n of lines){const last=out[out.length-1]; if(last&&n<=last[1]+1) last[1]=n; else out.push([n,n])}
+  return out;
+}
+function uniqRefs(rs){const seen=new Set();return rs.filter(r=>{const k=r.join('-');if(seen.has(k))return false;seen.add(k);return true})}
+const rootOf=x=>chain(x.id)[0]||x;
+// 최초 질문의 참조: 질문할 때 고른 줄 → 없으면 그 답변의 [[L]] 표시
+function rootRefs(x){const r=rootOf(x); return r.focus?[r.focus]:parseRefs(r.answer)}
+// 이 질문의 참조: 답변의 [[L]] 표시 + 답변에 인용된 코드 → 없으면 질문할 때 고른 줄
+function answerRefs(x){
+  if(!x.parent_id) return rootRefs(x);
+  const r=uniqRefs([...parseRefs(x.answer),...quotedRefs(x.answer)]);
+  return r.length?r:(x.focus?[x.focus]:[]);
+}
+function showRefs(qa,mode,quiet){
+  const refs=mode==='root'?rootRefs(qa):answerRefs(qa);
+  $$('.meta button.on').forEach(b=>b.classList.remove('on'));
+  $(`.meta button[data-${mode==='root'?'rootrefs':'refs'}="${qa.id}"]`)?.classList.add('on');
+  markRefs(refs); S.lastRef=null;
+  if(!refs.length){if(!quiet)toast(mode==='root'?'최초 질문에 연결된 코드 위치가 없습니다':'이 답변에서 인용한 코드 위치를 찾지 못했습니다',2500);return}
+  onNewRef(refs[0]); const far=refs.find(r=>Math.abs(r[0]-refs[0][0])>visibleLines()*0.7); if(far) onNewRef(far);
+  const l=refs.map(r=>`L${r[0]}${r[1]!==r[0]?'–'+r[1]:''}`).join(', ');
+  if(!quiet) toast(`${mode==='root'?'최초 질문 참조':(qa.parent_id?'이 답변의 인용 위치':'참조')}: ${l.length>60?l.slice(0,60)+'…':l}`,2500);
+}
+
+/* ---------- 우클릭 메뉴: 선택한 코드로 질문 ---------- */
+const PRESETS=[
+  ['이 부분 설명해줘','선택한 부분이 무엇을 하는지 설명해줘'],
+  ['한 줄씩 자세히','선택한 부분을 한 줄씩 자세히 설명해줘. 값이 어떻게 바뀌는지 예시도 보여줘'],
+  ['왜 이렇게 썼어?','선택한 부분을 왜 이렇게 작성했는지, 없거나 다르게 쓰면 어떻게 되는지 알려줘'],
+  ['주석 달아줘','선택한 부분에 이해하기 쉬운 주석을 달아줘'],
+  ['더 쉽게 다시','선택한 부분을 처음 배우는 사람도 알 수 있게 비유를 들어 아주 쉽게 설명해줘'],
+];
+let MENU_SEL=null, MENU_SYM=null;
+const lineOf=n=>{const el=n&&(n.nodeType===1?n:n.parentElement);const ln=el&&el.closest&&el.closest('.ln');return ln?+ln.dataset.n:null};
+function codeLines(a,b){return S.doc.content.split('\n').slice(a-1,b).join('\n')}
+function selFromEvent(e){
+  // 1) 편집 중 textarea
+  const ta=e.target.closest('.editor');
+  if(ta){
+    const a=ta.selectionStart,b=ta.selectionEnd,v=ta.value;
+    const l1=v.slice(0,a).split('\n').length, l2=v.slice(0,Math.max(a,b-1)).split('\n').length;
+    const text=a<b?v.slice(a,b):v.split('\n')[l1-1];
+    return {lines:[l1,Math.max(l1,l2)],text};
+  }
+  // 2) 코드 뷰에서 드래그한 선택
+  const sel=getSelection();
+  if(sel&&!sel.isCollapsed&&sel.toString().trim()){
+    const a=lineOf(sel.anchorNode), b=lineOf(sel.focusNode);
+    if(a&&b){
+      // 줄 번호 칸(.no)을 빼고 코드 글자만 모음
+      const frag=sel.getRangeAt(0).cloneContents(); frag.querySelectorAll('.no').forEach(x=>x.remove());
+      const lns=[...frag.querySelectorAll('.ln')];
+      const text=(lns.length?lns.map(l=>l.textContent).join('\n'):frag.textContent).replace(/\u00a0/g,' ').replace(/\n+$/,'');
+      return {lines:[Math.min(a,b),Math.max(a,b)],text};
+    }
+  }
+  // 3) 줄번호 드래그/클릭으로 만든 블록 안에서 우클릭 → 블록 전체
+  const n=lineOf(e.target);
+  if(n&&inFocus(n)) return {lines:[...S.focus],text:codeLines(S.focus[0],S.focus[1])};
+  // 4) 선택 없이 줄 위에서 우클릭 → 그 줄
+  if(n) return {lines:[n,n],text:codeLines(n,n)};
+  // 4) 래더 그림의 접점/코일
+  const g=e.target.closest('g[data-line]');
+  if(g){const k=+g.dataset.line; return {lines:[k,k],text:codeLines(k,k)}}
+  return null;
+}
+function hideMenu(){$('#ctxMenu').hidden=true;MENU_SEL=null}
+$('#panes').addEventListener('contextmenu',e=>{
+  if(!S.doc) return;
+  const sel=selFromEvent(e); if(!sel) return;
+  e.preventDefault(); MENU_SEL=sel; MENU_SYM=e.target.closest('.sym');
+  const m=$('#ctxMenu'), [a,b]=sel.lines, pv=sel.text.split('\n').slice(0,3).join('\n');
+  m.innerHTML=`<div class="mh">L${a}${b!==a?'–'+b:''}  ${esc(pv.length>120?pv.slice(0,120)+'…':pv)}</div>`+
+    (MENU_SYM?`<button data-m="def">${MENU_SYM.dataset.k==='local'?'정의로 이동':'요약 보기'}  <span style="color:var(--m)">F12</span></button><hr>`:'')+
+    `<button data-m="ask"><b>선택한 부분 질문하기…</b></button><hr>`+
+    PRESETS.map((p,i)=>`<button data-m="p${i}">${esc(p[0])}</button>`).join('')+
+    `<hr><button data-m="copy">복사</button>`;
+  m.hidden=false;
+  const r=m.getBoundingClientRect();
+  m.style.left=Math.min(e.clientX,innerWidth-r.width-8)+'px';
+  m.style.top=Math.min(e.clientY,innerHeight-r.height-8)+'px';
+});
+$('#ctxMenu').addEventListener('click',async e=>{
+  const b=e.target.closest('button'); if(!b||!MENU_SEL) return;
+  const sel=MENU_SEL, k=b.dataset.m, sym=MENU_SYM; hideMenu();
+  if(k==='def'){goDef(sym);return}
+  if(k==='copy'){try{await navigator.clipboard.writeText(sel.text);toast('복사했습니다')}catch{toast('복사 실패')}return}
+  S.focus=sel.lines; S.anchor=sel.lines[0]; S.selText=sel.text;
+  if(!S.editing) markFocus();
+  renderCtx(); if(isPdf()) showPdfAt(sel.lines[0]);
+  getSelection().removeAllRanges();
+  if(k==='ask'){$('#q').focus();return}
+  $('#q').value=PRESETS[+k.slice(1)][1]; send();
+});
+document.addEventListener('mousedown',e=>{if(!e.target.closest('#ctxMenu'))hideMenu()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')hideMenu()});
+$('#paneA .pb').addEventListener('scroll',hideMenu); $('#paneB .pb').addEventListener('scroll',hideMenu);
+
+/* ---------- 심볼: 직접 정의 / 라이브러리 / 내장 구분, Ctrl+클릭·F12 ---------- */
+const SYM_CLS={def:'sym-def',local:'sym-local',lib:'sym-lib',builtin:'sym-bi'};
+let symTok=0;
+let symDeb=0;
+async function applySymbols(force){
+  if(!S.doc||isLad()){S.symbols=null;$('#legend').hidden=true;return}
+  const lang=S.doc.lang, content=S.doc.content, key=lang+'\u0000'+content;
+  if(!S.symbols||S.symbols._key!==key){
+    if(S.editing&&!force){   // 타이핑 중: 바뀌지 않은 줄은 이전 색 유지, 멈추면 다시 분석
+      if(S.symbols) paintSyms(S.symbols,true);
+      clearTimeout(symDeb); symDeb=setTimeout(()=>{if(S.editing)applySymbols(true)},450);
+      return;
+    }
+    const tok=++symTok;
+    const r=await A.analyze_symbols(content,lang); if(tok!==symTok) return;
+    if(S.doc.content!==content) return;        // 분석하는 사이 또 바뀜
+    if(r.error&&S.editing){ if(S.symbols) paintSyms(S.symbols,true); return; }   // 입력 중 문법 미완성은 조용히
+    r._key=key; S.symbols=r;
+    if(r.error) toast(`심볼 분석 생략 — ${r.error}`,3000);
+    if(force){renderCodeOnly(); return}
+  }
+  paintSyms(S.symbols,false);
+}
+function paintSyms(r,stale){
+  $('#legend').hidden=!r.syms.length; if(!r.syms.length) return;
+  const old=stale?r._key.split('\u0000').slice(1).join('\u0000').split('\n'):null, cur=stale?S.doc.content.split('\n'):null;
+  for(const pane of ['#paneA','#paneB']){
+    const rows=new Map(); $$(`${pane} .code .ln`).forEach(el=>rows.set(+el.dataset.n,el.querySelector('.src')));
+    for(const [line,a,b,kind,target] of r.syms){
+      if(stale&&old[line-1]!==cur[line-1]) continue;
+      const src=rows.get(line); if(src) wrapRange(src,a,b,kind,target);
+    }
+  }
+}
+function symTitle(kind,t){
+  const d=S.symbols&&S.symbols.defs[t];
+  if(kind==='def') return `정의: ${t}${d?d.sig:''} — F12: 사용된 곳 보기`;
+  if(kind==='local') return `직접 정의: ${t}${d?d.sig:''} (L${d?d.line:'?'}) — Ctrl+클릭/F12: 정의로 이동`;
+  if(kind==='lib') return `라이브러리: ${t} — Ctrl+클릭/F12: 요약·소스`;
+  return `내장: ${t.replace(/^builtins\./,'')} — Ctrl+클릭/F12: 요약`;
+}
+function wrapRange(el,start,end,kind,target){
+  const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT); let pos=0,n; const hits=[];
+  while((n=w.nextNode())){const L=n.data.length,s0=pos,e0=pos+L; if(e0>start&&s0<end)hits.push([n,Math.max(0,start-s0),Math.min(L,end-s0)]); pos=e0; if(pos>=end)break}
+  for(const [node,a,b] of hits){
+    let t=node; if(a>0)t=t.splitText(a); if(b-a<t.data.length)t.splitText(b-a);
+    const sp=document.createElement('span'); sp.className='sym '+SYM_CLS[kind]; sp.dataset.k=kind; sp.dataset.t=target; sp.title=symTitle(kind,target);
+    t.parentNode.insertBefore(sp,t); sp.appendChild(t);
+  }
+}
+addEventListener('keydown',e=>{if(e.key==='Control'||e.key==='Meta')document.body.classList.add('ctrl')});
+addEventListener('keyup',e=>{if(e.key==='Control'||e.key==='Meta')document.body.classList.remove('ctrl')});
+addEventListener('blur',()=>document.body.classList.remove('ctrl'));
+$('#panes').addEventListener('mouseover',e=>{const s=e.target.closest('.sym'); if(s) S.hoverSym=s});
+$('#panes').addEventListener('mouseout',e=>{if(e.target.closest('.sym')) S.hoverSym=null});
+
+// 이동 기록 (Alt+← 로 돌아가기)
+function topLine(){const pb=$('#paneA .pb'),r=pb.getBoundingClientRect();const el=document.elementFromPoint(r.left+70,r.top+12);const ln=el&&el.closest('.ln');return ln?+ln.dataset.n:1}
+function navPush(){if(!S.doc)return; S.nav.push({doc:S.doc.id,line:S.focus?S.focus[0]:topLine()}); if(S.nav.length>60)S.nav.shift()}
+function jumpLine(n){S.anchor=n; setFocus([n,n]); goRef([n,n],'A')}
+async function navBack(){
+  const x=S.nav.pop(); if(!x){toast('돌아갈 위치가 없습니다');return}
+  if(!S.doc||S.doc.id!==x.doc) await openDoc(x.doc);
+  jumpLine(x.line);
+}
+
+async function goDef(el){
+  if(!el||!S.symbols) return;
+  const k=el.dataset.k, t=el.dataset.t, line=+el.closest('.ln').dataset.n;
+  S.lastSym=el; $$('.symcur').forEach(x=>x.classList.remove('symcur')); el.classList.add('symcur');
+  if(k==='local'){
+    const d=S.symbols.defs[t]; if(!d) return;
+    navPush(); jumpLine(d.line);
+    toast(`${d.kind==='class'?'클래스':d.kind==='method'?'메서드':'함수'} ${t}${d.sig} — L${d.line}  (Alt+← 돌아가기)`,3000);
+    return;
+  }
+  if(k==='def'){peekLocal(el,t);return}
+  peekLib(el,k,t,line);
+}
+function placePeek(anchor){
+  const box=$('#peek'); box.hidden=false;
+  const r=anchor.getBoundingClientRect(), b=box.getBoundingClientRect();
+  let top=r.bottom+6; if(top+b.height>innerHeight-8) top=Math.max(8,r.top-b.height-6);
+  box.style.left=clamp(r.left,8,innerWidth-b.width-8)+'px'; box.style.top=top+'px';
+}
+function hidePeek(){$('#peek').hidden=true; S.peek=null}
+function peekLocal(el,t){
+  const d=S.symbols.defs[t]; if(!d) return;
+  const refs=[...new Set(S.symbols.syms.filter(x=>x[3]==='local'&&x[4]===t).map(x=>x[0]))];
+  S.peek={kind:'local',target:t,line:d.line,def:d};
+  $('#peek').innerHTML=`<div class="pk-h"><b>${esc(t)}</b><span class="tag local">직접 정의 · ${d.kind==='class'?'클래스':d.kind==='method'?'메서드':'함수'}</span><button class="pk-x">✕</button></div>
+  <div class="pk-b"><div class="pk-sig">${esc((d.kind==='class'?'class ':'def ')+d.name+d.sig)}</div>
+  ${d.doc?`<div class="pk-sum">${esc(d.doc)}</div>`:''}
+  <div class="pk-meta">정의: L${d.line}</div>
+  <div class="pk-refs">사용된 곳: ${refs.length?refs.map(n=>`<a data-go="${n}">L${n}</a>`).join(''):'<span class="pk-meta">이 파일에서 호출하지 않음</span>'}</div></div>
+  <div class="pk-f"><button data-pk="ai">AI에게 이 ${d.kind==='class'?'클래스':'함수'} 묻기</button></div>`;
+  placePeek(el);
+}
+async function peekLib(el,k,t,line){
+  const label=k==='builtin'?'내장':'라이브러리';
+  S.peek={kind:k,target:t,line};
+  $('#peek').innerHTML=`<div class="pk-h"><b>${esc(t.replace(/^builtins\./,''))}</b><span class="tag ${k==='builtin'?'bi':'lib'}">${label}</span><button class="pk-x">✕</button></div><div class="pk-b"><span class="spin"></span>찾는 중…</div>`;
+  placePeek(el);
+  if(S.symbols.nolookup){$('#peek .pk-b').innerHTML=`<div class="pk-meta">외부 모듈 <b>${esc(t)}</b>에서 가져온 이름입니다.<br>자바스크립트 라이브러리 소스 탐색은 지원하지 않습니다.</div>`;return}
+  const r=await A.symbol_lookup(t);
+  if(!S.peek||S.peek.target!==t) return;
+  if(!r.ok){
+    $('#peek .pk-b').innerHTML=`<div class="pk-err">${esc(r.error)}</div><div class="pk-meta" style="margin-top:6px">프로젝트의 가상환경을 쓰려면 설정 → <b>코드 탐색 환경</b>에서 고르세요.</div>`;
+    $('#peek').insertAdjacentHTML('beforeend',`<div class="pk-f"><button data-pk="env">탐색 환경 설정</button></div>`);
+    placePeek(el); return;
+  }
+  const d=r.data; S.peek={...S.peek,info:d};
+  const head=d.kind==='data'?`${d.name} = ${d.value}`:`${d.kind==='class'||d.kind==='exception'?'class ':d.kind==='module'?'module ':''}${d.name}${d.sig||''}`;
+  const loc=d.location?`${esc(d.location.file)} : ${d.location.line}`:'C로 구현되어 파이썬 소스가 없습니다';
+  $('#peek .pk-b').innerHTML=`<div class="pk-sig">${esc(head)}</div>
+    <div class="pk-meta">${esc(d.label)} · ${esc(d.defined_in)}${d.version?' · '+esc(d.version):''}</div>
+    ${d.summary?`<div class="pk-sum">${esc(d.summary)}</div>`:''}
+    ${d.doc&&d.doc.trim()!==d.summary?`<details><summary>설명 전체</summary><pre>${esc(d.doc)}</pre></details>`:''}
+    <div class="pk-loc">${loc}</div>
+    <div class="pk-env">탐색 환경: ${esc(d.env?d.env.name:'Code Tutor 앱 환경')} · Python ${esc(d.python)} · <span title="${esc(d.executable)}">${esc(d.executable)}</span></div>
+    ${d.fallback_from?`<div class="pk-note">현재 탐색 환경 <b>${esc(d.fallback_from)}</b>에는 없어서 <b>${esc(d.env.name)}</b>에서 찾았습니다.</div>`:''}`;
+  $('#peek').insertAdjacentHTML('beforeend',`<div class="pk-f">${d.location?'<button class="pri" data-pk="src">소스 열기</button>':''}<button data-pk="mv">ModViz에서 탐색</button><button data-pk="ai">AI에게 묻기</button>${d.fallback_from?'<button data-pk="useenv">이 환경을 기본으로</button>':''}</div>`);
+  placePeek(el);
+}
+$('#peek').addEventListener('click',async e=>{
+  if(e.target.closest('.pk-x')){hidePeek();return}
+  const go=e.target.dataset.go; if(go){navPush();jumpLine(+go);return}
+  const b=e.target.closest('[data-pk]'); if(!b||!S.peek) return;
+  const P=S.peek, act=b.dataset.pk; hidePeek();
+  if(act==='env'){openCfg();return}
+  if(act==='mv'){
+    const r=await A.open_modviz(P.info.module,P.info.member||null,P.info.env?P.info.env.id:null);
+    toast(`${r&&r.reused?'열려 있는 ModViz 창에서 탐색합니다':'ModViz 창을 열었습니다'} — ${P.info.query.replace(/^builtins\./,'')}`,2500); return;
+  }
+  if(act==='useenv'){
+    toast(`탐색 환경을 ${P.info.env.name}(으)로 바꾸는 중…`,3000);
+    const r=await A.env_select(P.info.env.id);
+    toast(r.ok?`코드 탐색 환경: ${P.info.env.name}`:`환경 변경 실패 — ${r.error}`,3500); return;
+  }
+  if(act==='src'){
+    navPush();
+    const o=await A.open_source(P.info.location.file,P.info.location.line);
+    if(o.error){toast(o.error);return}
+    await loadDocs(o.id); jumpLine(o.line);
+    toast('라이브러리 소스를 열었습니다 — Alt+← 로 원래 코드로 돌아가기',3500); return;
+  }
+  if(act==='ai'){
+    if(P.kind==='local'){
+      jumpLine(P.line);
+      $('#q').value=`직접 정의한 ${P.def.kind==='class'?'클래스':'함수'} \`${P.target}\`가 어떻게 동작하고, 이 코드의 어디에서 어떤 역할로 쓰이는지 설명해줘`;
+    } else {
+      const d=P.info; S.anchor=P.line; setFocus([P.line,P.line]);
+      $('#q').value=`\`${d.query.replace(/^builtins\./,'').replace(/\(\)/g,'')}\`이(가) 무엇이고 이 줄(L${P.line})에서 어떤 일을 하는지 설명해줘`;
+      S.hint={label:`${d.name} 정보`,text:`${d.label} ${d.defined_in}.${d.member||d.name}\n시그니처: ${d.name}${d.sig||''}${d.summary?'\n요약: '+d.summary:''}${d.doc&&d.doc.trim()!==d.summary?'\n설명:\n'+d.doc.slice(0,1500):''}`};
+    }
+    send();
+  }
+});
+document.addEventListener('mousedown',e=>{if(!$('#peek').hidden&&!e.target.closest('#peek'))hidePeek()});
+$('#paneA .pb').addEventListener('scroll',()=>{if(S.peek&&!S.peek.sticky)hidePeek()});
+
+// 편집 모드에서 F12: 커서 위치의 이름으로 이동
+async function editorDef(){
+  const ta=$('#paneA .editor'), v=ta.value, pos=ta.selectionStart;
+  const before=v.slice(0,pos), line=before.split('\n').length, col=before.length-before.lastIndexOf('\n')-1;
+  const r=await A.analyze_symbols(v,S.doc.lang);
+  const hit=r.syms.find(x=>x[0]===line&&x[1]<=col&&col<=x[2]);
+  if(!hit){toast(r.error||'커서를 함수/클래스 이름 위에 두고 F12를 누르세요');return}
+  const [,, ,k,t]=hit;
+  if(k==='local'||k==='def'){
+    const d=r.defs[t]; if(!d) return;
+    const off=v.split('\n').slice(0,d.line-1).reduce((a,l)=>a+l.length+1,0);
+    ta.focus(); ta.setSelectionRange(off,off);
+    ta.scrollTop=Math.max(0,(d.line-5)*parseFloat(getComputedStyle(ta).lineHeight));
+    toast(`${t}${d.sig} — L${d.line}`,2500); return;
+  }
+  S.symbols=r; const tmp=document.createElement('span'); tmp.style.cssText='position:fixed';
+  const rr=ta.getBoundingClientRect(); tmp.style.left=rr.left+40+'px'; tmp.style.top=rr.top+40+'px'; document.body.appendChild(tmp);
+  await peekLib(tmp,k,t,line); tmp.remove();
+}
+document.addEventListener('keydown',e=>{
+  if(e.key==='F12'){
+    e.preventDefault();
+    if(S.editing&&document.activeElement===$('#paneA .editor')){editorDef();return}
+    const el=(S.hoverSym&&document.contains(S.hoverSym))?S.hoverSym:(S.lastSym&&document.contains(S.lastSym)?S.lastSym:null);
+    if(el) goDef(el); else toast('함수·클래스 이름 위에 마우스를 올리거나 클릭한 뒤 F12 (또는 Ctrl+클릭)',3000);
+  }
+  if(e.altKey&&e.key==='ArrowLeft'&&document.activeElement!==$('#q')){e.preventDefault();navBack()}
+  if(e.key==='Escape') hidePeek();
+});
+
+/* ---------- 원본 PDF ---------- */
+const MARK=/^\s*\/\/\s*\[p(\d+)\s+s(\S*)\s+y(\d+)-(\d+)\]/, PMARK=/^\/\/ ===== 페이지 (\d+) =====/;
+function markerFor(line){
+  const ls=S.doc.content.split('\n');
+  for(let i=Math.min(line,ls.length)-1;i>=0;i--){
+    let m=ls[i].match(MARK); if(m) return {page:+m[1],step:m[2],y0:+m[3],y1:+m[4]};
+    m=ls[i].match(PMARK); if(m) return {page:+m[1],y0:0,y1:0};
+  }
+  return null;
+}
+async function renderPdf(){
+  const box=$('#pdfView .pages'), tok=++S.pdfTok;
+  if(!isPdf()){box.innerHTML='';return}
+  const N=S.doc.pdf_pages;
+  box.innerHTML=Array.from({length:N},(_,i)=>`<div class="pg" data-page="${i+1}"><div class="pgh"><span>페이지 ${i+1} / ${N}</span><button data-redo="${i+1}">이 페이지 다시 변환</button></div><div class="pgw"><img alt=""><div class="band" hidden></div></div></div>`).join('');
+  applyZoom(); convBtn();
+  for(let n=1;n<=N;n++){const src=await A.get_page(S.doc.id,n); if(tok!==S.pdfTok)return; const img=$(`.pg[data-page="${n}"] img`); if(img)img.src=src}
+}
+function applyZoom(){$('#pdfView .pages').style.width=S.zoom+'%';$('#zLbl').textContent=S.zoom+'%'}
+$('#zIn').onclick=()=>{S.zoom=Math.min(300,S.zoom+25);applyZoom()};
+$('#zOut').onclick=()=>{S.zoom=Math.max(50,S.zoom-25);applyZoom()};
+function showPdfAt(line){
+  const m=markerFor(line); if(!m) return;
+  S.pdfPage=m.page; $('#pgInfo').textContent=`L${line} → 페이지 ${m.page}${m.step&&m.step!=='-'?` · 스텝 ${m.step}`:''}`;
+  $$('#pdfView .band').forEach(b=>b.hidden=true);
+  const pg=$(`#pdfView .pg[data-page="${m.page}"]`); if(!pg||!shown('pdf')) return;
+  const band=pg.querySelector('.band');
+  if(m.y1>m.y0){band.style.top=m.y0/10+'%';band.style.height=(m.y1-m.y0)/10+'%';band.hidden=false;band.scrollIntoView({block:'center',behavior:'smooth'})}
+  else pg.scrollIntoView({block:'start',behavior:'smooth'});
+}
+$$('#paneA .pb, #paneB .pb').forEach(pb=>pb.addEventListener('scroll',()=>{
+  if(!pb.contains($('#pdfView'))||!shown('pdf')) return; const top=pb.getBoundingClientRect().top+80;
+  const pg=$$('#pdfView .pg').find(p=>p.getBoundingClientRect().bottom>top); if(pg) S.pdfPage=+pg.dataset.page;
+}));
+function convBtn(){
+  if(!isPdf()) return; const b=$('#bConv');
+  const vec=S.doc.pdf_source==='vector'||S.doc.pdf_source==='text';
+  b.textContent=vec?'AI로 판독':S.doc.content.trim()?'전체 다시 변환':'AI 래더 변환'; b.disabled=S.converting;
+  b.classList.toggle('pri',!vec); b.title=vec?'도면 해석 대신 이미지 인식 AI로 전체를 다시 판독합니다':'';
+  $$('#pdfView [data-redo]').forEach(x=>{x.disabled=S.converting;x.textContent=vec?'이 페이지 AI로 판독':'이 페이지 다시 변환'});
+}
+async function convert(pages){
+  if(S.converting) return;
+  if(S.editing) await toggleEdit();
+  const msg=pages?`${pages.join(', ')}페이지를 다시 변환할까요? 해당 페이지의 니모닉(직접 고친 내용 포함)이 바뀝니다.`
+    :(S.doc.content.trim()?(S.doc.pdf_source==='vector'?'도면에서 정확히 해석한 결과가 있습니다. 그래도 모든 페이지를 AI 이미지 판독으로 바꿀까요? (보통 필요 없습니다)':'모든 페이지를 다시 변환할까요? 현재 니모닉(직접 고친 내용 포함)이 바뀝니다.'):null);
+  if(msg&&!confirm(msg)) return;
+  S.converting=true; convBtn(); $('#convStat').textContent='변환 시작…';
+  await A.transcribe_pdf(S.doc.id,pages||null);
+}
+$('#bConv').onclick=()=>convert(null);
+window.onPdfProgress=(id,m)=>{if(S.doc&&S.doc.id===id)$('#convStat').textContent=m};
+window.onPdfPage=async(id,content)=>{if(!S.doc||S.doc.id!==id)return;S.doc.content=content;renderCode();await renderLadder();convBtn()};
+window.onPdfDone=(id,m,ok)=>{S.converting=false;if(S.doc&&S.doc.id===id){$('#convStat').textContent=m;convBtn();if(!S.sel&&!S.pending)renderChat()}toast(m+(ok?'\n원본 PDF와 래더 그림을 대조해 확인하세요':''),6000)};
+
+/* ---------- 래더 ---------- */
+const CW=92,RH=62,LX=14,OW=200;
+function sz(n){if(!n||n.t==='c')return{w:1,h:1};const s=n.c.map(sz);return n.t==='s'?{w:s.reduce((a,b)=>a+b.w,0),h:Math.max(...s.map(x=>x.h))}:{w:Math.max(...s.map(x=>x.w)),h:s.reduce((a,b)=>a+b.h,0)}}
+const wire=(x1,y1,x2,y2)=>`<line class="w" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+const trunc=(s,n)=>s.length>n?s.slice(0,n)+'…':s;
+function contact(n,x,y,w){
+  const d=(n.ops[0]||'').toUpperCase(), end=x+w*CW, U=n.ins.toUpperCase();
+  let g=`<g data-line="${n.line}" data-dev="${esc(d)}" data-neg="${n.neg?1:0}"${n.cmp?` data-cmp="${esc(JSON.stringify([U,n.ops]))}"`:''}><rect class="hit" x="${x}" y="${y-RH/2}" width="${CW}" height="${RH}"/>`;
+  if(n.cmp){
+    g+=wire(x,y,x+8,y)+`<rect class="bx" x="${x+8}" y="${y-13}" width="${CW-16}" height="26" rx="3"/><text x="${x+CW/2}" y="${y+4}">${esc(U.replace(/^(LD|AND|OR)/,''))} ${esc(n.ops.join(' '))}</text>`+wire(x+CW-8,y,end,y);
+  } else if(['INV','MEP','MEF'].includes(U)){
+    g+=wire(x,y,x+30,y)+`<text class="sym dv" x="${x+44}" y="${y+5}">${U==='INV'?'／':U==='MEP'?'↑':'↓'}</text><text x="${x+44}" y="${y-18}">${U}</text>`+wire(x+58,y,end,y);
+  } else {
+    g+=wire(x,y,x+36,y)+`<line class="cp" x1="${x+36}" y1="${y-13}" x2="${x+36}" y2="${y+13}"/><line class="cp" x1="${x+54}" y1="${y-13}" x2="${x+54}" y2="${y+13}"/>`+wire(x+54,y,end,y);
+    if(n.neg) g+=`<line class="cp" x1="${x+31}" y1="${y+13}" x2="${x+59}" y2="${y-13}"/>`;
+    if(n.edge) g+=`<text class="sym" x="${x+45}" y="${y+5}">${n.edge==='p'?'↑':'↓'}</text>`;
+    g+=`<text class="dv" x="${x+45}" y="${y-18}">${esc(d)}</text>`;
+  }
+  if(n.note) g+=`<text class="nt" x="${x+45}" y="${y+27}">${esc(trunc(n.note,11))}</text>`;
+  return g+`<title>L${n.line}: ${esc(n.ins+' '+n.ops.join(' ')+(n.note?' ; '+n.note:''))}</title></g>`;
+}
+function node(n,cx,cy,w,p){
+  if(n.t==='c'){p.push(contact(n,LX+cx*CW,cy*RH+RH/2,w));return}
+  const s=n.c.map(sz);
+  if(n.t==='s'){let x=cx;n.c.forEach((k,i)=>{const cw=i===n.c.length-1?w-(x-cx):s[i].w;node(k,x,cy,cw,p);x+=cw})}
+  else{let y=cy;const y0=cy*RH+RH/2;n.c.forEach((k,i)=>{node(k,cx,y,w,p);if(i>0){const yy=y*RH+RH/2;p.push(wire(LX+cx*CW,y0,LX+cx*CW,yy)+wire(LX+(cx+w)*CW,y0,LX+(cx+w)*CW,yy))}y+=s[i].h})}
+}
+const isWordDev=o=>/^(D|W|R|ZR|SD|Z|T|C)\d/i.test(o);
+function outBox(o,x,cy,p){
+  const y=cy*RH+RH/2, U=o.ins.toUpperCase(), d=(o.ops[0]||'').toUpperCase(), coil=U==='OUT';
+  const bit=(coil||U==='SET'||U==='RST')&&!isWordDev(d)||(coil&&/^[TC]\d/i.test(d));
+  let g=`<g data-line="${o.line}"${bit?` data-dev="${esc(d)}" data-neg="0"`:''}><rect class="hit" x="${x}" y="${y-RH/2}" width="${OW}" height="${RH}"/>`+wire(x,y,x+20,y);
+  if(coil){
+    g+=`<path class="cp" d="M${x+30},${y-13} q-11,13 0,26 M${x+60},${y-13} q11,13 0,26"/>`+wire(x+20,y,x+26,y)+wire(x+64,y,x+OW,y)+`<text class="dv" x="${x+45}" y="${y-18}">${esc(d)}</text>`;
+    if(o.ops[1]) g+=`<text x="${x+45}" y="${y+4}" style="font-size:10px">${esc(o.ops[1])}</text>`;
+  } else {
+    g+=`<rect class="bx" x="${x+20}" y="${y-13}" width="${OW-40}" height="26" rx="3"/><text x="${x+OW/2}" y="${y+4}">${esc(o.ins+' '+o.ops.join(' '))}</text>`+wire(x+OW-20,y,x+OW,y);
+  }
+  const wv=o.ops.map(s=>s.toUpperCase()).filter(isWordDev);
+  if(wv.length&&!coil) g+=`<text class="wv" data-devs="${esc(wv.join(','))}" x="${x+OW/2}" y="${y-18}"></text>`;
+  if(coil&&/^[TC]\d/i.test(d)) g+=`<text class="wv" data-devs="${esc(d)}" x="${x+110}" y="${y-18}"></text>`;
+  if(o.note) g+=`<text class="nt" x="${x+OW/2}" y="${y+27}">${esc(trunc(o.note,18))}</text>`;
+  p.push(g+`<title>L${o.line}: ${esc(o.ins+' '+o.ops.join(' ')+(o.note?' ; '+o.note:''))}</title></g>`);
+}
+function rungSvg(g,i){
+  const sizes=g.outputs.map(o=>sz(o.cond)), W=Math.max(1,...sizes.map(s=>s.w)), p=[]; let y=0;
+  g.outputs.forEach((o,k)=>{ if(o.cond) node(o.cond,0,y,W,p); else p.push(wire(LX,y*RH+RH/2,LX+W*CW,y*RH+RH/2)); outBox(o,LX+W*CW,y,p); y+=sizes[k].h; });
+  const H=Math.max(y,1)*RH, X=LX+W*CW+OW, ls=g.lines.length?`L${Math.min(...g.lines)}–${Math.max(...g.lines)}`:'';
+  return `<div class="rung"><div class="rh">렁 ${i+1} · ${ls}${g.error?' <span class="err">스택 명령(ANB/ORB/MPP) 해석 오류</span>':''}</div><svg width="${X+6}" height="${H}" viewBox="0 0 ${X+6} ${H}" style="max-width:100%;height:auto"><line class="rail" x1="${LX}" y1="0" x2="${LX}" y2="${H}"/><line class="rail" x1="${X}" y1="0" x2="${X}" y2="${H}"/>${p.join('')}</svg></div>`;
+}
+async function renderLadder(){
+  if(!isLad()){$('#rungs').innerHTML='';return}
+  const r=await A.ladder_parse(S.doc.content);
+  $('#rungs').innerHTML=r.rungs.map(rungSvg).join('')||'<div class="empty">해석할 명령이 없습니다</div>';
+  if(S.sim){S.sim.load(S.doc.content);renderSimBar()}
+  paintPlc(); findPaint();
+}
+
+/* ---------- PLC 모니터 ---------- */
+async function togglePlc(){
+  if(S.plcOn){await A.monitor_stop();S.plcOn=false;S.plc={};$('#bPlc').classList.remove('on');$$('g.on,g.off').forEach(g=>g.classList.remove('on','off'));$$('text.wv').forEach(t=>t.textContent='');return}
+  if(!isLad()) return;
+  if(S.sim) simStop();
+  const n=await A.monitor_start(S.doc.id); if(!n){toast('모니터할 디바이스가 없습니다');return}
+  S.plcOn=true; $('#bPlc').classList.add('on'); onPlcStatus('접속 중…',true);
+}
+$('#bPlc').onclick=togglePlc;
+window.onPlcStatus=(m,ok)=>{const s=$('#plcStat');s.textContent=m;s.className='badge '+(ok?'ok':'bad');if(!ok&&S.plcOn&&m!=='모니터 정지'){S.plcOn=false;$('#bPlc').classList.remove('on')}};
+window.onPlc=v=>{S.plc=v;paintPlc()};
+function opVal(o){o=String(o).toUpperCase();if(/^K-?\d+$/.test(o))return +o.slice(1);if(/^H[0-9A-F]+$/.test(o))return parseInt(o.slice(1),16);const x=S.plc[o+'.v']??S.plc[o];return x===undefined?null:x}
+function cmpEval(ins,ops){const m=ins.match(/(<>|<=|>=|=|<|>)$/),a=opVal(ops[0]||''),b=opVal(ops[1]||'');if(!m||a===null||b===null)return null;return{'=':a===b,'<>':a!==b,'<=':a<=b,'>=':a>=b,'<':a<b,'>':a>b}[m[1]]}
+function paintPlc(){
+  if(!Object.keys(S.plc).length) return;
+  $$('#ladderView g[data-dev]').forEach(g=>{
+    let on;
+    if(g.dataset.cmp){const [ins,ops]=JSON.parse(g.dataset.cmp);on=cmpEval(ins,ops)}
+    else{const x=S.plc[g.dataset.dev];on=x===undefined?null:(!!x)!==(g.dataset.neg==='1')}
+    g.classList.toggle('on',on===true); g.classList.toggle('off',on===false);
+  });
+  $$('#ladderView text.wv').forEach(t=>t.textContent=t.dataset.devs.split(',').map(d=>`${d}=${S.plc[d+'.v']??S.plc[d]??'?'}`).join(' '));
+}
+
+/* ---------- 질문 기록 ---------- */
+$('.tabs').onclick=e=>{const v=e.target.dataset.view;if(!v)return;S.view=v;$$('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.view===v));renderTree()};
+$('#filter').oninput=e=>{S.filter=e.target.value.trim().toLowerCase();renderTree()};
+function renderTree(){
+  const f=S.filter, qa=S.qa.filter(x=>!f||(x.question+' '+x.answer+' '+x.category).toLowerCase().includes(f));
+  const item=(x,d=0)=>`<div class="ti ${x.id===S.sel?'on':''}" data-sel="${x.id}" style="padding-left:${8+d*14}px">${d?'<span class="br">└</span>':''}<span class="tt" title="${esc(qText(x))}">${esc(qText(x).slice(0,70))}</span><span class="tm">${fmt(x.created)}</span><b class="x" data-del="${x.id}">✕</b></div>`;
+  let h='';
+  if(S.view==='time') h=[...qa].sort((a,b)=>b.created-a.created).map(x=>item(x)).join('');
+  else if(S.view==='cat'){const g={};qa.forEach(x=>(g[x.category||'기타']??=[]).push(x));h=Object.keys(g).sort().map(c=>`<details open><summary>${esc(c)} <i>${g[c].length}</i></summary>${g[c].sort((a,b)=>a.created-b.created).map(x=>item(x,1)).join('')}</details>`).join('')}
+  else{const ids=new Set(qa.map(x=>x.id)),kids={};qa.forEach(x=>(kids[ids.has(x.parent_id)?x.parent_id:'']??=[]).push(x));const rec=(pid,d)=>(kids[pid]||[]).sort((a,b)=>a.created-b.created).map(x=>item(x,d)+rec(x.id,d+1)).join('');h=rec('',0)}
+  $('#tree').innerHTML=h||'<div class="empty">아직 질문이 없습니다</div>';
+}
+$('#tree').onclick=async e=>{
+  if(e.target.dataset.del){await delQa(e.target.dataset.del);return}
+  const t=e.target.closest('[data-sel]'); if(t) selectQa(t.dataset.sel,true);
+};
+function selectQa(id,refs){S.sel=id;S.replyTo=id;renderTree();renderChat();renderCtx();if(refs){const x=S.qa.find(q=>q.id===id);if(x)showRefs(x,'self',true)}}
+async function delQa(id){
+  if(!confirm('이 질문과 답변을 삭제할까요? (파생 질문은 상위 질문으로 옮겨집니다)'))return;
+  await A.delete_qa(id); const x=S.qa.find(q=>q.id===id); if(S.revQa.delete(id)) refreshRevCount();
+  S.qa.forEach(q=>{if(q.parent_id===id)q.parent_id=x.parent_id}); S.qa=S.qa.filter(q=>q.id!==id);
+  if(S.sel===id)S.sel=x.parent_id; if(S.replyTo===id)S.replyTo=x.parent_id;
+  renderTree();renderChat();renderCtx();
+}
+
+/* ---------- 대화 ---------- */
+function inline(t){
+  let h=esc(t);
+  h=h.replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>')
+     .replace(/^#{1,4}\s*(.+)$/gm,'<div class="h">$1</div>').replace(/^\s*(?:[-*]|\d+\.)\s+(.+)$/gm,'<div class="li">• $1</div>')
+     .replace(REF,(m,a,b)=>`<a class="ref" data-a="${a}" data-b="${b||a}">L${a}${b&&b!==a?'–'+b:''}</a>`)
+     .replace(/\n/g,'<br>').replace(/<\/div><br>/g,'</div>');
+  return h;
+}
+const annKey=(n,t)=>`${n}|${String(t).split(/\s+/).filter(Boolean).join(' ')}`;
+function annot(code){
+  const items=code.split('\n').map(l=>l.match(/^\s*L(\d+)\s*[:：]\s*(.+)$/)).filter(Boolean).map(m=>[+m[1],m[2].trim()]);
+  if(!items.length) return `<pre class="cb">${esc(code)}</pre>`;
+  return `<div class="annot"><div class="ah">주석 제안 <button class="ap all" data-items="${esc(JSON.stringify(items))}"></button></div>`+
+    items.map(([n,t])=>`<div class="ai" data-key="${esc(annKey(n,t))}"><a class="ref" data-a="${n}" data-b="${n}">L${n}</a><span>${esc(t)}</span><button class="ap" data-items="${esc(JSON.stringify([[n,t]]))}"></button></div>`).join('')+'</div>';
+}
+// 주석 버튼 상태(적용 ↔ 적용 취소)를 현재 문서의 적용 기록에 맞춤
+function refreshAnnots(root){
+  const on=S.annots||new Set();
+  (root||document).querySelectorAll('.annot').forEach(box=>{
+    let all=true;
+    box.querySelectorAll('.ai').forEach(row=>{
+      const ap=on.has(row.dataset.key), b=row.querySelector('.ap');
+      b.textContent=ap?'적용 취소':'적용'; b.classList.toggle('on',ap); row.classList.toggle('applied',ap); if(!ap) all=false;
+    });
+    const h=box.querySelector('.ap.all'); h.textContent=all?'모두 취소':'모두 적용'; h.classList.toggle('on',all);
+  });
+}
+function md(t){
+  t=t.replace(/^[ \t>*`_]*CATEGORY[*`_ \t]*[:：].*$/gmi,'').trimEnd();
+  const parts=t.split(/```([\w-]*)\n([\s\S]*?)```/g); let h='';
+  for(let i=0;i<parts.length;i+=3){h+=inline(parts[i]);if(i+1<parts.length)h+=parts[i+1]==='annotate'?annot(parts[i+2]):`<pre class="cb">${esc(parts[i+2])}</pre>`}
+  return h;
+}
+function chain(id){const m=new Map(S.qa.map(x=>[x.id,x])),out=[];let c=m.get(id);while(c){out.unshift(c);c=c.parent_id?m.get(c.parent_id):null}return out}
+const qText=x=>String(x.question||'').replace(/\n\(참고 — [\s\S]*\)\s*$/,'');   // 예전에 질문에 붙던 참고 정보는 숨김
+const focusChip=f=>f?`<span class="fc" data-a="${f[0]}" data-b="${f[1]}">L${f[0]}${f[1]!==f[0]?'–'+f[1]:''}</span>`:'';
+function card(x){
+  return `<div class="qa ${x.id===S.sel?'sel':''}"><div class="q"><span class="lv">${esc(x.level)}</span>${focusChip(x.focus)}${esc(qText(x))}${x.sel?`<div class="selq">${esc(x.sel)}</div>`:''}</div>
+  <div class="a">${md(x.answer)}</div>
+  <div class="meta"><span class="cat" data-cat="${x.id}" title="클릭해서 범주 변경">#${esc(x.category)}</span><span>${fmt(x.created)}</span><span class="sp"></span>
+  ${x.parent_id?`<button data-refs="${x.id}" title="이 답변에서 인용·표시한 코드 위치로 이동">참조 보기</button><button data-rootrefs="${x.id}" title="이 대화를 시작한 최초 질문의 코드 위치로 이동">최초 질문 참조</button>`:`<button data-refs="${x.id}" title="이 질문의 코드 위치로 이동">참조 보기</button>`}<button data-rev="${x.id}" title="간격을 두고 다시 떠올려 보도록 복습 노트에 넣기">${S.revQa.has(x.id)?'복습 빼기':'복습에 추가'}</button><button data-reply="${x.id}">이어서 질문</button><button data-del="${x.id}">삭제</button></div></div>`;
+}
+function renderChat(){
+  let h='';
+  if(!S.doc) h='<div class="welcome">왼쪽 위에서 코드를 붙여넣거나 파일을 열어 시작하세요.<br>GX Works2 래더는 CSV로 내보낸 파일을 열면 됩니다.</div>';
+  else if(S.sel){
+    h=chain(S.sel).map(card).join('');
+    const kids=S.qa.filter(x=>x.parent_id===S.sel);
+    if(kids.length) h+=`<div class="kids">파생 질문: ${kids.map(k=>`<a data-sel="${k.id}">${esc(k.question.slice(0,40))}</a>`).join('')}</div>`;
+  } else if(!S.pending&&isPdf()&&!S.doc.content.trim()) h=`<div class="welcome">PDF를 불러왔습니다 (${S.doc.pdf_pages}페이지).<br>1. 위의 <b>AI 래더 변환</b>을 누르면 이미지 인식 AI가 래더를 판독해 니모닉과 래더 그림을 만듭니다.<br>2. 변환 후 줄을 클릭하면 원본 PDF의 해당 렁이 노란 띠로 표시됩니다. 원본과 대조해 틀린 곳은 <b>편집</b>으로 고치세요.<br>3. 그다음 질문을 시작하세요.</div>`;
+  else if(!S.pending) h=`<div class="welcome">• 전체 흐름이 궁금하면 "이 코드가 하는 일을 처음부터 설명해줘"<br>• 줄 번호를 클릭(Shift+클릭으로 범위)한 뒤 그 부분만 질문<br>• "주석 달아줘" 라고 하면 적용 가능한 주석 제안이 나옵니다<br>• 래더는 오른쪽 래더 그림과 니모닉이 함께 하이라이트됩니다</div>`;
+  if(S.pending){const P=S.pending;h+=`<div class="qa" id="pend"><div class="q"><span class="lv">${esc(P.level)}</span>${focusChip(P.focus)}${esc(P.question)}${P.sel?`<div class="selq">${esc(P.sel)}</div>`:''}</div><div class="a"><span class="spin"></span></div></div>`}
+  $('#msgs').innerHTML=h; if(S.pending)updatePending(); refreshAnnots($('#msgs')); $('#msgs').scrollTop=$('#msgs').scrollHeight;
+}
+function updatePending(){
+  const el=$('#pend .a'); if(!el) return; const box=$('#msgs'), stick=box.scrollHeight-box.scrollTop-box.clientHeight<80;
+  el.innerHTML='<span class="spin"></span>'+md(S.pending.answer); refreshAnnots(el); if(stick) box.scrollTop=box.scrollHeight;
+}
+function renderCtx(){
+  let h='';
+  if(S.replyTo){const x=S.qa.find(q=>q.id===S.replyTo);if(x)h+=`<span class="chip">↳ 이어서: ${esc(qText(x).slice(0,30))}<b data-x="reply">✕</b></span>`}
+  if(S.focus) h+=`<span class="chip" title="${esc(S.selText||'')}">${S.selText?'선택':'대상'} L${S.focus[0]}${S.focus[1]!==S.focus[0]?'–'+S.focus[1]:''}${S.selText?` · ${esc(S.selText.replace(/\s+/g,' ').trim().slice(0,28))}${S.selText.length>28?'…':''}`:''}<b data-x="focus">✕</b></span>`;
+  if(S.hint) h+=`<span class="chip" title="${esc(S.hint.text)}">📎 ${esc(S.hint.label)} 첨부 (AI에게만 전달)<b data-x="hint">✕</b></span>`;
+  if(S.plcOn) h+='<span class="chip">PLC 실측값 포함</span>';
+  if(S.sim) h+='<span class="chip">시뮬레이터 상태 포함</span>';
+  $('#ctx').innerHTML=h; quizScope();
+}
+$('#ctx').onclick=e=>{const x=e.target.dataset.x;if(x==='hint'){S.hint=null}else if(x==='reply'){S.replyTo=null}else if(x==='focus'){S.focus=null;S.selText=null;markFocus()}renderCtx()};
+$('#bRoot').onclick=()=>{S.replyTo=null;S.sel=null;renderTree();renderChat();renderCtx();$('#q').focus()};
+$('#msgs').onclick=async e=>{
+  const t=e.target, d=t.dataset;
+  if(t.classList.contains('ref')||t.classList.contains('fc')){
+    const r=[+d.a,+d.b], key=r.join('-');
+    if(S.chipOn===key){S.chipOn=null;$$('.hl,.cur').forEach(x=>x.classList.remove('hl','cur'));$$('#pdfView .band').forEach(b=>b.hidden=true);t.classList.remove('on');return}
+    $$('a.ref.on,.fc.on').forEach(x=>x.classList.remove('on')); S.chipOn=key; t.classList.add('on'); markRefs([r]); goRef(r,'A'); return;
+  }
+  if(d.sel){selectQa(d.sel,true);return}
+  if(d.refs){const x=S.qa.find(q=>q.id===d.refs);if(x)showRefs(x,'self');return}
+  if(d.rootrefs){const x=S.qa.find(q=>q.id===d.rootrefs);if(x)showRefs(x,'root');return}
+  if(d.reply){S.replyTo=d.reply;S.sel=d.reply;renderTree();renderCtx();$('#q').focus();return}
+  if(d.del){await delQa(d.del);return}
+  if(d.rev){
+    const on=S.revQa.has(d.rev), r=on?await A.review_remove_ref('qa',d.rev):await A.review_add('qa',d.rev);
+    if(r.error){toast(r.error);return}
+    on?S.revQa.delete(d.rev):S.revQa.add(d.rev); setRevCount(r.due_count); renderChat();
+    toast(on?'복습 노트에서 뺐습니다':'복습 노트에 넣었습니다 — 내일 [복습] 탭에서 다시 떠올려 보세요',3000); return;
+  }
+  if(d.cat){const x=S.qa.find(q=>q.id===d.cat),v=prompt('범주 이름',x.category);if(v&&v.trim()){x.category=v.trim();await A.set_category(x.id,x.category);renderTree();renderChat()}return}
+  if(t.classList.contains('ap')){
+    if(S.editing) await toggleEdit();
+    const items=JSON.parse(d.items), keys=items.map(([n,x])=>annKey(n,x)), on=S.annots||new Set();
+    const undo=t.classList.contains('all')?keys.every(k=>on.has(k)):on.has(keys[0]);
+    let r, msg;
+    if(undo){
+      r=await A.unannotate(S.doc.id,keys.filter(k=>on.has(k)));
+      msg=r.failed.length?`${r.done.length}개 되돌림 · ${r.failed.length}개는 직접 수정돼서 찾지 못함 (기록만 지움)`:'주석 적용을 취소했습니다';
+    } else {
+      r=await A.annotate(S.doc.id,items.filter(([n,x])=>!on.has(annKey(n,x))));
+      msg=S.saveHint?'주석을 코드에 넣었습니다 — 파일에 반영하려면 [원본에 저장]':'주석을 코드에 넣었습니다';
+    }
+    S.doc.content=r.content; S.annots=new Set(r.annots);
+    renderCode(); await renderLadder(); refreshAnnots(); await refreshSaveBtn();
+    const n=items[0][0]; markRefs([[n,n]]); goRef([n,n],'A');
+    toast(msg,3500);
+  }
+};
+async function send(){
+  const q=$('#q').value.trim(); if(!q||!S.doc||S.pending) return;
+  if(S.editing) await toggleEdit();
+  const qid=(crypto.randomUUID?crypto.randomUUID():Date.now()+''+Math.random()).replace(/[^0-9a-z]/gi,'');
+  if(!S.replyTo) S.sel=null;
+  const selText=S.selText||null; S.selText=null; const hint=S.hint?S.hint.text:null; S.hint=null;
+  S.pending={id:qid,question:q,parent_id:S.replyTo,focus:S.focus,sel:selText,level:$('#level').value,answer:'',nref:0};
+  $('#q').value=''; S.lastRef=null; $('#bStop').hidden=false; $('#bSend').disabled=true; renderChat(); renderCtx();
+  const page=isPdf()&&$('#att').checked?((S.focus&&markerFor(S.focus[0])||{}).page||S.pdfPage):null;
+  await A.ask(qid,S.doc.id,q,S.pending.level,S.replyTo,S.focus,S.plcOn?S.plc:null,page,selText,hint,S.sim?S.sim.values():null);
+}
+$('#bSend').onclick=send;
+$('#q').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
+$('#bStop').onclick=()=>S.pending&&A.stop(S.pending.id);
+window.onChunk=(qid,t)=>{
+  const P=S.pending; if(!P||P.id!==qid) return; P.answer+=t;
+  const refs=parseRefs(P.answer); if(refs.length>P.nref){refs.slice(P.nref).forEach(onNewRef);P.nref=refs.length;markRefs(refs)}
+  updatePending();
+};
+window.onDone=qa=>{
+  S.pending=null; $('#bStop').hidden=true; $('#bSend').disabled=false;
+  S.qa.push(qa); S.sel=qa.id; S.replyTo=qa.id; S.focus=null; markFocus();
+  renderTree(); renderChat(); renderCtx(); markRefs(parseRefs(qa.answer));
+};
+window.onError=(qid,m)=>{if(S.pending&&S.pending.id===qid){S.pending=null;$('#bStop').hidden=true;$('#bSend').disabled=false;renderChat()}alert('AI 오류\n'+m)};
+
+/* ---------- 설정 ---------- */
+let CFG={}, MODELS=[], mReq=0;
+const prov=()=>$('#dlgCfg [name=provider]').value;
+function gather(){const c={};$$('#dlgCfg [name]').forEach(el=>c[el.name]=el.type==='number'?Number(el.value):el.value);return c}
+const vprov=()=>$('#dlgCfg [name=vision_provider]').value;
+function provUI(){const p=prov(),v=vprov();$$('#dlgCfg [data-p]').forEach(el=>el.hidden=el.dataset.p!==p&&el.dataset.p!==v);$('#vRow').hidden=$('#vErrRow').hidden=!v}
+let vReq=0;
+async function loadVision(){
+  const v=vprov(), sel=$('#vSel'), req=++vReq; provUI(); if(!v) return;
+  const cur=sel.dataset.vp===v?sel.value:(CFG.vision_provider===v?CFG.vision_model:''); sel.dataset.vp=v;
+  $('#vErr').textContent='모델 목록 불러오는 중…'; $('#vErr').className='merr';
+  const r=await A.list_models(v,gather()); if(req!==vReq) return;
+  let list=r.models; if(cur&&!list.includes(cur)) list=[cur,...list];
+  sel.innerHTML=list.map(m=>`<option ${m===cur?'selected':''}>${esc(m)}</option>`).join('')||'<option value="">(모델 없음)</option>';
+  $('#vErr').textContent=r.error?`목록 오류 — ${r.error}`:'래더 그림을 읽을 수 있는 비전 모델을 고르세요';
+  $('#vErr').className='merr'+(r.error?' bad':'');
+}
+$('#dlgCfg [name=vision_provider]').onchange=loadVision;
+$('#vRef').onclick=loadVision;
+async function loadModels(){
+  const p=prov(), sel=$('#mSel'), req=++mReq;
+  if(sel.dataset.mp!==p){sel.dataset.mp=p;sel.dataset.cur=CFG[p+'_model']||''}
+  $('#mErr').textContent='모델 목록 불러오는 중…'; $('#mErr').className='merr';
+  const r=await A.list_models(p,gather()); if(req!==mReq) return;
+  MODELS=r.models;
+  $('#mErr').textContent=r.error?`목록 오류 — ${r.error}`:`사용 가능한 모델 ${MODELS.length}개`;
+  $('#mErr').className='merr'+(r.error?' bad':'');
+  fillModels();
+}
+function fillModels(){
+  const sel=$('#mSel'), cur=sel.dataset.cur||'', f=$('#mFind').value.trim().toLowerCase();
+  let list=MODELS.filter(m=>!f||m.toLowerCase().includes(f));
+  if(cur&&!list.includes(cur)&&(!f||cur.toLowerCase().includes(f))) list=[cur,...list];
+  sel.innerHTML=list.map(m=>`<option ${m===cur?'selected':''}>${esc(m)}</option>`).join('')||'<option value="">(모델 없음)</option>';
+  if(!cur&&list[0]) sel.dataset.cur=list[0];
+}
+$('#mSel').onchange=e=>e.target.dataset.cur=e.target.value;
+$('#mFind').oninput=fillModels;
+$('#mRef').onclick=loadModels;
+$('#dlgCfg [name=provider]').onchange=()=>{provUI();$('#mFind').value='';loadModels()};
+['ollama_url','gemini_key','openai_url','openai_key'].forEach(n=>$(`#dlgCfg [name=${n}]`).addEventListener('change',()=>{loadModels();loadVision()}));
+async function loadEnvs(selectId){
+  const r=await A.env_list(); if(!r.ok){$('#envMsg').textContent=r.error;return}
+  const sel=$('#envSel');
+  sel.innerHTML=r.data.envs.map(e=>`<option value="${esc(e.id)}">${esc(e.name)} · Python ${esc(e.version||'')}${e.builtin?' (앱 기본)':''}</option>`).join('');
+  sel.value=selectId||r.data.active; sel.dataset.active=r.data.active;
+}
+$('#envAdd').onclick=async e=>{
+  e.preventDefault();
+  const f=await A.env_pick_folder(); if(!f.ok||!f.data) return;
+  $('#envMsg').textContent='가상환경 확인 중…';
+  const r=await A.env_add(f.data);
+  if(!r.ok){$('#envMsg').textContent=r.error;$('#envMsg').className='merr bad';return}
+  await loadEnvs(r.data.id); $('#envMsg').className='merr';
+  $('#envMsg').textContent=r.data.existing?'이미 등록된 환경입니다':'추가했습니다 — 저장을 누르면 이 환경으로 탐색합니다';
+};
+window.onEnvChanged=()=>{if($('#dlgCfg').open)loadEnvs()};
+async function openCfg(){
+  CFG=await A.get_config(); $$('#dlgCfg [name]').forEach(el=>el.value=CFG[el.name]??'');
+  $('#mSel').dataset.mp=''; $('#mFind').value=''; MODELS=[]; fillModels();
+  $('#vSel').dataset.vp=''; $('#vSel').innerHTML=''; renderSwatches();
+  provUI(); $('#dlgCfg').showModal(); loadModels(); loadVision(); loadEnvs();
+}
+$('#bCfg').onclick=openCfg;
+$('#model').onclick=openCfg; $('#model').style.cursor='pointer'; $('#model').title='클릭해서 모델 변경';
+$('#cfgCancel').onclick=()=>$('#dlgCfg').close();
+$('#cfgOk').onclick=async()=>{
+  const c=gather(), p=c.provider, m=$('#mSel').value;
+  if(!m){toast('모델을 선택하세요');return}
+  c[p+'_model']=m; c.vision_model=c.vision_provider?$('#vSel').value:'';
+  if(c.vision_provider&&!c.vision_model){toast('이미지 인식 모델을 선택하세요');return}
+  await A.set_config(c);
+  const es=$('#envSel');
+  if(es.value&&es.value!==es.dataset.active){
+    $('#envMsg').textContent='환경 시작 중… (처음엔 설치된 모듈 목록을 읽느라 시간이 걸립니다)';
+    const r=await A.env_select(es.value);
+    if(!r.ok){$('#envMsg').textContent=r.error;$('#envMsg').className='merr bad';toast('탐색 환경을 바꾸지 못했습니다');return}
+    toast(`코드 탐색 환경: Python ${r.data.python}`,3000);
+  } $('#dlgCfg').close(); showModel(); toast('설정 저장됨');
+};
+
+/* ---------- 찾기 (Ctrl+F) ---------- */
+const FD={open:false,list:[],i:-1,cs:false,word:false,re:false};
+const HL_OK=typeof CSS!=='undefined'&&CSS.highlights&&typeof Highlight!=='undefined';
+function findRegex(){
+  const q=$('#fdQ').value; if(!q) return null;
+  let src=FD.re?q:q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  if(FD.word) src=`(?<![\\p{L}\\p{N}_])(?:${src})(?![\\p{L}\\p{N}_])`;
+  return new RegExp(src,'gu'+(FD.cs?'':'i'));
+}
+function findRun(keep){            // 문서 전체에서 일치 항목 찾기 (줄 단위)
+  const inp=$('#fdQ'); inp.classList.remove('bad'); FD.list=[];
+  let re=null; try{re=findRegex()}catch(e){FD.i=-1; inp.classList.add('bad'); $('#fdN').textContent='정규식 오류'; $('#fdN').className='fc none'; findPaint(); return}
+  if(re&&S.doc){
+    const ls=S.doc.content.split('\n');
+    for(let n=0;n<ls.length&&FD.list.length<5000;n++){
+      re.lastIndex=0; let m;
+      while((m=re.exec(ls[n]))){ if(!m[0].length){re.lastIndex++;continue} FD.list.push({n:n+1,s:m.index,e:m.index+m[0].length}); if(FD.list.length>=5000)break }
+    }
+  }
+  if(!FD.list.length) FD.i=-1;
+  else if(keep&&FD.i>=0) FD.i=Math.min(FD.i,FD.list.length-1);
+  else { const from=S.editing?caretLine():(S.focus?S.focus[0]:topLine()); FD.i=Math.max(0,FD.list.findIndex(x=>x.n>=from)); }
+  findPaint(); findCount();
+}
+function caretLine(){const ta=$('#paneA .editor');return ta.value.slice(0,ta.selectionStart).split('\n').length}
+function findCount(){
+  const c=$('#fdN'); if(!$('#fdQ').value){c.textContent='';c.className='fc';return}
+  c.textContent=FD.list.length?`${FD.i+1}/${FD.list.length}${FD.list.length>=5000?'+':''}`:'결과 없음'; c.className='fc'+(FD.list.length?'':' none');
+}
+function srcRange(src,s,e){        // 색칠된 줄(.src) 안의 글자 위치 → Range
+  const w=document.createTreeWalker(src,NodeFilter.SHOW_TEXT); let pos=0,node,r=document.createRange(),a=false;
+  while((node=w.nextNode())){
+    const len=node.nodeValue.length;
+    if(!a&&s<pos+len){r.setStart(node,s-pos);a=true}
+    if(a&&e<=pos+len){r.setEnd(node,e-pos);return r}
+    pos+=len;
+  }
+  return null;
+}
+function findPaint(){
+  if(HL_OK){CSS.highlights.delete('find');CSS.highlights.delete('findcur')}
+  $$('#ladderView g.fd,#ladderView g.fdc').forEach(g=>g.classList.remove('fd','fdc'));
+  if(!FD.open||!FD.list.length) return;
+  const cur=FD.list[FD.i];
+  if(HL_OK){
+    const all=new Highlight(), one=new Highlight();
+    for(const pane of ['#paneA','#paneB']){
+      const code=$(`${pane} .code`); if(code.hidden||$(pane).hidden) continue;
+      const cache={};
+      FD.list.forEach((m,k)=>{
+        const src=cache[m.n]??=code.querySelector(`.ln[data-n="${m.n}"] .src`); if(!src) return;
+        const r=srcRange(src,m.s,m.e); if(r)(k===FD.i?one:all).add(r);
+      });
+    }
+    CSS.highlights.set('find',all); CSS.highlights.set('findcur',one);
+  }
+  const lines=new Set(FD.list.map(m=>m.n));
+  $$('#ladderView g[data-line]').forEach(g=>{const n=+g.dataset.line;if(n===cur.n)g.classList.add('fdc');else if(lines.has(n))g.classList.add('fd')});
+}
+function findShow(){               // 현재 항목으로 스크롤 (+편집 중이면 커서/선택도 그 위치로)
+  const m=FD.list[FD.i]; if(!m) return;
+  for(const pane of ['#paneA','#paneB']){
+    const code=$(`${pane} .code`); if(code.hidden||$(pane).hidden) continue;
+    const ln=code.querySelector(`.ln[data-n="${m.n}"]`); if(!ln) continue;
+    const pb=$(`${pane} .pb`), r=ln.getBoundingClientRect(), b=pb.getBoundingClientRect();
+    if(r.top<b.top+20||r.bottom>b.bottom-20) pb.scrollTop+=r.top-b.top-b.height/2;
+    const src=ln.querySelector('.src'), rg=src&&srcRange(src,m.s,m.e);
+    if(rg){const x=rg.getBoundingClientRect();if(x.right>b.right-10||x.left<b.left+50)pb.scrollLeft+=x.left-b.left-b.width/2}
+  }
+  const g=$(`#ladderView g.fdc`); if(g&&shown('ladder')) g.closest('.rung')?.scrollIntoView({block:'center'});
+  if(isPdf()&&shown('pdf')) showPdfAt(m.n);
+  if(S.editing){const ta=$('#paneA .editor'),off=S.doc.content.split('\n').slice(0,m.n-1).reduce((a,l)=>a+l.length+1,0);ta.setSelectionRange(off+m.s,off+m.e)}
+}
+function findStep(d){
+  if(!FD.list.length){findRun();if(!FD.list.length)return}
+  else FD.i=(FD.i+d+FD.list.length)%FD.list.length;
+  findPaint(); findCount(); findShow();
+}
+function findOpen(){
+  if(!S.doc) return;
+  let pre='';
+  if(S.editing){const ta=$('#paneA .editor');pre=ta.value.slice(ta.selectionStart,ta.selectionEnd)}
+  else{const sel=getSelection(); if(sel&&!sel.isCollapsed&&sel.anchorNode&&sel.anchorNode.parentElement?.closest('.code')) pre=sel.toString()}
+  if(pre&&!pre.includes('\n')) $('#fdQ').value=pre;
+  FD.open=true; $('#findBar').hidden=false; const q=$('#fdQ'); q.focus(); q.select();
+  findRun(); findShow();
+}
+function findClose(){
+  FD.open=false; $('#findBar').hidden=true; findPaint();
+  if(S.editing){const ta=$('#paneA .editor');ta.focus({preventScroll:true})}
+}
+function findRefresh(){ if(FD.open) findRun(true) }
+$('#fdQ').addEventListener('input',()=>{findRun();findShow()});
+$('#fdQ').addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&!e.isComposing){e.preventDefault();findStep(e.shiftKey?-1:1)}
+  else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();findClose()}
+});
+[['fdCase','cs'],['fdWord','word'],['fdRe','re']].forEach(([id,k])=>$('#'+id).onclick=()=>{FD[k]=!FD[k];$('#'+id).classList.toggle('on',FD[k]);findRun();findShow();$('#fdQ').focus()});
+$('#fdNext').onclick=()=>findStep(1); $('#fdPrev').onclick=()=>findStep(-1); $('#fdX').onclick=findClose;
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&(e.key==='f'||e.key==='F')&&document.activeElement!==$('#q')&&document.activeElement!==$('#newCode')){e.preventDefault();findOpen();return}
+  if(e.key==='F3'&&FD.open){e.preventDefault();findStep(e.shiftKey?-1:1);return}
+  if(e.key==='Escape'&&FD.open&&$('#peek').hidden&&document.activeElement!==$('#q')) findClose();
+},true);
+
+/* ---------- 오른쪽 탭: 대화 / 퀴즈·예측 / 복습 ---------- */
+function setRt(t){
+  S.rt=t; $$('#rtabs button').forEach(b=>b.classList.toggle('on',b.dataset.rt===t));
+  $('#msgs').hidden=$('#composer').hidden=t!=='chat'; $('#quizPane').hidden=t!=='quiz'; $('#revPane').hidden=t!=='rev';
+  if(t==='quiz') renderQuiz();
+  if(t==='rev') loadReview(true);
+}
+$('#rtabs').onclick=e=>{const b=e.target.closest('[data-rt]'); if(b) setRt(b.dataset.rt)};
+function setRevCount(n){if(n!==undefined&&n!==null) $('#revN').textContent=n>0?n:''}
+async function refreshRevCount(){try{setRevCount(await A.review_count())}catch{}}
+// 다른 문서의 코드 위치도 보여줌 (복습 항목 등)
+async function showDocRefs(docId,refs){
+  if(docId&&(!S.doc||S.doc.id!==docId)) await openDoc(docId);
+  if(!refs||!refs.length) return;
+  markRefs(refs); S.lastRef=null; onNewRef(refs[0]);
+}
+function codeHtml(code,lang){   // 코드 → 줄 단위 색칠 HTML (줄을 넘는 span을 줄마다 닫고 다시 엶)
+  let html;
+  try{html=(window.hljs&&hljs.getLanguage(lang))?hljs.highlight(code,{language:lang,ignoreIllegals:true}).value:esc(code)}catch{html=esc(code)}
+  const out=[],open=[];
+  for(const line of html.split('\n')){
+    const s=open.join('')+line, re=/<(\/?)span[^>]*>/g; let m;
+    while((m=re.exec(line))){if(m[1])open.pop();else open.push(m[0])}
+    out.push(s+'</span>'.repeat(open.length));
+  }
+  return out;
+}
+function paintProg(box){
+  box.querySelectorAll('pre.prog:not(.done)').forEach(p=>{p.innerHTML=codeHtml(p.textContent,p.dataset.lang).join('\n');p.classList.add('done')});
+}
+
+/* ---------- 퀴즈 · 결과 예측 ---------- */
+const QZ_KIND={choice:'객관식',short:'서술형',predict_py:'결과 예측',predict_code:'결과 예측',predict_ladder:'동작 예측'};
+const QZ_LOCAL={};   // 화면에서만 쓰는 상태 (적던 답, 래더 ON/OFF 선택, 복습 중 결과)
+function quizScope(){
+  const el=$('#qzScope'); if(!el) return;
+  if(!S.doc){el.textContent='';return}
+  el.innerHTML=S.focus?`범위: <b>선택한 L${S.focus[0]}${S.focus[1]!==S.focus[0]?'–'+S.focus[1]:''}</b> — 선택을 풀면 코드 전체에서 냅니다`
+    :'범위: 코드 전체 — 줄 번호를 클릭·드래그하면 그 부분에서만 냅니다';
+}
+function predictHelp(){
+  if(isLad()) return '입력을 이렇게 바꾸면 출력이 어떻게 될지 맞혀 봅니다. 정답은 시뮬레이터가 직접 계산합니다.';
+  if(S.doc.lang==='python') return '작은 프로그램의 출력을 먼저 예측해 봅니다. 정답은 실제로 실행해서 확인하고, 실행 추적으로 한 줄씩 따라가 볼 수 있습니다.';
+  return '실행 결과를 먼저 예측해 봅니다. (파이썬이 아니라 정답은 AI가 계산합니다)';
+}
+function renderQuiz(){
+  quizScope();
+  const box=$('#qzList');
+  if(!S.doc){box.innerHTML='<div class="qz-empty">먼저 코드를 여세요.</div>';return}
+  let h=S.quizzes.map(q=>quizCard(q,'doc')).join('');
+  if(S.qzBusy&&S.qzBusy.doc===S.doc.id) h+=`<div class="qz"><div class="qz-pend"><span class="spin"></span>${esc(S.qzBusy.label)} 만드는 중… <span id="qzSec">${Math.round((Date.now()-S.qzBusy.t0)/1000)}</span>초<br><span style="font-size:11px">로컬 모델은 1~3분 걸릴 수 있습니다</span></div></div>`;
+  if(!h) h=`<div class="qz-empty"><b>개념 퀴즈</b> — 이 코드의 핵심 개념을 객관식·서술형으로 확인합니다.<br><b>결과 예측</b> — ${predictHelp()}<br>틀린 문제는 자동으로 <b>복습</b>에 들어가 내일 다시 나옵니다.<br>줄 번호를 클릭·드래그해 범위를 정하면 그 부분에서만 문제를 냅니다.</div>`;
+  box.innerHTML=h; paintProg(box); box.scrollTop=box.scrollHeight;
+}
+function qzState(q,mode){
+  const L=QZ_LOCAL[mode+':'+q.id]??={};
+  if(mode==='doc'&&q.answered&&!L.result) L.result={answer:q.answer,correct:!!q.correct,feedback:q.feedback||''};
+  return L;
+}
+let _notes={key:null,sim:null};
+function devNote(d){
+  if(!S.doc||!isLad()) return '';
+  if(_notes.key!==S.doc.content) _notes={key:S.doc.content,sim:new LadderSim().load(S.doc.content)};
+  return _notes.sim.note(d);
+}
+function stateTable(d){
+  const keys=[...new Set([...d.ask,...Object.keys(d.states[0]||{})])].filter(k=>d.ask.includes(k)||d.states.some(s=>s[k])).slice(0,10);
+  return `<div class="lbl">단계별 상태 (시뮬레이터 계산)</div><table class="st"><tr><th></th>${d.states.map((_,i)=>`<th>${i+1}단계 후</th>`).join('')}</tr>`+
+    keys.map(k=>`<tr><th>${esc(k)}</th>${d.states.map(s=>`<td class="${s[k]?'on':'off'}">${s[k]?'ON':'OFF'}</td>`).join('')}</tr>`).join('')+'</table>';
+}
+function quizCard(q,mode,opt={}){
+  const d=q.data, f=d.fmt, L=qzState(q,mode), R=L.result, done=!!R;
+  let b='';
+  if(f==='choice'){
+    const ans=R?+R.answer:null;
+    b=d.choices.map((c,i)=>`<button class="qz-ch${done&&i===d.answer?' right':''}${done&&i===ans&&i!==d.answer?' wrong':''}" data-qa="choice" data-i="${i}"${done||L.busy?' disabled':''}><b>${'①②③④⑤⑥⑦⑧'[i]||i+1}</b>${esc(c)}</button>`).join('');
+  } else if(f==='predict_ladder'){
+    const pick=R?JSON.parse(R.answer||'{}'):(L.pick||{});
+    b=`<div class="lbl">시나리오 (처음엔 모든 디바이스가 OFF)</div><ol class="qz-steps">`+d.steps.map(st=>`<li>${esc(st.desc||'')}`+
+      Object.entries(st.set||{}).map(([k,v])=>`<span class="dv ${v?'on':'off'}">${esc(k)} ${v?'ON':'OFF'}</span>`).join('')+
+      (st.wait_ms?`<span class="dv">⏱ ${st.wait_ms/1000}초 기다림</span>`:'')+'</li>').join('')+`</ol><div class="lbl">마지막에 각 디바이스는?</div>`+
+      d.ask.map(k=>{const p=pick[k], t=d.truth?d.truth[k]:null;
+        return `<div class="qz-ask"><span class="nm">${esc(k)}<i>${esc(devNote(k))}</i></span>`+
+          `<button data-qa="pick" data-dev="${esc(k)}" data-v="1" class="${p===1?'on1':''}"${done?' disabled':''}>ON</button>`+
+          `<button data-qa="pick" data-dev="${esc(k)}" data-v="0" class="${p===0?'on0':''}"${done?' disabled':''}>OFF</button>`+
+          (done&&t!=null?`<span class="tr ${p===t?'ok':'bad'}">${p===t?'✓':'✗'} 정답 ${t?'ON':'OFF'}</span>`:'')+'</div>'}).join('')+
+      (done?'':`<div class="row"><button class="pri" data-qa="submit-ladder">제출</button></div>`)+
+      (d.unsupported&&d.unsupported.length?`<div class="lbl" style="color:#ebcb8b">⚠ 시뮬레이터가 지원하지 않아 무시한 명령: ${esc(d.unsupported.join(', '))}</div>`:'');
+  } else {
+    if(d.program) b+=`<pre class="prog" data-lang="${f==='predict_py'?'python':esc((S.doc&&S.doc.lang)||'')}">${esc(d.program)}</pre>`;
+    if(!done){
+      const ph=f==='short'?'답을 한두 문장으로 적어 보세요 (Ctrl+Enter 제출)':'예상 출력을 그대로 적어 보세요. 줄바꿈도 맞춰서 (Ctrl+Enter 제출)';
+      b+=`<textarea data-qa="text" placeholder="${ph}" spellcheck="false"${L.busy?' disabled':''}>${esc(L.text||'')}</textarea>`+
+        `<div class="row"><button class="pri" data-qa="submit-text"${L.busy?' disabled':''}>${f==='predict_py'?'제출하고 실행해 보기':'제출'}</button>`+
+        (L.busy?`<span class="spin"></span><span class="badge">${f==='predict_py'?'확인 중…':'AI 채점 중…'}</span>`:'')+'</div>';
+    }
+  }
+  let r='';
+  if(done){
+    r+=`<div class="res ${R.correct?'ok':'bad'}">${R.correct?'정답입니다 ✓':'아쉽네요 ✗'}${!R.correct&&mode==='doc'&&q.in_review?' — 복습 노트에 넣었습니다':''}</div>`;
+    if(f==='predict_py'||f==='predict_code')
+      r+=`<div class="cmp"><div><div class="lbl">내 예측</div><pre>${esc(R.answer)}</pre></div><div><div class="lbl">${f==='predict_py'?'실제 출력 (실행 결과)':'정답 (AI 계산)'}</div><pre>${esc(d.answer)}</pre></div></div>`;
+    else if(f==='short') r+=`<div class="lbl">내 답</div><div>${esc(R.answer)}</div><div class="lbl">모범 답안</div><div>${esc(d.answer)}</div>`;
+    if(R.feedback) r+=`<div class="fb">${md(R.feedback)}</div>`;
+    if(f==='predict_ladder'&&d.states) r+=stateTable(d);
+    if(d.explanation) r+=`<div class="ex">${md(d.explanation)}</div>`;
+    r+='<div class="row">'+(d.refs&&d.refs.length?'<button data-qa="refs">관련 코드 보기</button>':'')+
+      (f==='predict_py'?'<button data-qa="trace">실행 추적으로 따라가기</button>':'')+
+      (f==='predict_ladder'?'<button data-qa="replay" title="시나리오를 시뮬레이터에서 실제 시간대로 재생">시뮬레이터로 재생</button>':'')+
+      (mode==='doc'?`<button data-qa="rev">${q.in_review?'복습 빼기':'복습에 추가'}</button><button data-qa="ask">AI에게 더 묻기</button>`:'')+'</div>';
+    r+=opt.after||'';
+  }
+  const head=`<div class="qz-h"><span class="kd${f.startsWith('predict')?' pr':''}">${QZ_KIND[f]||'퀴즈'}</span><span class="cc">#${esc(d.concept||'')}</span>`+
+    (q.focus?`<span>L${q.focus[0]}–${q.focus[1]}</span>`:'')+`<span>${esc(q.level||'')}</span><span class="sp"></span><span>${fmt(q.created)}</span>`+
+    (mode==='doc'?'<b class="x" data-qa="del" title="이 문제 삭제" style="visibility:visible">✕</b>':'')+'</div>';
+  return `<div class="qz${done?(R.correct?' ok':' bad'):''}" data-qid="${q.id}" data-mode="${mode}"${opt.rid?` data-rid="${opt.rid}"`:''}>${head}${opt.top||''}<div class="qz-q">${inline(d.question)}</div><div class="qz-b">${b}${r}</div></div>`;
+}
+function findQuiz(id,mode){
+  if(mode==='rev'){const it=(S.rev.items||[]).find(i=>i.quiz&&i.quiz.id===id);return it?it.quiz:null}
+  return S.quizzes.find(x=>x.id===id);
+}
+function rerenderQuiz(q,mode){
+  if(mode==='rev'){renderReview();return}
+  const el=$(`#qzList .qz[data-qid="${q.id}"]`); if(!el) return;
+  el.outerHTML=quizCard(q,mode); paintProg($('#qzList'));
+}
+async function makeQuiz(kind){
+  if(!S.doc||S.qzBusy) return;
+  if(S.editing) await toggleEdit();
+  const docId=S.doc.id, content=S.doc.content, focus=S.focus?[...S.focus]:null;
+  S.qzBusy={doc:docId,label:kind==='predict'?'예측 문제':'퀴즈',t0:Date.now()};
+  $$('#quizPane [data-qz]').forEach(b=>b.disabled=true); renderQuiz();
+  const tick=setInterval(()=>{const e=$('#qzSec');if(e&&S.qzBusy)e.textContent=Math.round((Date.now()-S.qzBusy.t0)/1000)},1000);
+  let q;
+  try{q=await A.quiz_make(docId,kind,$('#level').value,focus,$('#qzType').value)}
+  catch(e){q={error:String(e)}}
+  finally{clearInterval(tick);S.qzBusy=false;$$('#quizPane [data-qz]').forEach(b=>b.disabled=false)}
+  const here=S.doc&&S.doc.id===docId;
+  if(q.error){if(here&&S.rt==='quiz')renderQuiz();alert('문제를 만들지 못했습니다\n'+q.error);return}
+  if(q.data.fmt==='predict_ladder'){      // 정답은 AI가 아니라 시뮬레이터가 계산
+    Object.assign(q.data,runScenario(content,q.data.steps,q.data.ask));
+    await A.quiz_update(q.id,q.data);
+  }
+  if(here){S.quizzes.push(q);if(S.rt==='quiz')renderQuiz();else toast('문제가 준비되었습니다 — [퀴즈·예측] 탭',3000)}
+  else toast('다른 문서의 문제가 준비되었습니다',3000);
+}
+$('#quizPane .qz-tool').onclick=e=>{const b=e.target.closest('[data-qz]');if(b)makeQuiz(b.dataset.qz)};
+async function submitQuiz(q,mode,answer,correct){
+  const L=qzState(q,mode); if(L.busy) return;
+  L.busy=true; rerenderQuiz(q,mode);
+  let r; try{r=await A.quiz_answer(q.id,answer,correct,mode==='rev')}catch(e){r={error:String(e)}}
+  L.busy=false;
+  if(r.error){rerenderQuiz(q,mode);alert('채점 오류\n'+r.error);return}
+  L.result={answer,correct:r.correct,feedback:r.feedback};
+  if(mode==='doc'){Object.assign(q,{answer,correct:r.correct?1:0,feedback:r.feedback,answered:Date.now()/1000});if(r.in_review)q.in_review=true}
+  setRevCount(r.due_count);
+  if(mode==='rev') await revGraded(r.correct?'good':'again',r.correct);
+  rerenderQuiz(q,mode);
+  if(!r.correct&&S.doc&&S.doc.id===q.doc_id&&q.data.refs&&q.data.refs.length) markRefs(q.data.refs);   // 틀리면 관련 코드 표시
+}
+function quizAnswerText(d){
+  if(d.fmt==='choice') return d.choices[d.answer];
+  if(d.fmt==='predict_ladder') return d.ask.map(k=>`${k}=${d.truth&&d.truth[k]?'ON':'OFF'}`).join(', ');
+  return d.answer;
+}
+async function quizEvent(e){
+  const ref=e.target.closest('a.ref');
+  if(ref){const rc=e.target.closest('[data-rid]'),it=rc?revItem(rc.dataset.rid):null;await showDocRefs(it?it.doc_id:null,[[+ref.dataset.a,+ref.dataset.b]]);return}
+  const t=e.target.closest('[data-qa]'), card=e.target.closest('.qz[data-qid]'); if(!t||!card) return;
+  const mode=card.dataset.mode, q=findQuiz(card.dataset.qid,mode); if(!q) return;
+  const L=qzState(q,mode), d=q.data, act=t.dataset.qa;
+  if(act==='choice'){const i=+t.dataset.i;await submitQuiz(q,mode,String(i),i===d.answer);return}
+  if(act==='pick'){L.pick={...(L.pick||{}),[t.dataset.dev]:+t.dataset.v};rerenderQuiz(q,mode);return}
+  if(act==='submit-ladder'){
+    const p=L.pick||{}; if(d.ask.some(k=>p[k]===undefined)){toast('모든 디바이스의 ON/OFF를 골라 주세요');return}
+    await submitQuiz(q,mode,JSON.stringify(p),d.ask.every(k=>p[k]===d.truth[k])); return;
+  }
+  if(act==='submit-text'){
+    const v=card.querySelector('textarea[data-qa="text"]').value; if(!v.trim()){toast('답을 적어 주세요');return}
+    L.text=v; await submitQuiz(q,mode,v,null); return;
+  }
+  if(act==='del'){
+    if(!confirm('이 문제를 삭제할까요? (복습 노트에서도 빠집니다)')) return;
+    const r=await A.quiz_delete(q.id); setRevCount(r.due_count); S.quizzes=S.quizzes.filter(x=>x.id!==q.id); renderQuiz(); return;
+  }
+  if(act==='rev'){
+    const r=q.in_review?await A.review_remove_ref('quiz',q.id):await A.review_add('quiz',q.id);
+    q.in_review=!q.in_review; setRevCount(r.due_count); rerenderQuiz(q,mode);
+    toast(q.in_review?'복습 노트에 넣었습니다 — 내일 다시 나옵니다':'복습 노트에서 뺐습니다',2500); return;
+  }
+  if(act==='refs'){await showDocRefs(q.doc_id,d.refs);return}
+  if(act==='trace'){await traceStart(d.program,true);return}
+  if(act==='replay'){if(!S.doc||S.doc.id!==q.doc_id) await openDoc(q.doc_id); simReplay(d); return}
+  if(act==='ask'){
+    setRt('chat'); S.replyTo=null; S.sel=null; renderTree(); renderChat();
+    $('#q').value=`방금 푼 문제를 더 자세히 설명해줘. 왜 그런 결과가 되는지 코드를 따라가며 알려줘.\n문제: ${d.question}${d.program?'\n프로그램:\n'+d.program:''}\n정답: ${quizAnswerText(d)}`;
+    if(q.focus){S.focus=q.focus;markFocus()} renderCtx(); $('#q').focus(); return;
+  }
+}
+['#qzList','#rvBody'].forEach(sel=>{
+  const el=$(sel);
+  el.addEventListener('click',quizEvent);
+  el.addEventListener('input',e=>{const ta=e.target.closest('textarea[data-qa="text"]');if(!ta)return;const c=ta.closest('.qz'),q=findQuiz(c.dataset.qid,c.dataset.mode);if(q)qzState(q,c.dataset.mode).text=ta.value});
+  el.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.ctrlKey){const ta=e.target.closest('textarea[data-qa="text"]');if(ta){e.preventDefault();ta.closest('.qz').querySelector('[data-qa="submit-text"]')?.click()}}});
+});
+
+/* ---------- 복습 노트 (간격 반복: 1 → 3 → 7 → 14 → 30 → 60일) ---------- */
+S.rev={items:[],cur:null,graded:null,reveal:false};
+const plainRefs=t=>String(t||'').replace(REF,(m,a,b)=>'L'+a+(b&&b!==a?'–'+b:''));
+const revItem=id=>(S.rev.items||[]).find(i=>i.id===id);
+async function loadReview(fresh){
+  const r=await A.review_list();
+  Object.assign(S.rev,r);
+  const due=r.items.filter(i=>i.due<=r.now);
+  setRevCount(due.length);
+  if(fresh||!revItem(S.rev.cur)){if(!S.rev.graded||!revItem(S.rev.cur))revPick(due[0]?due[0].id:null)}
+  renderReview();
+}
+function revPick(id){
+  S.rev.cur=id; S.rev.graded=null; S.rev.reveal=false;
+  const it=revItem(id); if(it&&it.quiz) delete QZ_LOCAL['rev:'+it.quiz.id];
+}
+function dueLabel(due,now){
+  const s=due-now; if(s<=0) return '지금';
+  if(s<3600) return `${Math.ceil(s/60)}분 후`;
+  if(s<20*3600) return `${Math.round(s/3600)}시간 후`;
+  return `${Math.max(1,Math.round(s/86400))}일 후`;
+}
+function boxesHtml(){
+  const b=S.rev.boxes||[], mx=Math.max(1,...b), lab=['새',...(S.rev.days||[]).map(d=>d+'일')];
+  return `<span class="boxes" title="복습 상자별 개수 — 맞힐수록 오른쪽 상자로 옮겨 가고 간격이 길어집니다">${b.map((n,i)=>`<span style="height:${2+22*n/mx}px" title="${lab[i]||''} 상자: ${n}개"><i>${n||''}</i></span>`).join('')}</span>`;
+}
+async function revGraded(result,correct){
+  const g=await A.review_grade(S.rev.cur,result);
+  S.rev.graded={...g,result,correct}; setRevCount(g.due_count);
+}
+function gradedHtml(){
+  const g=S.rev.graded; if(!g) return '';
+  const msg=g.result==='again'?'다시 볼게요 — 10분 뒤 다시 나옵니다':g.result==='hard'?`조금 더 자주 볼게요 — 다음 복습: ${dueLabel(g.due,Date.now()/1000)}`:`잘했어요! 다음 복습: ${dueLabel(g.due,Date.now()/1000)}`;
+  return `<div class="lbl" style="margin-top:8px">${msg}</div><div class="row"><button class="pri" data-rv="next">다음 ▶</button></div>`;
+}
+function revCard(it){
+  const top=`<div class="rv-meta" style="padding-top:6px"><span>📄 ${esc(it.doc_title||'(삭제된 문서)')}</span><span>상자 ${it.box}</span><span>복습 ${it.reps}회</span>${it.lapses?`<span>틀림 ${it.lapses}회</span>`:''}</div>`;
+  if(it.quiz) return quizCard(it.quiz,'rev',{rid:it.id,top,after:gradedHtml()});
+  const x=it.qa;
+  let b;
+  if(!S.rev.reveal) b=`<div class="lbl">답을 머릿속으로 먼저 떠올려 본 뒤 확인하세요.</div><div class="row"><button class="pri" data-rv="reveal">답 보기</button>${x.focus?'<button data-rv="code">코드 보기</button>':''}</div>`;
+  else b=`<div class="ex">${md(x.answer)}</div>`+(S.rev.graded?gradedHtml():`<div class="lbl" style="margin-top:8px">얼마나 기억났나요?</div><div class="rv-grade"><button class="g0" data-rv="g" data-r="again">모름</button><button class="g1" data-rv="g" data-r="hard">헷갈림</button><button class="g2" data-rv="g" data-r="good">기억남</button></div>`);
+  return `<div class="qz" data-rid="${it.id}"><div class="qz-h"><span class="kd">질문 복습</span><span class="cc">#${esc(x.category||'')}</span>${x.focus?`<span>L${x.focus[0]}–${x.focus[1]}</span>`:''}<span class="sp"></span></div>${top}<div class="qz-q">${esc(qText(x))}</div><div class="qz-b">${b}</div></div>`;
+}
+function renderReview(){
+  const R=S.rev, items=R.items||[], now=R.now||Date.now()/1000, due=items.filter(i=>i.due<=now);
+  $('#rvHead').innerHTML=`<span class="big">오늘 복습 ${due.length}개</span><span class="badge">전체 ${items.length}개</span><span class="sp"></span>${items.length?boxesHtml():''}<button data-rv="reload" title="새로고침">↻</button>`;
+  const cur=revItem(R.cur);
+  let h=cur?revCard(cur):`<div class="rv-done">${items.length?'오늘 복습할 것을 모두 끝냈습니다 🎉<br>아래 목록에서 [지금]을 눌러 미리 복습할 수도 있습니다.'
+    :'복습 노트가 비어 있습니다.<br>퀴즈에서 틀린 문제는 자동으로, 대화의 답변은 <b>복습에 추가</b> 버튼으로 넣을 수 있습니다.<br>넣은 항목은 1일 → 3일 → 7일 → 14일 → 30일 간격으로 다시 나옵니다.'}</div>`;
+  if(items.length) h+=`<div class="rv-list"><div class="lbl">복습 목록 (다음 복습 순)</div>`+items.map(i=>`<div class="rv-it"><span class="du${i.due<=now?' now':''}">${dueLabel(i.due,now)}</span><span class="tt" title="${esc(plainRefs(i.title))}">${i.src==='qa'?'💬':'❓'} ${esc(plainRefs(i.title))}</span><span class="dc" title="${esc(i.doc_title||'')}">${esc(i.doc_title||'')}</span><button data-rv="go" data-id="${i.id}" title="지금 복습">지금</button><button data-rv="rm" data-id="${i.id}" title="복습 노트에서 빼기">✕</button></div>`).join('')+'</div>';
+  $('#rvBody').innerHTML=h; paintProg($('#rvBody'));
+}
+$('#revPane').addEventListener('click',async e=>{
+  const b=e.target.closest('[data-rv]'); if(!b) return;
+  const a=b.dataset.rv, it=revItem(S.rev.cur);
+  if(a==='reload'){await loadReview(false);return}
+  if(a==='go'){revPick(b.dataset.id);renderReview();$('#rvBody').scrollTop=0;return}
+  if(a==='rm'){if(!confirm('복습 노트에서 뺄까요?'))return;const r=await A.review_remove(b.dataset.id);setRevCount(r.due_count);if(S.rev.cur===b.dataset.id)S.rev.cur=null;await loadReview(false);return}
+  if(a==='next'){revPick(null);await loadReview(true);$('#rvBody').scrollTop=0;return}
+  if(!it) return;
+  if(a==='reveal'){S.rev.reveal=true;renderReview();return}
+  if(a==='code'){await showDocRefs(it.doc_id,it.qa&&it.qa.focus?[it.qa.focus]:[]);return}
+  if(a==='g'){await revGraded(b.dataset.r);renderReview();return}
+});
+
+/* ---------- 래더 시뮬레이터 ---------- */
+let simTimer=0;
+function simStart(){
+  if(!isLad()) return;
+  if(S.plcOn) togglePlc();
+  S.sim=new LadderSim().load(S.doc.content); S.simRun=true; S._un=0;
+  document.body.classList.add('sim'); $('#bSim').classList.add('on');
+  if(!shown('ladder')){if(split())S.vb='ladder';else S.va='ladder';renderPanes()}
+  renderSimBar(); simLoop(); renderCtx();
+  toast('시뮬레이터 시작 — 위쪽 X 버튼이나 래더 그림의 X 접점을 클릭해 입력을 켜고 꺼 보세요',4000);
+}
+function simStop(){
+  clearInterval(simTimer); S.sim=null; S.simRun=false; S.replayTok=(S.replayTok||0)+1;
+  document.body.classList.remove('sim'); $('#bSim').classList.remove('on');
+  $('#simBar').hidden=true; $('#simBar').innerHTML=''; S.plc={};
+  $$('#ladderView g.on,#ladderView g.off').forEach(g=>g.classList.remove('on','off')); $$('#ladderView text.wv').forEach(t=>t.textContent='');
+  renderCtx();
+}
+$('#bSim').onclick=()=>S.sim?simStop():simStart();
+function simLoop(){
+  clearInterval(simTimer);
+  simTimer=setInterval(()=>{
+    if(!S.sim||!S.simRun) return;
+    const sp=S.simSpeed, n=Math.max(1,Math.floor(sp)), dt=50*sp/n;   // 50ms마다, 배속만큼 PLC 시간을 진행
+    for(let k=0;k<n;k++) S.sim.scan(dt);
+    simPaint();
+  },50);
+}
+const isWordName=d=>/^(D|W|R|ZR|SD|Z|SW)\d/i.test(d);
+function simPaint(){
+  if(!S.sim) return;
+  if(S.sim.unsupported.size!==S._un){S._un=S.sim.unsupported.size;renderSimBar();return}
+  S.plc=S.sim.values(); paintPlc();
+  const t=$('#sbT'); if(t) t.textContent=`${(S.sim.time/1000).toFixed(1)}초 · ${S.sim.scans}스캔`;
+  $$('#simBar .xin').forEach(b=>b.classList.toggle('on',!!S.sim.bit(b.dataset.x)));
+  const lg=$('#sbLog');
+  if(lg&&lg._n!==S.sim.logN){
+    lg._n=S.sim.logN;
+    lg.innerHTML=S.sim.log.slice(-8).reverse().map(c=>`<span>${(c.t/1000).toFixed(1)}s <b class="c${c.to?1:0}">${esc(c.dev)} ${isWordName(c.dev)?`${c.from}→${c.to}`:(c.to?'ON':'OFF')}</b></span>`).join('')
+      ||'<span>출력·내부 릴레이가 바뀌면 여기에 기록됩니다</span>';
+  }
+}
+function renderSimBar(){
+  const bar=$('#simBar'); if(!S.sim){bar.hidden=true;return}
+  const xs=S.sim.inputs(), un=[...S.sim.unsupported];
+  bar.hidden=false;
+  bar.innerHTML=`<div class="sb-row"><b>시뮬레이터</b><button data-sim="run">${S.simRun?'⏸ 일시정지':'▶ 실행'}</button><button data-sim="step" title="스캔을 한 번만 실행 (PLC 시간 100ms 진행)">1 스캔</button><button data-sim="reset" title="모든 디바이스를 OFF/0으로">초기화</button>`+
+    `<select data-sim="speed" title="시간 배속">${[0.25,0.5,1,2,5,10].map(v=>`<option value="${v}"${v===S.simSpeed?' selected':''}>×${v}</option>`).join('')}</select>`+
+    `<span class="sb-t" id="sbT"></span><span class="sp"></span><button data-sim="ask" title="지금 상태가 왜 이런지 AI에게 묻기">AI에게 지금 상태 묻기</button><button data-sim="close" title="시뮬레이터 끄기">✕</button></div>`+
+    `<div class="sb-in">${xs.length?xs.map(x=>`<button class="xin" data-x="${esc(x)}" title="${esc(x+' '+S.sim.note(x))}&#10;클릭: ON/OFF 전환 · Shift+클릭: 0.5초만 누르기">${esc(x)}<i>${esc(S.sim.note(x))}</i></button>`).join(''):'<span class="sb-hint">입력(X)이 없는 프로그램입니다</span>'}`+
+    `<span class="sb-hint">X 버튼이나 래더 그림의 X 접점 클릭 = ON/OFF 전환 · Shift+클릭 = 0.5초 동안만 누르기 · 타이머 K1 = 100ms${S.simRun?'':' · 일시정지 중: [1 스캔]으로 한 번씩 실행'}</span></div>`+
+    `<div class="sb-log" id="sbLog"></div>`+(un.length?`<div class="sb-warn">⚠ 시뮬레이터가 지원하지 않아 무시하는 명령: ${esc(un.join(', '))}</div>`:'');
+  simPaint();
+}
+function simInput(x,pulse){
+  if(!S.sim) return;
+  if(pulse){S.sim.setInput(x,1);simPaint();setTimeout(()=>{if(S.sim){S.sim.setInput(x,0);simPaint()}},500);return}
+  S.sim.setInput(x,S.sim.bit(x)?0:1); simPaint();
+}
+$('#simBar').addEventListener('click',e=>{
+  const x=e.target.closest('[data-x]'); if(x){simInput(x.dataset.x,e.shiftKey);return}
+  const b=e.target.closest('button[data-sim]'); if(!b||!S.sim) return;
+  const a=b.dataset.sim;
+  if(a==='run'){S.simRun=!S.simRun;renderSimBar()}
+  else if(a==='step'){S.simRun=false;S.sim.scan(100);renderSimBar()}
+  else if(a==='reset'){S.replayTok=(S.replayTok||0)+1;S.sim.reset();renderSimBar()}
+  else if(a==='close') simStop();
+  else if(a==='ask'){setRt('chat');S.replyTo=null;S.sel=null;$('#q').value='시뮬레이터의 지금 상태에서 각 출력(Y)과 내부 릴레이(M), 타이머·카운터가 왜 이 값인지 래더 실행 순서대로 설명해줘';send()}
+});
+$('#simBar').addEventListener('change',e=>{if(e.target.dataset.sim==='speed')S.simSpeed=+e.target.value});
+async function simReplay(d){
+  if(!isLad()) return;
+  if(!S.sim) simStart();
+  const tok=S.replayTok=(S.replayTok||0)+1;
+  S.sim.reset(); S.simRun=true; renderSimBar();
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  await sleep(600);
+  for(const [i,st] of d.steps.entries()){
+    if(!S.sim||S.replayTok!==tok) return;
+    Object.entries(st.set||{}).forEach(([k,v])=>S.sim.setInput(k,v)); simPaint();
+    const wait=Math.max(1200,(st.wait_ms||0)/S.simSpeed+500);
+    toast(`${i+1}단계: ${st.desc||Object.entries(st.set||{}).map(([k,v])=>k+(v?' ON':' OFF')).join(', ')}${st.wait_ms?` → ${st.wait_ms/1000}초 기다림`:''}`,wait);
+    await sleep(wait);
+  }
+  if(S.sim&&S.replayTok===tok) toast(`재생 끝 — ${d.ask.map(k=>`${k}=${S.sim.bit(k)?'ON':'OFF'}`).join(', ')}`,5000);
+}
+
+/* ---------- 실행 추적 (파이썬) ---------- */
+function traceBtn(){
+  const b=$('#bTrace'); b.hidden=!(S.doc&&!isLad()&&S.doc.lang==='python');
+  b.classList.toggle('on',!!(S.trace&&!S.trace.own&&shown('trace')));
+}
+$('#bTrace').onclick=()=>S.trace&&!S.trace.own&&shown('trace')?traceClose():traceStart(null,false);
+async function traceStart(code,own){
+  if(!S.doc){toast('먼저 문서를 여세요');return}
+  if(S.editing) await toggleEdit();
+  code=code??S.doc.content;
+  if(!own){
+    const risks=await A.trace_risks(code);
+    if(risks.length&&!confirm(`실행 추적은 이 코드를 실제로 실행합니다.\n아래 부분은 실제 장비·파일·네트워크에 영향을 줄 수 있습니다:\n\n${risks.join('\n')}\n\n그래도 실행할까요?`)) return;
+  }
+  const stdin=S.trace&&S.trace.own===own?S.trace.stdin:'';
+  S.trace={code,own,res:null,i:0,stdin,busy:false};
+  if(S.va!=='trace'&&S.vb!=='trace'){if(!own&&S.va!=='code')S.va='code';S.vb='trace'}
+  renderPanes(); traceBtn();
+  if(/\binput\s*\(/.test(code)&&!stdin){renderTrace('needInput');return}
+  await traceRun();
+}
+async function traceRun(){
+  const T=S.trace; if(!T) return;
+  if(!T.own) T.code=S.doc.content;   // 편집했으면 지금 내용으로
+  T.busy=true; renderTrace();
+  const res=await A.trace_run(T.code,T.stdin,T.own?null:S.doc.id);
+  if(S.trace!==T) return;
+  const st=res.steps||[];
+  if(st.length){   // 마지막 줄의 출력까지 보이도록 '끝' 단계 추가
+    const top=[...st].reverse().find(s=>s.d===0)||st[st.length-1];
+    st.push({...top,ev:'end',st:[],o:(res.stdout||'').length});
+  }
+  res.steps=st; T.busy=false; T.res=res; T.i=0;
+  renderTrace();
+  if(res.error&&!st.length) toast(res.error,5000);
+}
+function traceClose(){
+  S.trace=null; if(S.vb==='trace')S.vb='off'; if(S.va==='trace')S.va=isLad()?'ladder':'code';
+  $$('.ln.cur,.ln.terr').forEach(e=>e.classList.remove('cur','terr')); renderPanes(); traceBtn();
+}
+function renderTrace(need){
+  const T=S.trace, v=$('#traceView'); if(!T){v.innerHTML='';return}
+  const res=T.res, n=res?res.steps.length:0;
+  const inBox=`<div class="tr-h">입력값 — input()에 차례로 들어갈 값, 한 줄에 하나</div><textarea id="trIn" spellcheck="false" placeholder="예)&#10;3&#10;홍길동">${esc(T.stdin)}</textarea>`;
+  let body='';
+  if(T.busy) body='<div class="tr-msg"><span class="spin"></span>실행 중…</div>';
+  else if(need==='needInput') body=`<div class="tr-msg">이 코드에는 <b>input()</b>이 있습니다. 입력할 값을 적고 <b>실행</b>을 누르세요.</div><div style="padding:0 16px">${inBox}</div>`;
+  else if(res) body=`<div class="tr-what" id="trWhat"></div><div class="tr-body">${T.own?`<div class="tr-src" id="trSrc">${codeHtml(T.code,'python').map((l,i)=>`<div class="tl" data-n="${i+1}"><span class="tn">${i+1}</span><span>${l||' '}</span></div>`).join('')}</div>`:''}`+
+    `<div class="tr-vars" id="trVars"></div><div class="tr-out"><div class="tr-h">출력</div><pre id="trOut"></pre>${!T.own||/\binput\s*\(/.test(T.code)?inBox:''}</div></div>`+
+    (res.error?`<div class="tr-err">⚠ ${esc(res.error)}${res.error_line?` — L${res.error_line}`:''}</div>`:'');
+  v.innerHTML=`<div class="tr-bar"><b>실행 추적</b>${T.own?'<span class="badge">예측 문제 프로그램</span>':`<span class="badge" title="코드 탐색 환경의 파이썬으로 실행">${esc(res&&res.python||'')}</span>`}`+
+    `<button data-tr="first" title="처음 (Home)">⏮</button><button data-tr="prev" title="이전 단계 (←)">◀</button><input type="range" id="trR" min="0" max="${Math.max(0,n-1)}" value="${T.i}"${n?'':' disabled'}><button data-tr="next" title="다음 단계 (→)">▶</button><button data-tr="last" title="끝 (End)">⏭</button>`+
+    `<span class="info" id="trInfo"></span><span class="sp"></span><button data-tr="run" class="pri" title="다시 실행 (입력값·편집 내용 반영)">실행</button>`+
+    (T.own?'':'<button data-tr="ask" title="지금 단계의 변수 값을 붙여 AI에게 질문">이 단계 질문</button>')+'<button data-tr="close" title="실행 추적 닫기">✕</button></div>'+body;
+  if(res&&!T.busy) traceShow();
+}
+function scrollNear(box,el){const r=el.getBoundingClientRect(),b=box.getBoundingClientRect();if(r.top<b.top+30||r.bottom>b.bottom-30)box.scrollTop+=r.top-b.top-b.height/2}
+function traceShow(){
+  const T=S.trace; if(!T||!T.res||!$('#trVars')) return;
+  const st=T.res.steps, n=st.length;
+  if(!n){$('#trInfo').textContent='기록된 단계 없음';$('#trOut').textContent=T.res.stdout||'';return}
+  T.i=clamp(T.i,0,n-1); const s=st[T.i], p=T.i>0?st[T.i-1]:null;
+  $('#trR').value=T.i;
+  $('#trInfo').textContent=`${T.i+1}/${n} · L${s.l} · ${s.f==='<module>'?'최상위':s.f+'()'}`;
+  const what={line:`L${s.l}을 실행하려는 참입니다`,call:`${s.f}() 호출 — 함수 안으로 들어갑니다`,return:`${s.f}()가 값을 돌려줍니다 → ${s.r}`,exc:`예외 발생: ${s.e}`,end:`프로그램 끝${T.res.truncated?' (단계 수 제한으로 중단)':''}`}[s.ev];
+  $('#trWhat').innerHTML=`<span class="ev ${s.ev}">${{line:'실행',call:'호출',return:'반환',exc:'예외',end:'끝'}[s.ev]}</span>${esc(what)}`;
+  let pv=null;   // 같은 함수 호출 안의 바로 앞 단계와 비교해 바뀐 변수 표시
+  for(let k=T.i-1;k>=0;k--){if(st[k].d===s.d&&st[k].f===s.f){pv=st[k].v;break}if(st[k].d<s.d)break}
+  const rows=(v,pv)=>Object.entries(v||{}).map(([k,[val,ty]])=>`<tr class="${pv&&!(k in pv)?'new':pv&&pv[k][0]!==val?'chg':''}"><td class="k">${esc(k)}</td><td>${esc(val)}</td><td class="t">${esc(ty)}</td></tr>`).join('');
+  let h=`<div class="tr-h">${s.f==='<module>'?'변수':`지역 변수 — ${esc(s.f)}()`}</div><table class="vt">${rows(s.v,pv)||'<tr><td class="t">(없음)</td></tr>'}</table>`;
+  if(s.g&&Object.keys(s.g).length) h+=`<div class="tr-h">전역 변수</div><table class="vt">${rows(s.g,null)}</table>`;
+  if(s.st&&s.st.length) h+=`<div class="tr-h">호출 스택</div><div class="stk">${s.st.map(([f,l])=>`<div>${f==='<module>'?'최상위':esc(f)+'()'} · L${l}</div>`).join('')}</div>`;
+  $('#trVars').innerHTML=h;
+  const out=T.res.stdout||'', o=s.o||0, po=p?(p.o||0):0;
+  $('#trOut').innerHTML=(esc(out.slice(0,po))+(o>po?`<mark>${esc(out.slice(po,o))}</mark>`:''))||'<span style="color:var(--m)">(아직 출력 없음)</span>';
+  const el_=T.res.error_line;
+  if(T.own){
+    $$('#trSrc .tl.cur,#trSrc .tl.terr').forEach(e=>e.classList.remove('cur','terr'));
+    const el=$(`#trSrc .tl[data-n="${s.l}"]`); if(el&&s.ev!=='end'){el.classList.add('cur');scrollNear($('#trSrc'),el)}
+    if(el_&&s.ev==='end') $(`#trSrc .tl[data-n="${el_}"]`)?.classList.add('terr');
+  } else {
+    $$('.ln.cur,.ln.terr').forEach(e=>e.classList.remove('cur','terr'));
+    const pane=S.va==='code'?'#paneA':'#paneB', el=$(`${pane} .ln[data-n="${s.l}"]`);
+    if(el&&s.ev!=='end'){el.classList.add('cur');scrollNear($(`${pane} .pb`),el)}
+    if(el_&&s.ev==='end') $$(`.ln[data-n="${el_}"]`).forEach(e=>e.classList.add('terr'));
+  }
+}
+function traceAsk(){
+  const T=S.trace, s=T&&T.res&&T.res.steps[T.i]; if(!s) return;
+  const vars=Object.entries(s.v||{}).map(([k,[v]])=>`${k} = ${v}`).join('\n');
+  S.anchor=s.l; setFocus([s.l,s.l]);
+  S.hint={label:`실행 추적 ${T.i+1}단계`,text:`실행 추적 ${T.i+1}/${T.res.steps.length}단계: L${s.l} (${s.f}) ${s.ev}\n변수:\n${vars||'(없음)'}\n지금까지 출력:\n${(T.res.stdout||'').slice(0,s.o).slice(-800)||'(없음)'}`};
+  setRt('chat'); S.replyTo=null; S.sel=null; renderTree(); renderChat();
+  $('#q').value=`실행 추적에서 L${s.l}에 왔을 때 변수 값이 왜 이렇게 되어 있는지, 이 줄이 실행되면 무엇이 바뀌는지 설명해줘`;
+  renderCtx(); $('#q').focus();
+}
+$('#traceView').addEventListener('click',e=>{
+  const b=e.target.closest('[data-tr]'), T=S.trace; if(!b||!T) return;
+  const a=b.dataset.tr, n=T.res?T.res.steps.length:0;
+  if(a==='close'){traceClose();return}
+  if(a==='run'){const ta=$('#trIn');if(ta)T.stdin=ta.value;traceRun();return}
+  if(a==='ask'){traceAsk();return}
+  if(!n) return;
+  T.i={first:0,prev:T.i-1,next:T.i+1,last:n-1}[a]; traceShow();
+});
+$('#traceView').addEventListener('input',e=>{
+  if(!S.trace) return;
+  if(e.target.id==='trR'){S.trace.i=+e.target.value;traceShow()}
+  if(e.target.id==='trIn') S.trace.stdin=e.target.value;
+});
+document.addEventListener('keydown',e=>{
+  const T=S.trace; if(!T||!T.res||!shown('trace')||e.altKey||e.ctrlKey||e.metaKey) return;
+  const a=document.activeElement; if(a&&a.matches('input,textarea,select')) return;
+  const n=T.res.steps.length, k={ArrowRight:T.i+1,ArrowLeft:T.i-1,Home:0,End:n-1}[e.key];
+  if(k===undefined||!n) return;
+  e.preventDefault(); T.i=k; traceShow();
+});
+
+$('#bModviz').onclick=async()=>{
+  const r=await A.open_modviz(null,null,null);
+  toast(r&&r.reused?'열려 있는 ModViz 창을 앞으로 가져왔습니다':'ModViz 창을 열었습니다 — 현재 코드 탐색 환경 기준',2500);
+};
+</script>
+</body>
+</html>

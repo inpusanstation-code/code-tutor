@@ -1,0 +1,11 @@
+# 가상환경·캐시
+.venv/
+__pycache__/
+*.pyc
+
+# 개인 데이터 (설정·API 키, 질문 기록 DB, 불러온 PDF)
+data/
+
+# 원본 저장 시 생기는 파일
+*.bak
+*.tmp-codetutor
