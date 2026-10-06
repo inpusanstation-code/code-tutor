@@ -1860,6 +1860,7 @@ class Api:
 
 
 def main():
+    modviz.require_webview2("Code Tutor")
     init_db()
     api = Api()
     win = webview.create_window("Code Tutor — 코드·래더 학습 리뷰", str(BASE / "ui" / "index.html"),

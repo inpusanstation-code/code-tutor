@@ -79,6 +79,44 @@ _repr_long.maxset = 30
 _repr_long.maxtuple = 30
 
 
+# ---------- WebView2 런타임 확인 (pywebview는 런타임이 없으면 오류 없이 IE 엔진으로 바꿔 띄워 화면이 깨진다) ----------
+WEBVIEW2_URL = "https://developer.microsoft.com/microsoft-edge/webview2/"
+WEBVIEW2_KEYS = ("{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", "{2CD8A007-E189-409D-A2C8-9AF4EF3C72AA}",   # 런타임, 베타
+                 "{0D50BFEC-CD6A-4F9A-964C-C7416E3ACB10}", "{65C35B14-6C1D-4122-AC46-7148CC9D6497}")   # 개발, 카나리
+
+
+def webview2_version():
+    """설치된 WebView2 런타임 버전 ('' = 없음) — pywebview와 같은 레지스트리 키를 본다. Windows가 아니면 '-'."""
+    if sys.platform != "win32":
+        return "-"
+    import winreg
+    for key in WEBVIEW2_KEYS:
+        for root, sub in ((winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node"), (winreg.HKEY_LOCAL_MACHINE, "SOFTWARE"),
+                          (winreg.HKEY_CURRENT_USER, "Software")):
+            try:
+                with winreg.OpenKey(root, rf"{sub}\Microsoft\EdgeUpdate\Clients\{key}") as k:
+                    v = str(winreg.QueryValueEx(k, "pv")[0])
+                if v and v != "0.0.0.0":
+                    return v
+            except OSError:
+                pass
+    return ""
+
+
+def require_webview2(app_name):
+    """WebView2가 없으면 깨진 화면 대신 안내 창을 띄우고 종료 (pythonw로 실행돼 콘솔이 없다)."""
+    if webview2_version():
+        return
+    import ctypes
+    import webbrowser
+    msg = (f"{app_name}은(는) 화면을 그리는 데 Microsoft Edge WebView2 런타임이 필요한데, 이 PC에서 찾지 못했습니다.\n\n"
+           "설치 페이지에서 'Evergreen Bootstrapper'를 받아 설치한 뒤 다시 실행하세요. 관리자 권한 없이도 설치됩니다.\n\n"
+           "지금 설치 페이지를 열까요?")
+    if ctypes.windll.user32.MessageBoxW(None, msg, f"{app_name} — WebView2 런타임 필요", 0x34) == 6:   # 예/아니오 + 경고 아이콘, 6 = 예
+        webbrowser.open(WEBVIEW2_URL)
+    sys.exit(1)
+
+
 # ════════════════════════════════════════════════════════════════════
 #  모듈 분석
 # ════════════════════════════════════════════════════════════════════
@@ -121,11 +159,23 @@ class ModInfo:
 
 @contextlib.contextmanager
 def quiet(buf=None):
+    """모듈을 가져오는 동안 출력은 buf로 모으고, 브라우저 열기(antigravity 등)는 막고 기록만 한다."""
     buf = buf if buf is not None else io.StringIO()
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            yield buf
+    saved = {f: getattr(webbrowser, f) for f in ("open", "open_new", "open_new_tab")}
+
+    def block(url, *a, **k):
+        buf.write(f"[ModViz] 모듈이 브라우저로 이 주소를 열려고 해서 막았습니다: {url}\n")
+        return False
+    for f in saved:
+        setattr(webbrowser, f, block)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                yield buf
+    finally:
+        for f, fn in saved.items():
+            setattr(webbrowser, f, fn)
 
 
 def norm(name: str) -> str:
@@ -3312,7 +3362,7 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
       <form id="openform"><input id="openinput" placeholder="이름으로 열기 (Ctrl+L)" autocomplete="off" spellcheck="false"></form>
       <div class="toggles" title="표시 범위">
         <label class="tg"><input type="checkbox" id="opt-private"><span>비공개 포함</span></label>
-        <label class="tg"><input type="checkbox" id="opt-reexport" checked><span>재수출 포함</span></label>
+        <label class="tg" title="이 모듈이 다른 모듈에서 가져와 다시 내보이는 이름(re-export)도 보여 줍니다. 예: 패키지 __init__.py의 from .core import Engine → 패키지에서 Engine이 보임. 끄면 이 모듈 파일 안에서 직접 정의한 것만 보입니다. 이런 항목에는 ↗ 표시가 붙습니다."><input type="checkbox" id="opt-reexport" checked><span>가져온 이름 포함</span></label>
         <label class="tg"><input type="checkbox" id="opt-inherited"><span>상속 멤버</span></label>
       </div>
       <button class="icon" id="btn-settings" title="AI 설정"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></button>
@@ -3637,7 +3687,8 @@ function setTab(t) {
 async function openModule(name, push = true, keepTab = true) {
   name = (name || "").trim();
   if (!name) return;
-  if (["antigravity", "this", "__hello__", "__phello__", "turtledemo"].includes(name) && !confirm(`'${name}'은(는) 가져오는 순간 부수효과(브라우저 열기, 출력 등)가 있습니다. 그래도 열까요?`)) return;
+  // antigravity(브라우저 열기)·this(출력) 등은 가져올 때 막거나 모아 두므로(quiet) 묻지 않는다
+  if (["turtledemo", "turtledemo.__main__", "idlelib.idle"].includes(name) && !confirm(`'${name}'은(는) 가져오는 순간 데모·편집기 창을 띄웁니다. 그래도 열까요?`)) return;
   try {
     const data = await busy(call("load", name, S.opts));
     if (push && S.mod && S.mod.name !== data.name) S.history.push(S.mod.name);
@@ -3694,12 +3745,12 @@ function renderOverview() {
     <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>
   </section>
   <section class="comp">
-    <div class="comp-head"><h2>구성</h2><span>공개 항목 ${total.toLocaleString()}개 · 직접 정의 ${(total - (m.counts.module || 0) - m.n_external).toLocaleString()} · 다른 모듈에서 재수출 ${m.n_external.toLocaleString()}${m.has_all ? " · __all__ 있음" : ""}</span></div>
+    <div class="comp-head"><h2>구성</h2><span>공개 항목 ${total.toLocaleString()}개 · 직접 정의 ${(total - (m.counts.module || 0) - m.n_external).toLocaleString()} · 다른 모듈에서 가져옴 ${m.n_external.toLocaleString()}${m.has_all ? " · __all__ 있음" : ""}</span></div>
     <div class="compbar">${order.filter(k => m.counts[k]).map(k => `<i class="k-${k}" style="flex:${m.counts[k]}" title="${KIND[k].l} ${m.counts[k]}"></i>`).join("") || '<i style="flex:1;background:var(--line)"></i>'}</div>
     <div class="legend">${order.map(k => `<button class="lg-item k-${k}${m.counts[k] ? "" : " zero"}" data-jump="${k}"><span class="n">${m.counts[k] || 0}</span><span class="l">${KIND[k].l}</span></button>`).join("")}</div>
   </section>`;
   const pick = kind => m.groups.find(g => g.kind === kind)?.items || [];
-  const rows = (items, cap) => `<div class="mrows">${items.slice(0, cap).map(n => `<button class="mrow" data-reveal="${n.id}">${glyph(n.kind)}<span class="t"><b>${esc(n.name)}</b><span class="sig">${esc(n.kind === "data" ? n.sig : n.sig)}</span>${n.external ? '<span class="tn-ext" title="다른 모듈에서 가져온 항목">재수출</span>' : ""}</span>${n.summary ? `<span class="s">${inl(n.summary)}</span>` : ""}</button>`).join("")}</div>${items.length > cap ? `<div class="more">외 ${items.length - cap}개는 구조 탭에서 볼 수 있습니다</div>` : ""}`;
+  const rows = (items, cap) => `<div class="mrows">${items.slice(0, cap).map(n => `<button class="mrow" data-reveal="${n.id}">${glyph(n.kind)}<span class="t"><b>${esc(n.name)}</b><span class="sig">${esc(n.kind === "data" ? n.sig : n.sig)}</span>${n.external ? '<span class="tn-ext" title="다른 모듈에서 가져와 다시 내보이는 항목 (re-export)">가져옴</span>' : ""}</span>${n.summary ? `<span class="s">${inl(n.summary)}</span>` : ""}</button>`).join("")}</div>${items.length > cap ? `<div class="more">외 ${items.length - cap}개는 구조 탭에서 볼 수 있습니다</div>` : ""}`;
   const cls = pick("class"), fn = pick("function"), ex = pick("exception"), dt = pick("data");
   if (cls.length || fn.length) {
     h += `<section class="ov-sec two">`;
@@ -3741,7 +3792,7 @@ function hlName(name) {             // 거르기 글자를 이름 안에서 표�
 function treeRow(n, depth) {
   const w = document.createElement("div"); w.className = "tn"; w.dataset.id = n.id;
   const tags = [n.static ? n.static : "", n.inherited ? "← " + n.inherited : ""].filter(Boolean).join(" ");
-  w.innerHTML = `<div class="tn-row${S.sel === n.id ? " sel" : ""}" data-id="${n.id}" style="padding-left:${6 + depth * 16}px"><span class="car${n.expandable ? "" : " none"}">${CARET}</span>${glyph(n.kind)}<span class="tn-name">${hlName(n.name)}</span>${n.external ? '<span class="tn-ext" title="다른 모듈에서 재수출">↗</span>' : ""}${tags ? `<span class="tn-ext">${esc(tags)}</span>` : ""}<span class="tn-sig">${esc(shortSig(n))}</span></div><div class="tn-kids"></div>`;
+  w.innerHTML = `<div class="tn-row${S.sel === n.id ? " sel" : ""}" data-id="${n.id}" style="padding-left:${6 + depth * 16}px"><span class="car${n.expandable ? "" : " none"}">${CARET}</span>${glyph(n.kind)}<span class="tn-name">${hlName(n.name)}</span>${n.external ? '<span class="tn-ext" title="다른 모듈에서 가져와 다시 내보이는 항목 (re-export)">↗</span>' : ""}${tags ? `<span class="tn-ext">${esc(tags)}</span>` : ""}<span class="tn-sig">${esc(shortSig(n))}</span></div><div class="tn-kids"></div>`;
   return w;
 }
 let treeSeq = 0, treeTimer = 0;
@@ -3951,7 +4002,7 @@ function itemTable(items, h1, k1) {
 function renderDetail(d) {
   const flags = [];
   if (d.static) flags.push(d.static);
-  if (d.external) flags.push("다른 모듈에서 재수출");
+  if (d.external) flags.push("다른 모듈에서 가져옴");
   if (d.in_all) flags.push("__all__ 공개 API");
   if (d.inherited) flags.push("상속: " + d.inherited);
   if (d.writable === false) flags.push("읽기 전용");
@@ -5012,6 +5063,7 @@ def main():
     except ImportError:
         print("pywebview가 필요합니다. 아래 명령으로 설치하세요:\n  pip install pywebview")
         sys.exit(1)
+    require_webview2("ModViz")
     api = App()
     if args.env:
         r = api.env_add(args.env)
