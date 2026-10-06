@@ -1,5 +1,6 @@
 """Code Tutor — 코드/래더를 AI와 대화하며 이해하는 학습용 리뷰 어시스턴트 (pywebview)."""
 import base64
+import difflib
 import hashlib
 import json
 import re
@@ -47,6 +48,8 @@ DEFAULT_CFG = {
     "openai_url": "https://api.openai.com/v1",
     "openai_key": "",
     "openai_model": "gpt-4o-mini",
+    "openai_mode": "auto",      # auto(주소로 판단) | local | cloud
+    "openai_ctx": 8192,         # 로컬 OpenAI 호환 서버(LM Studio 등)의 문맥 크기(토큰)
     "vision_provider": "",
     "vision_model": "",
     "plc_ip": "192.168.3.39",
@@ -157,6 +160,60 @@ GRADE_SYSTEM = """당신은 학생의 답을 채점하는 한국어 코드 튜�
 - 핵심 내용이 맞으면 표현이 달라도 정답입니다. 핵심이 빠졌거나 틀린 내용이 있으면 오답입니다.
 - feedback: 학생 답에서 맞은 점과 틀리거나 빠진 점을 2~4문장으로. 코드 위치는 [[L시작-끝]] 형식으로 표시.
 {"correct":true 또는 false,"feedback":"피드백"}"""
+HINT_SYSTEM = """당신은 문제를 푸는 학생에게 힌트를 주는 한국어 코드 튜터입니다. JSON으로만 답하세요.
+- 정답을 말하지 마세요: 객관식 정답 보기(번호·내용), 실행 결과 값, 디바이스의 ON/OFF 결과, 모범 답안 문장을 쓰거나 바로 알 수 있게 하면 안 됩니다.
+- 정답 내용을 풀어 설명하는 것도 안 됩니다. 학생이 스스로 생각해서 답에 다가가게 돕는 것이 힌트입니다.
+- 요청한 '이번 힌트의 관점'만 따르세요. 이미 준 힌트와 같은 내용을 말만 바꿔 반복하지 마세요.
+- 학생 수준에 맞는 말투와 길이로 쓰세요. 코드 위치는 [[L시작-끝]] 형식으로 표시 (줄 번호는 코드 목록 왼쪽 번호 그대로, L을 붙여서).
+{"hint":"힌트"}"""
+HINT_LEVELS = {        # 힌트의 설명 난이도 — 화면 상단 난이도를 따른다
+    "초급": "프로그래밍을 처음 배우는 학생입니다. 최대한 쉽고 자세하게 쓰세요. 전문 용어는 되도록 쓰지 말고, 꼭 써야 하면 처음 나올 때 "
+           "괄호 안에 쉬운 말로 풀어 주세요 (예: 반복문(같은 일을 여러 번 하는 코드)). 일상적인 비유를 하나 넣고, "
+           "코드의 어느 줄을 어떤 순서로 보면 되는지 차근차근 안내하세요. 3~5문장, 짧은 문장으로.",
+    "중급": "기본 문법은 아는 학생입니다. 문법 설명은 빼고 실행 흐름·데이터 변화·설계 의도 쪽으로 핵심만 2~3문장.",
+    "고급": "숙련된 학습자입니다. 생각할 방향만 한두 문장으로 짧게. 엣지 케이스나 설계 관점도 좋습니다.",
+}
+HINT_STYLE = {         # 요청 끝에 다시 붙이는 짧은 말투 지시 (작은 로컬 모델은 끝부분 지시를 더 잘 따른다)
+    "초급": "말투: 처음 배우는 학생용. 3~5문장으로 쉽고 자세하게. '이건 마치 ~와 같아요' 같은 일상 비유 1개를 꼭 넣고, "
+           "리스트·반복문·조건문·변수 같은 용어는 괄호 안에 쉬운 말 풀이를 붙이세요. 친절한 존댓말.",
+    "중급": "말투: 2~3문장으로 핵심만.",
+    "고급": "말투: 한두 문장으로 짧게.",
+}
+HINT_MIN = {"초급": 140}   # 이보다 짧으면 더 자세히 다시 (글자 수)
+HINT_ANGLES = {        # 힌트 번호마다 다른 관점 — 뒤로 갈수록 조금 더 구체적
+    "choice": ["봐야 할 코드 위치와 관련 개념 이름만 짚기. 그 코드가 무엇을 하는지는 말하지 말 것",
+               "오답 보기 하나를 골라 왜 정답이 아닌지 설명 (정답 보기는 언급하지 말 것)",
+               "핵심 개념을 이 코드가 아닌 쉬운 예나 비유로 설명",
+               "앞 힌트에서 다루지 않은 다른 오답 보기 하나가 왜 아닌지",
+               "보기들이 갈리는 기준을, 학생이 코드에서 직접 확인해 볼 질문 하나로"],
+    "short": ["봐야 할 코드 위치와 관련 개념 이름만 짚기",
+              "핵심 개념을 이 코드가 아닌 쉬운 예나 비유로 설명",
+              "답에 들어가야 할 요소가 몇 가지인지와, 그중 하나가 어느 방향인지만",
+              "학생이 코드에서 직접 확인해 볼 질문 하나"],
+    "predict": ["값이 바뀌는 곳(변수·조건·반복)이 어디인지만 짚기",
+                "처음 한두 단계만 직접 따라가 보이고 나머지는 학생에게 맡기기",
+                "헷갈리기 쉬운 부분 하나 (조건, 반복 횟수, 경계값, 출력 형식 등)",
+                "중간 값 하나를 스스로 확인하는 방법"],
+    "predict_ladder": ["관련된 회로 종류(자기유지·인터록·타이머·카운터 등)와 위치만 짚기",
+                       "시나리오 첫 단계 뒤의 상태만 따라가 보이기",
+                       "헷갈리기 쉬운 부분 하나 (a접점·b접점, 타이머 시간, 펄스 등)",
+                       "중간 단계 하나의 상태를 스스로 확인하는 방법"],
+}
+
+
+def hint_leaks(hint, answer, exact):
+    """힌트에 정답이 그대로 들어 있는지. exact=True(실행 출력)면 짧은 값도 낱말 단위로 찾는다."""
+    a = str(answer or "").strip()
+    if not a:
+        return False
+    if not exact:
+        sq = lambda t: re.sub(r"\s+", "", t)       # 띄어쓰기만 다른 것도 같은 말로
+        return len(sq(a)) >= 3 and sq(a) in sq(hint)
+    hint = re.sub(r"\[\[L?\d+(?:\s*-\s*L?\d+)?\]\]", " ", hint)      # 줄 표시의 숫자는 빼고
+    lines = [x.strip() for x in a.splitlines() if x.strip()]
+    # 앞뒤가 영문·숫자가 아니면 정답 값 (한국어 조사가 바로 붙어도 찾게: "12가")
+    found = [re.search(r"(?<![A-Za-z0-9_.])" + re.escape(x) + r"(?![A-Za-z0-9_])", hint) for x in lines]
+    return all(found) if len(lines) > 1 else bool(found[0])
 REVIEW_DAYS = [1, 3, 7, 14, 30, 60]          # 복습 상자별 다음 복습까지 날짜
 RISKY = {"socket": "네트워크 통신", "pymcprotocol": "PLC 통신", "neuromeka": "로봇 제어", "serial": "시리얼 통신",
          "subprocess": "다른 프로그램 실행", "shutil": "파일 복사·삭제", "requests": "인터넷 접속", "urllib": "인터넷 접속",
@@ -253,8 +310,78 @@ def file_meta(p):
     return {"enc": enc, "nl": nl, "orig_hash": hashlib.sha1(raw).hexdigest()}
 
 
-def numbered(content):
-    return "\n".join(f"{i:>4}| {l}" for i, l in enumerate(content.split("\n"), 1))
+def numbered(content, lo=1, hi=None):
+    lines = content.split("\n")
+    return "\n".join(f"{i:>4}| {lines[i - 1]}" for i in range(lo, min(hi or len(lines), len(lines)) + 1))
+
+
+def code_window(content, budget, focus=None):
+    """줄 번호 붙인 코드가 budget(글자)을 넘으면 보낼 범위 (lo, hi)를, 다 들어가면 None.
+    focus가 있으면 그 둘레, 없으면 아무 곳이나 (문제마다 다른 부분이 나오게)."""
+    lines = content.split("\n")
+    sizes = [len(l) + 7 for l in lines]
+    if sum(sizes) <= budget:
+        return None
+    n = len(lines)
+    if focus:
+        lo, hi = max(1, focus[0]), min(n, focus[1])
+    else:
+        lo = hi = random.randint(1, n)
+    used = sum(sizes[lo - 1:hi])
+    while used > budget and hi > lo:          # 고른 범위만으로도 넘치면 뒤를 줄인다
+        used -= sizes[hi - 1]; hi -= 1
+    while True:                               # 위아래로 번갈아 넓힌다
+        grew = False
+        if lo > 1 and used + sizes[lo - 2] <= budget:
+            lo -= 1; used += sizes[lo - 1]; grew = True
+        if hi < n and used + sizes[hi] <= budget:
+            hi += 1; used += sizes[hi - 1]; grew = True
+        if not grew:
+            return lo, hi
+
+
+def is_local(cfg, p=None):
+    """이 PC·사내망에서 도는 모델인지. 로컬이면 문맥이 작고 느리므로 보내는 양을 줄인다."""
+    p = p or cfg["provider"]
+    if p == "ollama":
+        return True
+    if p != "openai":
+        return False
+    mode = cfg.get("openai_mode") or "auto"
+    if mode != "auto":
+        return mode == "local"
+    host = (urllib.parse.urlparse(cfg.get("openai_url") or "").hostname or "").lower()
+    return (host in ("localhost", "::1") or host.endswith(".local") or host.startswith(("127.", "10.", "192.168."))
+            or bool(re.match(r"172\.(1[6-9]|2\d|3[01])\.", host)))
+
+
+def fit_code(cfg, d, other, focus=None, out_tokens=2048):
+    """AI에게 보낼 코드 목록과 보낸 범위(None=전체). 로컬 모델이면 문맥 크기에 들어갈 만큼만.
+    other: 코드 말고 함께 보내는 글자 수(지시문·이전 대화). 한국어 섞인 코드 ≈ 2.7글자/토큰 → 2.4로 여유 있게."""
+    win = None
+    if is_local(cfg):
+        ctx = int(cfg["ollama_ctx"] if cfg["provider"] == "ollama" else cfg.get("openai_ctx") or 8192)
+        win = code_window(d["content"], max(int((ctx - out_tokens) * 2.4) - other, 4000), focus)
+    if win:
+        return f"코드 목록 (길어서 L{win[0]}-L{win[1]}만 보냄):\n{numbered(d['content'], *win)}", win
+    return f"코드 목록:\n{numbered(d['content'])}", None
+
+
+def anchor_line(content, text):
+    """질문에 나온 이름이 정의된(없으면 처음 나온) 줄. 대화에서 범위를 안 정했을 때 그 둘레를 보내려고."""
+    lines = content.split("\n")
+    names = sorted(set(re.findall(r"[A-Za-z_][A-Za-z0-9_]{2,}", text or "")), key=len, reverse=True)
+    for pat in (r"^\s*(?:async\s+)?(?:def|class|function)\s+{}\b", r"\b{}\b"):
+        for nm in names:
+            rx = re.compile(pat.format(re.escape(nm)))
+            for i, l in enumerate(lines, 1):
+                if rx.search(l):
+                    return i
+    return None
+
+
+def scope_note(win):
+    return f"보낸 코드: L{win[0]}–{win[1]} (일부)" if win else "보낸 코드: 전체"
 
 
 def comment_lines(line, text, lang):
@@ -398,18 +525,28 @@ def _sse(resp):
                 yield json.loads(data)
 
 
-def stream_ai(cfg, system, msgs, provider=None, model=None, json_mode=False):
-    """msgs: [{"role","content","images":[base64 png ...]}]"""
+def stream_ai(cfg, system, msgs, provider=None, model=None, json_mode=False, temperature=None):
+    """msgs: [{"role","content","images":[base64 png ...]}]. temperature: None이면 모델 기본값"""
     p = provider or cfg["provider"]
     model = model or cfg[f"{p}_model"]
     if p == "ollama":
-        body = {"model": model, "stream": True, "options": {"num_ctx": int(cfg["ollama_ctx"])},
+        body = {"model": model, "stream": True, "options": {"num_ctx": int(cfg["ollama_ctx"]),
+                                                             **({"temperature": temperature} if temperature is not None else {})},
                 "messages": [{"role": "system", "content": system}]
                 + [{"role": m["role"], "content": m["content"], **({"images": m["images"]} if m.get("images") else {})}
                    for m in msgs]}
         if json_mode:
             body["format"] = "json"
-        with _post(cfg["ollama_url"].rstrip("/") + "/api/chat", body) as r:
+            body["think"] = False   # qwen3 등: JSON 작업에서 생각 단계는 느리고 출력이 꼬이기 쉽다
+        url = cfg["ollama_url"].rstrip("/") + "/api/chat"
+        try:
+            resp = _post(url, body)
+        except RuntimeError as e:   # 생각 모드 옵션을 모르는 모델·버전이면 빼고 다시
+            if "think" not in str(e) or "think" not in body:
+                raise
+            body.pop("think")
+            resp = _post(url, body)
+        with resp as r:
             for line in r:
                 if not line.strip():
                     continue
@@ -427,8 +564,10 @@ def stream_ai(cfg, system, msgs, provider=None, model=None, json_mode=False):
                               "parts": [{"text": m["content"]}]
                               + [{"inline_data": {"mime_type": "image/png", "data": b}} for b in m.get("images") or []]}
                              for m in msgs]}
-        if json_mode:
-            body["generationConfig"] = {"responseMimeType": "application/json"}
+        gc = {**({"responseMimeType": "application/json"} if json_mode else {}),
+              **({"temperature": temperature} if temperature is not None else {})}
+        if gc:
+            body["generationConfig"] = gc
         with _post(url, body, {"x-goog-api-key": cfg["gemini_key"]}) as r:
             for d in _sse(r):
                 for c in d.get("candidates", []):
@@ -441,6 +580,8 @@ def stream_ai(cfg, system, msgs, provider=None, model=None, json_mode=False):
                     + [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b}"}} for b in m["images"]]}
         body = {"model": model, "stream": True,
                 "messages": [{"role": "system", "content": system}] + [oa(m) for m in msgs]}
+        if temperature is not None:
+            body["temperature"] = temperature
         with _post(cfg["openai_url"].rstrip("/") + "/chat/completions", body,
                    {"Authorization": f"Bearer {cfg['openai_key']}"}) as r:
             for d in _sse(r):
@@ -965,10 +1106,12 @@ class Api:
                       + ((PDF_VEC_NOTE if json.loads(d["meta"] or "{}").get("pdf", {}).get("source") == "vector" else PDF_NOTE)
                          if d["lang"] == "ladder-pdf" else "")
                       + RULES.replace("{cats}", ", ".join(cats) or "(없음)")
-                      + f"\n\n코드 제목: {d['title']}\n언어: {d['lang'] or '자동'}\n코드 목록:\n{numbered(d['content'])}")
+                      + f"\n\n코드 제목: {d['title']}\n언어: {d['lang'] or '자동'}\n")
+            local = is_local(cfg)
             msgs = []
-            for a in chain[-6:]:
-                msgs += [{"role": "user", "content": a["question"]}, {"role": "assistant", "content": a["answer"]}]
+            for a in chain[-2:] if local else chain[-6:]:     # 로컬은 이전 대화를 짧게
+                msgs += [{"role": "user", "content": a["question"]},
+                         {"role": "assistant", "content": a["answer"][:1500] if local else a["answer"]}]
             q = question
             if focus:
                 q = f"[질문 대상 범위: L{focus[0]}-L{focus[1]}]\n{q}"
@@ -987,6 +1130,12 @@ class Api:
                 user["content"] += f"\n\n[첨부: 원본 래더 PDF {page}페이지 이미지]"
                 user["images"] = [base64.b64encode(img.read_bytes()).decode()]
             msgs.append(user)
+            if not focus and local:            # 범위를 안 정했으면 질문에 나온 이름 둘레, 없으면 맨 앞부터
+                ln = anchor_line(d["content"], f"{question}\n{sel or ''}") or 1
+                focus = [ln, ln]
+            listing, win = fit_code(cfg, d, len(system) + sum(len(m["content"]) for m in msgs), focus, 3072)
+            system += listing
+            self._js("onAiScope", scope_note(win))
 
             parts, buf, last = [], [], time.time()
             for piece in stream_ai(cfg, system, msgs):
@@ -1212,16 +1361,27 @@ class Api:
         with db() as c:
             prev = [json.loads(r[0] or "{}").get("question", "")
                     for r in c.execute("SELECT data FROM quiz WHERE doc_id=? ORDER BY created DESC LIMIT 8", (doc_id,))]
-        range_note = (f"문제 범위: L{focus[0]}-L{focus[1]} 부분에서 내세요 (필요하면 연결된 다른 부분도 참고).\n" if focus
-                      else "코드 전체에서 학생이 꼭 이해해야 할 핵심 부분을 골라 내세요.\n")
+        # 로컬 모델은 문맥을 넘으면 앞부분이 잘려 지시문이 사라지고 같은 글자를 되풀이하다 멈춘다 → 코드 일부만
+        listing, win = fit_code(cfg, d, 7000, focus)
+        if focus:
+            range_note = f"문제 범위: L{focus[0]}-L{focus[1]} 부분에서 내세요 (필요하면 연결된 다른 부분도 참고).\n"
+        elif win:
+            range_note = f"아래에 보낸 L{win[0]}-L{win[1]} 부분에서 학생이 꼭 이해해야 할 핵심을 골라 내세요.\n"
+        else:
+            range_note = "코드 전체에서 학생이 꼭 이해해야 할 핵심 부분을 골라 내세요.\n"
+        self._js("onAiScope", scope_note(win))
         system = (QUIZ_COMMON.format(level=level, level_desc=LEVELS.get(level, LEVELS["초급"]), range_note=range_note,
                                      prev=" / ".join(x[:80] for x in prev if x) or "(없음)")
                   + (PLC_NOTE if is_lad else "") + QUIZ_KINDS[fmt] + "\nJSON 객체 하나만 출력하세요."
-                  + f"\n\n코드 제목: {d['title']}\n언어: {lang or '자동'}\n코드 목록:\n{numbered(d['content'])}")
+                  + f"\n\n코드 제목: {d['title']}\n언어: {lang or '자동'}\n{listing}")
         msgs = [{"role": "user", "content": "이 코드로 문제를 하나 만들어 주세요."}]
         err, data = "", None
         for _ in range(3):
-            out = "".join(stream_ai(cfg, system, msgs, json_mode=True))
+            try:
+                out = "".join(stream_ai(cfg, system, msgs, json_mode=True))
+            except RuntimeError as e:          # Ollama가 같은 토큰 반복으로 중단 등 → 처음부터 다시
+                err, msgs = f"AI 응답 중단 ({e})", msgs[:1]
+                continue
             try:
                 data = parse_json(out)
                 err = self._check_quiz(fmt, data, d)
@@ -1329,6 +1489,167 @@ class Api:
             c.execute("UPDATE quiz SET data=? WHERE id=?", (json.dumps(data, ensure_ascii=False), qid))
         return True
 
+    def quiz_hint(self, qid, level=None):
+        """새 힌트 하나를 만들어 문제 기록(data.hints: [{t, lv}])에 붙인다. 이미 준 힌트와 다른 관점으로, 정답은 말하지 않게.
+        level: 화면 상단 난이도 — 힌트 설명의 쉬운 정도. 같은 난이도의 힌트끼리 순서를 센다."""
+        try:
+            with db() as c:
+                r = c.execute("SELECT * FROM quiz WHERE id=?", (qid,)).fetchone()
+            if not r:
+                return {"error": "문제를 찾을 수 없습니다"}
+            q = self._quiz_row(r)
+            data, cfg, d = q["data"], load_cfg(), self._doc(q["doc_id"])
+            level = level if level in HINT_LEVELS else (q.get("level") if q.get("level") in HINT_LEVELS else "초급")
+            allh = [h if isinstance(h, dict) else {"t": h, "lv": ""} for h in data.get("hints") or []]
+            hints = [h["t"] for h in allh if h["lv"] in (level, "")]       # 이 난이도에서 이미 준 힌트
+            f = data.get("fmt")
+            # AI에게만 보여 주는 정답 (힌트에 새지 않게 하려고)
+            if f == "choice":
+                ch = data.get("choices") or []
+                ans = ch[data["answer"]] if isinstance(data.get("answer"), int) and data["answer"] < len(ch) else ""
+                leak, exact = ans, False
+                secret = f"정답 보기: {data.get('answer', 0) + 1 if isinstance(data.get('answer'), int) else ''}번 {ans}"
+            elif f == "predict_ladder":
+                leak, exact = "", False
+                secret = "정답: " + ", ".join(f"{k}={'ON' if v else 'OFF'}" for k, v in (data.get("truth") or {}).items())
+            else:
+                exact = f in ("predict_py", "predict_code")
+                leak = data.get("answer") if exact else ""
+                secret = f"정답: {data.get('answer', '')}"
+            angles = HINT_ANGLES.get(f) or HINT_ANGLES["predict" if f in ("predict_py", "predict_code") else "short"]
+            angle = (angles[len(hints)] if len(hints) < len(angles)
+                     else random.choice(angles) + " — 앞 힌트들과 다른 부분·다른 예로")
+            user = (f"문제: {data.get('question', '')}\n"
+                    + ("보기:\n" + "\n".join(f"{i + 1}. {c}" for i, c in enumerate(data.get("choices") or [])) + "\n" if data.get("choices") else "")
+                    + (f"예제 프로그램:\n{data['program']}\n" if data.get("program") else "")
+                    + (f"시나리오: {json.dumps(data.get('steps'), ensure_ascii=False)}\n물을 디바이스: {', '.join(data.get('ask') or [])}\n" if data.get("steps") else "")
+                    + f"\n[학생에게 비밀] {secret}\n해설: {data.get('explanation', '')}\n\n"
+                    + ("이미 준 힌트:\n" + "\n".join(f"{i + 1}. {h}" for i, h in enumerate(hints)) + "\n\n" if hints else "")
+                    + f"{len(hints) + 1}번째 힌트를 주세요.\n이번 힌트의 관점: {angle}\n{HINT_STYLE[level]}")
+            system = HINT_SYSTEM + f"\n학생 수준({level}): {HINT_LEVELS[level]}\n" + (PLC_NOTE if d and d["kind"] == "ladder" else "")
+            if d:
+                focus = q.get("focus") or next(iter(data.get("refs") or []), None)
+                listing, win = fit_code(cfg, d, len(system) + len(user), focus, 1024)
+                system += f"\n\n코드 제목: {d['title']}\n{listing}"
+            msgs, hint, short = [{"role": "user", "content": user}], "", ""
+            for _ in range(3):
+                try:
+                    out = "".join(stream_ai(cfg, system, msgs, json_mode=True, temperature=0.8))
+                    hint = str(parse_json(out).get("hint") or "").strip()
+                except Exception:          # 중단·JSON 오류 → 다시
+                    hint = ""
+                    continue
+                hint = re.sub(r"\[\[(\d+)(?:\s*-\s*L?(\d+))?\]\]", lambda m: f"[[L{m[1]}" + (f"-{m[2]}]]" if m[2] else "]]"), hint)
+                bad = ("힌트가 비어 있습니다" if not hint
+                       else "힌트에 정답이 그대로 들어 있습니다" if hint_leaks(hint, leak, exact)
+                       else "앞서 준 힌트와 거의 같습니다. 이번 관점에 맞춰 다른 내용으로"
+                       if any(difflib.SequenceMatcher(None, hint, h).ratio() > 0.6 for h in hints)
+                       else f"{level} 학생에게는 너무 짧습니다. {HINT_STYLE[level]}" if len(hint) < HINT_MIN.get(level, 0) else "")
+                if not bad:
+                    break
+                msgs = msgs[:1] + [{"role": "assistant", "content": out[:3000]},
+                                   {"role": "user", "content": f"{bad}. 정답을 말하지 않는 힌트로 다시 JSON 하나만 출력하세요."}]
+                if bad.endswith(HINT_STYLE[level]):
+                    short = hint       # 짧기만 한 힌트는 끝내 못 고치면 그대로 쓴다
+                hint = ""
+            hint = hint or short
+            if not hint:
+                return {"error": "AI가 힌트를 만들지 못했습니다. 다시 눌러 보세요."}
+            # 그 사이 다른 힌트가 붙었을 수 있으니 최신 기록에 덧붙인다
+            with db() as c:
+                cur = json.loads(c.execute("SELECT data FROM quiz WHERE id=?", (qid,)).fetchone()[0] or "{}")
+                cur["hints"] = (cur.get("hints") or []) + [{"t": hint, "lv": level}]
+                c.execute("UPDATE quiz SET data=? WHERE id=?", (json.dumps(cur, ensure_ascii=False), qid))
+            return {"hint": hint, "hints": cur["hints"]}
+        except Exception as e:
+            return {"error": f"{type(e).__name__}: {e}"}
+
+    def quiz_ask(self, cid, qid, question, level=None, mine=None):
+        """문제 카드 안에서 이어서 묻기. 답은 onQzChunk/onQzDone/onQzError(cid, …)로 흘려보내고 data.chat에 쌓는다.
+        mine: 화면의 학생 답 {answer, correct, feedback} (복습 중에는 원래 기록과 다를 수 있어서)."""
+        self._stops[cid] = False
+        threading.Thread(target=self._run_quiz_ask, args=(cid, qid, question, level, mine), daemon=True).start()
+        return cid
+
+    def _run_quiz_ask(self, cid, qid, question, level, mine):
+        try:
+            with db() as c:
+                r = c.execute("SELECT * FROM quiz WHERE id=?", (qid,)).fetchone()
+            if not r:
+                raise ValueError("문제를 찾을 수 없습니다")
+            q = self._quiz_row(r)
+            data, cfg, d = q["data"], load_cfg(), self._doc(q["doc_id"])
+            level = level if level in LEVELS else "초급"
+            mine = mine or {"answer": q.get("answer"), "correct": q.get("correct"), "feedback": q.get("feedback")}
+            f, ans = data.get("fmt"), data.get("answer")
+            if f == "choice" and isinstance(ans, int):
+                ans = f"{ans + 1}번 {(data.get('choices') or [''] * (ans + 1))[ans]}"
+                my = mine.get("answer")
+                my = f"{int(my) + 1}번 {data['choices'][int(my)]}" if str(my).isdigit() and int(my) < len(data["choices"]) else my
+            elif f == "predict_ladder":
+                ans = ", ".join(f"{k}={'ON' if v else 'OFF'}" for k, v in (data.get("truth") or {}).items())
+                my = mine.get("answer")
+            else:
+                my = mine.get("answer")
+            hints = [h["t"] if isinstance(h, dict) else h for h in data.get("hints") or []]
+            info = (f"[학생이 방금 푼 문제]\n문제: {data.get('question', '')}\n"
+                    + ("보기:\n" + "\n".join(f"{i + 1}. {c}" for i, c in enumerate(data.get("choices") or [])) + "\n" if data.get("choices") else "")
+                    + (f"예제 프로그램:\n{data['program']}\n" if data.get("program") else "")
+                    + (f"시나리오: {json.dumps(data.get('steps'), ensure_ascii=False)}\n" if data.get("steps") else "")
+                    + f"정답: {ans}\n해설: {data.get('explanation', '')}\n"
+                    + f"학생 답: {my} ({'정답' if mine.get('correct') else '오답'})\n"
+                    + (f"채점 피드백: {mine['feedback']}\n" if mine.get("feedback") else "")
+                    + ("학생이 본 힌트: " + " / ".join(hints) + "\n" if hints else ""))
+            system = (f"당신은 프로그래밍을 공부하는 학생이 코드를 이해하도록 돕는 한국어 코드 튜터입니다.\n"
+                      f"학생 수준({level}): {LEVELS[level]}\n"
+                      "학생은 아래 문제를 풀고 나서 그 문제에 대해 묻고 있습니다. 학생 답의 어디가 맞고 어디가 틀렸는지, "
+                      "왜 그런 결과가 되는지 코드를 따라가며 설명하세요. 코드 위치는 [[L시작-끝]] 형식으로 표시하세요 (줄 번호는 코드 목록 왼쪽 번호 그대로).\n"
+                      + (PLC_NOTE if d and d["kind"] == "ladder" else "") + "\n" + info)
+            local = is_local(cfg)
+            msgs = []
+            for x in (data.get("chat") or [])[-2 if local else -6:]:
+                msgs += [{"role": "user", "content": x["q"]}, {"role": "assistant", "content": x["a"][:1500] if local else x["a"]}]
+            msgs.append({"role": "user", "content": question})
+            if d:
+                focus = q.get("focus") or next(iter(data.get("refs") or []), None)
+                listing, win = fit_code(cfg, d, len(system) + sum(len(m["content"]) for m in msgs), focus, 3072)
+                system += f"\n코드 제목: {d['title']}\n{listing}"
+                self._js("onAiScope", scope_note(win))
+            parts, buf, last = [], [], time.time()
+            for piece in stream_ai(cfg, system, msgs):
+                if self._stops.get(cid):
+                    parts.append("\n\n(중단됨)")
+                    buf.append("\n\n(중단됨)")
+                    break
+                if not piece:
+                    continue
+                parts.append(piece)
+                buf.append(piece)
+                if time.time() - last > 0.05:
+                    self._js("onQzChunk", cid, "".join(buf))
+                    buf, last = [], time.time()
+            if buf:
+                self._js("onQzChunk", cid, "".join(buf))
+            item = {"q": question, "a": "".join(parts).strip(), "at": time.time()}
+            with db() as c:       # 최신 기록에 덧붙인다 (그 사이 힌트 등이 붙었을 수 있음)
+                cur = json.loads(c.execute("SELECT data FROM quiz WHERE id=?", (qid,)).fetchone()[0] or "{}")
+                cur["chat"] = (cur.get("chat") or []) + [item]
+                c.execute("UPDATE quiz SET data=? WHERE id=?", (json.dumps(cur, ensure_ascii=False), qid))
+            self._js("onQzDone", cid, cur["chat"])
+        except Exception as e:
+            self._js("onQzError", cid, f"{type(e).__name__}: {e}")
+        finally:
+            self._stops.pop(cid, None)
+
+    def quiz_chat_remove(self, qid, i):
+        with db() as c:
+            cur = json.loads(c.execute("SELECT data FROM quiz WHERE id=?", (qid,)).fetchone()[0] or "{}")
+            ch = cur.get("chat") or []
+            if 0 <= i < len(ch):
+                ch.pop(i)
+                c.execute("UPDATE quiz SET data=? WHERE id=?", (json.dumps(cur, ensure_ascii=False), qid))
+        return ch
+
     def quiz_delete(self, qid):
         with db() as c:
             c.execute("DELETE FROM quiz WHERE id=?", (qid,))
@@ -1368,11 +1689,21 @@ class Api:
         cfg = load_cfg()
         d = self._doc(q["doc_id"])
         data = q["data"]
-        system = GRADE_SYSTEM + (f"\n\n코드 제목: {d['title']}\n코드 목록:\n{numbered(d['content'])}" if d else "")
         user = (f"문제: {data.get('question', '')}\n"
                 + (f"예제 프로그램:\n{data['program']}\n" if data.get("program") else "")
                 + f"모범 답안: {data.get('answer', '')}\n해설: {data.get('explanation', '')}\n\n학생 답: {answer}")
-        out = "".join(stream_ai(cfg, system, [{"role": "user", "content": user}], json_mode=True))
+        system = GRADE_SYSTEM
+        if d:
+            focus = q.get("focus") or next(iter(data.get("refs") or []), None)
+            listing, win = fit_code(cfg, d, len(GRADE_SYSTEM) + len(user), focus, 1024)
+            system += f"\n\n코드 제목: {d['title']}\n{listing}"
+        for i in range(2):
+            try:
+                out = "".join(stream_ai(cfg, system, [{"role": "user", "content": user}], json_mode=True))
+                break
+            except RuntimeError:            # 로컬 모델이 반복하다 중단 등 → 한 번 더
+                if i:
+                    raise
         res = parse_json(out)
         c = res.get("correct")
         if isinstance(c, str):
@@ -1461,6 +1792,7 @@ class Api:
             c[k] = ""
         c["secrets"] = keystore.status()
         c["keystore"] = keystore.available()
+        c["ai_local"] = is_local(c)
         return c
 
     def set_config(self, cfg):

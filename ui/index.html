@@ -199,6 +199,16 @@ body.ctrl .sym{cursor:pointer;text-decoration:underline;text-underline-offset:3p
 .qz-h .kd.pr{border-color:#b48ead;color:#d3a6cf} .qz-h .cc{color:#ebcb8b} .qz-h .sp{flex:1}
 .qz-q{padding:9px 12px 4px;font-weight:600;white-space:pre-wrap}
 .qz-b{padding:4px 12px 10px}
+.qz-hint{margin:4px 0;padding:6px 10px;border-left:3px solid #ebcb8b;background:#2a2720;border-radius:0 5px 5px 0}
+.qz-hint b{color:#ebcb8b;margin-right:6px;font-size:11.5px} .qz-hint>div{display:inline}
+.qz-chat{margin-top:10px;border-top:1px dashed var(--b);padding-top:8px}
+.qz-chat .cq{display:flex;gap:8px;align-items:flex-start;margin:8px 0 4px;padding:6px 10px;background:#243246;border-radius:6px;white-space:pre-wrap}
+.qz-chat .cq b{color:#88c0d0;font-size:11.5px;white-space:nowrap;line-height:1.6} .qz-chat .cq span{flex:1}
+.qz-chat .cq .x{cursor:pointer;color:var(--m);visibility:visible} .qz-chat .cq .x:hover{color:var(--tx,#ddd)}
+.qz-chat .ca{padding:2px 4px 6px}
+.qz-chat .cin{display:flex;gap:6px;align-items:flex-end;margin-top:6px}
+.qz-chat .cin textarea{flex:1;min-height:38px} .qz-chat .sug{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.qz-chat .sug button{font-size:11.5px;padding:2px 8px}
 .qz-ch{display:block;width:100%;text-align:left;margin:5px 0;padding:6px 10px;white-space:normal;line-height:1.45}
 .qz-ch b{color:var(--m);margin-right:6px}
 .qz-ch.right{background:#1f4a33;border-color:var(--on)} .qz-ch.wrong{background:#4a2326;border-color:var(--off)}
@@ -296,6 +306,7 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
   <span class="sp"></span>
   <button id="bModviz" title="ModViz 열기 — 설치된 라이브러리·모듈 구조 탐색 (이미 열려 있으면 그 창을 앞으로)">ModViz</button>
   <span class="badge" id="model"></span>
+  <span class="badge" id="aiScope" hidden title="마지막 AI 요청에 보낸 코드 범위 — 로컬 모델은 문맥 크기에 맞춰 일부만 보냅니다. 줄 번호를 드래그해 범위를 정하면 그 둘레를 보냅니다."></span>
   <button id="bCfg">설정</button>
 </header>
 <main>
@@ -382,6 +393,8 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
   <label data-p="openai">API URL <input name="openai_url"></label>
   <label data-p="openai">API 키 <span class="mrow"><input name="openai_key" type="password" autocomplete="off" spellcheck="false" style="flex:1;min-width:0"><button class="kclr" data-clr="openai_key" title="저장된 키를 자격 증명 관리자에서 삭제">삭제</button></span></label>
   <div class="lrow" data-p="openai"><span></span><span class="merr" data-kst="openai_key"></span></div>
+  <label data-p="openai" title="로컬이면 코드를 문맥 크기에 맞춰 일부만 보내고 이전 대화도 짧게 보냅니다">실행 위치 <select name="openai_mode"><option value="auto">자동 (주소로 판단)</option><option value="local">로컬 (LM Studio 등)</option><option value="cloud">클라우드</option></select></label>
+  <label data-p="openai" title="실행 위치가 로컬일 때만 씁니다">로컬 문맥 크기(토큰) <input name="openai_ctx" type="number"></label>
   <div class="lrow">모델 <span class="mrow"><input id="mFind" placeholder="검색"><select id="mSel"></select><button id="mRef" title="목록 새로고침">↻</button></span></div>
   <div class="lrow"><span></span><span id="mErr" class="merr"></span></div>
   <hr>
@@ -434,7 +447,8 @@ window.addEventListener('pywebviewready',async()=>{
   try{Object.assign(LAY,(await A.get_config()).layout||{})}catch{}
   applyLayout(); await showModel(); await loadDocs(); refreshRevCount();
 });
-async function showModel(){const c=await A.get_config();$('#model').textContent=c.provider==='ollama'?`Ollama · ${c.ollama_model}`:c.provider==='gemini'?`Gemini · ${c.gemini_model}`:`OpenAI 호환 · ${c.openai_model}`}
+async function showModel(){const c=await A.get_config();$('#model').textContent=(c.provider==='ollama'?`Ollama · ${c.ollama_model}`:c.provider==='gemini'?`Gemini · ${c.gemini_model}`:`OpenAI 호환 · ${c.openai_model}`)+(c.ai_local?' · 로컬':' · 클라우드');$('#aiScope').hidden=true}
+window.onAiScope=t=>{const e=$('#aiScope');e.textContent=t;e.hidden=!t};
 
 /* ---------- 레이아웃 (패널 너비 조절) ---------- */
 const LAY_DEF={left:250,right:480,ab:50,abPdf:45,wrap:true,hl:'#ffc83c',sel:'#5aa9ff',hlk:1}, LAY={...LAY_DEF};
@@ -1689,6 +1703,11 @@ function quizCard(q,mode,opt={}){
         (L.busy?`<span class="spin"></span><span class="badge">${f==='predict_py'?'확인 중…':'AI 채점 중…'}</span>`:'')+'</div>';
     }
   }
+  // 힌트: 누를 때마다 다음 힌트 (저장된 게 남아 있으면 바로, 다 봤으면 AI가 새로 만듦). 상단 난이도별로 따로
+  const HS=qzHints(d), HN=Math.min((L.hn||{})[$('#level').value]||0,HS.length);
+  let hb=HS.slice(0,HN).map((h,i)=>`<div class="qz-hint"><b>힌트 ${i+1}</b><div>${md(h)}</div></div>`).join('');
+  if(!done) hb+=`<div class="row"><button data-qa="hint"${L.hintBusy?' disabled':''} title="누를 때마다 다른 힌트가 나옵니다 (정답은 알려 주지 않음)">💡 ${HN?'다른 힌트':'힌트'}</button>`+(L.hintBusy?'<span class="spin"></span><span class="badge">힌트 만드는 중…</span>':'')+'</div>';
+  b=hb+b;
   let r='';
   if(done){
     r+=`<div class="res ${R.correct?'ok':'bad'}">${R.correct?'정답입니다 ✓':'아쉽네요 ✗'}${!R.correct&&mode==='doc'&&q.in_review?' — 복습 노트에 넣었습니다':''}</div>`;
@@ -1701,7 +1720,9 @@ function quizCard(q,mode,opt={}){
     r+='<div class="row">'+(d.refs&&d.refs.length?'<button data-qa="refs">관련 코드 보기</button>':'')+
       (f==='predict_py'?'<button data-qa="trace">실행 추적으로 따라가기</button>':'')+
       (f==='predict_ladder'?'<button data-qa="replay" title="시나리오를 시뮬레이터에서 실제 시간대로 재생">시뮬레이터로 재생</button>':'')+
-      (mode==='doc'?`<button data-qa="rev">${q.in_review?'복습 빼기':'복습에 추가'}</button><button data-qa="ask">AI에게 더 묻기</button>`:'')+'</div>';
+      (mode==='doc'?`<button data-qa="rev">${q.in_review?'복습 빼기':'복습에 추가'}</button>`:'')+
+      (L.chatOpen||(d.chat||[]).length?'':'<button data-qa="ask">AI에게 더 묻기</button>')+'</div>';
+    r+=qzChat(q,L);
     r+=opt.after||'';
   }
   const head=`<div class="qz-h"><span class="kd${f.startsWith('predict')?' pr':''}">${QZ_KIND[f]||'퀴즈'}</span><span class="cc">#${esc(d.concept||'')}</span>`+
@@ -1709,6 +1730,43 @@ function quizCard(q,mode,opt={}){
     (mode==='doc'?'<b class="x" data-qa="del" title="이 문제 삭제" style="visibility:visible">✕</b>':'')+'</div>';
   return `<div class="qz${done?(R.correct?' ok':' bad'):''}" data-qid="${q.id}" data-mode="${mode}"${opt.rid?` data-rid="${opt.rid}"`:''}>${head}${opt.top||''}<div class="qz-q">${inline(d.question)}</div><div class="qz-b">${b}${r}</div></div>`;
 }
+// 문제 카드 안의 대화 — 이 문제에 대해 이어서 묻고 답하기 (data.chat에 저장)
+const QZ_SUG=['왜 이런 결과가 나오는지 코드를 따라가며 자세히 설명해줘','내 답의 어디가 틀렸는지 알려줘','비슷한 예를 하나 더 보여줘'];
+function qzChat(q,L){
+  const ch=q.data.chat||[]; if(!L.chatOpen&&!ch.length&&!L.live) return '';
+  let h='<div class="qz-chat">'+ch.map((x,i)=>`<div class="cq"><b>질문</b><span>${esc(x.q)}</span>${L.live?'':`<b class="x" data-qa="chat-del" data-i="${i}" title="이 질문과 답 지우기">✕</b>`}</div><div class="ca">${md(x.a)}</div>`).join('');
+  if(L.live) h+=`<div class="cq"><b>질문</b><span>${esc(L.live.q)}</span></div><div class="ca qz-live">${L.live.a?md(L.live.a):'<span class="spin"></span><span class="badge">답변 중… (로컬 모델은 1분쯤 걸릴 수 있습니다)</span>'}</div>`;
+  h+=`<div class="cin"><textarea data-qa="chat-text" rows="2" placeholder="이 문제에 대해 더 물어보세요 (Enter 보내기 · Shift+Enter 줄바꿈)" spellcheck="false"${L.live?' disabled':''}>${esc(L.chatText||'')}</textarea>`+
+    (L.live?'<button data-qa="chat-stop">중지</button>':'<button class="pri" data-qa="chat-send">질문</button>')+'</div>';
+  if(!ch.length&&!L.live) h+='<div class="sug">'+QZ_SUG.map(s=>`<button data-qa="chat-sug">${esc(s)}</button>`).join('')+'</div>';
+  return h+'</div>';
+}
+const QZ_CID={};   // 진행 중인 카드 대화: cid → {q, mode}
+async function qzAsk(q,mode,text){
+  const L=qzState(q,mode); text=(text||'').trim(); if(!text||L.live) return;
+  const cid='qc'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  L.live={q:text,a:'',cid}; L.chatText=''; QZ_CID[cid]={q,mode};
+  rerenderQuiz(q,mode); qzScrollLive(q,mode);
+  const R=L.result; await A.quiz_ask(cid,q.id,text,$('#level').value,R?{answer:R.answer,correct:R.correct,feedback:R.feedback}:null);
+}
+function qzCard(q,mode){return document.querySelector(`${mode==='rev'?'#rvBody':'#qzList'} .qz[data-qid="${q.id}"]`)}
+function qzScrollLive(q,mode){const c=qzCard(q,mode),e=c&&c.querySelector('.qz-live'),box=c&&c.closest('#qzList,#rvBody');if(e&&box)box.scrollTop+=e.getBoundingClientRect().bottom-box.getBoundingClientRect().bottom+12}
+window.onQzChunk=(cid,t)=>{
+  const o=QZ_CID[cid]; if(!o) return; const L=qzState(o.q,o.mode); if(!L.live||L.live.cid!==cid) return;
+  L.live.a+=t; const c=qzCard(o.q,o.mode), e=c&&c.querySelector('.qz-live'); if(!e) return;
+  const box=c.closest('#qzList,#rvBody'), atEnd=box&&box.scrollHeight-box.scrollTop-box.clientHeight<80;
+  e.innerHTML=md(L.live.a); if(atEnd) box.scrollTop=box.scrollHeight;
+};
+window.onQzDone=(cid,chat)=>{
+  const o=QZ_CID[cid]; if(!o) return; delete QZ_CID[cid];
+  const L=qzState(o.q,o.mode); o.q.data.chat=chat; L.live=null; rerenderQuiz(o.q,o.mode);
+  const c=qzCard(o.q,o.mode); c&&c.querySelector('textarea[data-qa="chat-text"]')?.focus();
+};
+window.onQzError=(cid,m)=>{
+  const o=QZ_CID[cid]; if(!o) return; delete QZ_CID[cid];
+  const L=qzState(o.q,o.mode); L.chatText=L.live?L.live.q:''; L.live=null; rerenderQuiz(o.q,o.mode); alert('AI 오류\n'+m);
+};
+const qzHints=d=>(d.hints||[]).filter(h=>typeof h==='string'||h.lv===$('#level').value).map(h=>typeof h==='string'?h:h.t);
 function findQuiz(id,mode){
   if(mode==='rev'){const it=(S.rev.items||[]).find(i=>i.quiz&&i.quiz.id===id);return it?it.quiz:null}
   return S.quizzes.find(x=>x.id===id);
@@ -1752,11 +1810,6 @@ async function submitQuiz(q,mode,answer,correct){
   rerenderQuiz(q,mode);
   if(!r.correct&&S.doc&&S.doc.id===q.doc_id&&q.data.refs&&q.data.refs.length) markRefs(q.data.refs);   // 틀리면 관련 코드 표시
 }
-function quizAnswerText(d){
-  if(d.fmt==='choice') return d.choices[d.answer];
-  if(d.fmt==='predict_ladder') return d.ask.map(k=>`${k}=${d.truth&&d.truth[k]?'ON':'OFF'}`).join(', ');
-  return d.answer;
-}
 async function quizEvent(e){
   const ref=e.target.closest('a.ref');
   if(ref){const rc=e.target.closest('[data-rid]'),it=rc?revItem(rc.dataset.rid):null;await showDocRefs(it?it.doc_id:null,[[+ref.dataset.a,+ref.dataset.b]]);return}
@@ -1764,6 +1817,15 @@ async function quizEvent(e){
   const mode=card.dataset.mode, q=findQuiz(card.dataset.qid,mode); if(!q) return;
   const L=qzState(q,mode), d=q.data, act=t.dataset.qa;
   if(act==='choice'){const i=+t.dataset.i;await submitQuiz(q,mode,String(i),i===d.answer);return}
+  if(act==='hint'){
+    const lv=$('#level').value, hs=qzHints(d), hn=L.hn??={}, n=Math.min(hn[lv]||0,hs.length); if(L.hintBusy) return;
+    if(n<hs.length){hn[lv]=n+1;rerenderQuiz(q,mode);return}
+    L.hintBusy=true; rerenderQuiz(q,mode);
+    let r; try{r=await A.quiz_hint(q.id,lv)}catch(e){r={error:String(e)}}
+    L.hintBusy=false;
+    if(r.error){rerenderQuiz(q,mode);alert('힌트를 만들지 못했습니다\n'+r.error);return}
+    d.hints=r.hints; hn[lv]=qzHints(d).length; rerenderQuiz(q,mode); return;
+  }
   if(act==='pick'){L.pick={...(L.pick||{}),[t.dataset.dev]:+t.dataset.v};rerenderQuiz(q,mode);return}
   if(act==='submit-ladder'){
     const p=L.pick||{}; if(d.ask.some(k=>p[k]===undefined)){toast('모든 디바이스의 ON/OFF를 골라 주세요');return}
@@ -1786,15 +1848,19 @@ async function quizEvent(e){
   if(act==='trace'){await traceStart(d.program,true);return}
   if(act==='replay'){if(!S.doc||S.doc.id!==q.doc_id) await openDoc(q.doc_id); simReplay(d); return}
   if(act==='ask'){
-    setRt('chat'); S.replyTo=null; S.sel=null; renderTree(); renderChat();
-    $('#q').value=`방금 푼 문제를 더 자세히 설명해줘. 왜 그런 결과가 되는지 코드를 따라가며 알려줘.\n문제: ${d.question}${d.program?'\n프로그램:\n'+d.program:''}\n정답: ${quizAnswerText(d)}`;
-    if(q.focus){S.focus=q.focus;markFocus()} renderCtx(); $('#q').focus(); return;
+    L.chatOpen=true; rerenderQuiz(q,mode);
+    const c=qzCard(q,mode), ta=c&&c.querySelector('textarea[data-qa="chat-text"]'); if(ta){ta.focus();ta.scrollIntoView({block:'nearest'})} return;
   }
+  if(act==='chat-send'){await qzAsk(q,mode,card.querySelector('textarea[data-qa="chat-text"]').value);return}
+  if(act==='chat-sug'){await qzAsk(q,mode,t.textContent);return}
+  if(act==='chat-stop'){if(L.live) A.stop(L.live.cid);return}
+  if(act==='chat-del'){d.chat=await A.quiz_chat_remove(q.id,+t.dataset.i);rerenderQuiz(q,mode);return}
 }
 ['#qzList','#rvBody'].forEach(sel=>{
   const el=$(sel);
   el.addEventListener('click',quizEvent);
-  el.addEventListener('input',e=>{const ta=e.target.closest('textarea[data-qa="text"]');if(!ta)return;const c=ta.closest('.qz'),q=findQuiz(c.dataset.qid,c.dataset.mode);if(q)qzState(q,c.dataset.mode).text=ta.value});
+  el.addEventListener('input',e=>{const ta=e.target.closest('textarea[data-qa="text"],textarea[data-qa="chat-text"]');if(!ta)return;const c=ta.closest('.qz'),q=findQuiz(c.dataset.qid,c.dataset.mode);if(q)qzState(q,c.dataset.mode)[ta.dataset.qa==='text'?'text':'chatText']=ta.value});
+  el.addEventListener('keydown',e=>{const ta=e.target.closest('textarea[data-qa="chat-text"]');if(ta&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();ta.closest('.qz').querySelector('[data-qa="chat-send"]')?.click()}});
   el.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.ctrlKey){const ta=e.target.closest('textarea[data-qa="text"]');if(ta){e.preventDefault();ta.closest('.qz').querySelector('[data-qa="submit-text"]')?.click()}}});
 });
 
@@ -1842,6 +1908,7 @@ function revCard(it){
   else b=`<div class="ex">${md(x.answer)}</div>`+(S.rev.graded?gradedHtml():`<div class="lbl" style="margin-top:8px">얼마나 기억났나요?</div><div class="rv-grade"><button class="g0" data-rv="g" data-r="again">모름</button><button class="g1" data-rv="g" data-r="hard">헷갈림</button><button class="g2" data-rv="g" data-r="good">기억남</button></div>`);
   return `<div class="qz" data-rid="${it.id}"><div class="qz-h"><span class="kd">질문 복습</span><span class="cc">#${esc(x.category||'')}</span>${x.focus?`<span>L${x.focus[0]}–${x.focus[1]}</span>`:''}<span class="sp"></span></div>${top}<div class="qz-q">${esc(qText(x))}</div><div class="qz-b">${b}</div></div>`;
 }
+$('#level').addEventListener('change',()=>{if(S.rt==='quiz')renderQuiz();else if(S.rt==='rev')renderReview()});   // 힌트를 그 난이도 것으로
 function renderReview(){
   const R=S.rev, items=R.items||[], now=R.now||Date.now()/1000, due=items.filter(i=>i.due<=now);
   $('#rvHead').innerHTML=`<span class="big">오늘 복습 ${due.length}개</span><span class="badge">전체 ${items.length}개</span><span class="sp"></span>${items.length?boxesHtml():''}<button data-rv="reload" title="새로고침">↻</button>`;
