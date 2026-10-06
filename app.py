@@ -261,22 +261,95 @@ def _write_cfg_file(d):
     CFG_PATH.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+# ---------- AI 정보 공유 (ModViz) ----------
+# API 키·서버 주소·공급자별 모델은 ModViz와 한곳에 둔다: 키는 자격 증명 관리자의 'ModViz' 항목(keystore),
+# 주소·모델은 ~/.modviz/config.json의 providers. 어느 쪽에서 바꿔도 둘 다 같은 값을 쓴다.
+# 지금 쓰는 공급자(provider)와 Code Tutor 전용 값(num_ctx, 실행 위치 등)은 data/config.json에 따로.
+def _mv_default(pid):
+    return modviz.PROVIDERS[pid]["base"]
+
+
+def _migrate_shared(raw):
+    """한 번만: 예전 Code Tutor 전용 키를 공유 항목으로 옮기고, 주소·모델은 Code Tutor 쪽 선택으로 맞춘다."""
+    url = raw.get("openai_url", "")
+    keystore.migrate(url)
+    op = keystore.pid("openai_key", url)
+
+    def fn(c):
+        ps = c.setdefault("providers", {})
+        for pid, base, model in (("ollama", raw.get("ollama_url"), raw.get("ollama_model")),
+                                 ("gemini", None, raw.get("gemini_model")),
+                                 (op, url, raw.get("openai_model"))):
+            p = ps.setdefault(pid, {})
+            if base and base.rstrip("/") != _mv_default(pid):
+                p["base"] = base.rstrip("/")
+            if model:
+                p["model"] = model
+    modviz.update_config(fn)
+    _write_cfg_file({**raw, "ai_shared": True})
+
+
+def _overlay_shared(cfg):
+    """ModViz와 같이 쓰는 주소·모델을 읽어 cfg에 덮는다."""
+    try:
+        ps = modviz.load_config().get("providers") or {}
+    except Exception:
+        return
+    o = ps.get("ollama") or {}
+    cfg["ollama_url"] = o.get("base") or _mv_default("ollama")
+    cfg["ollama_model"] = o.get("model") or cfg["ollama_model"]
+    cfg["gemini_model"] = (ps.get("gemini") or {}).get("model") or cfg["gemini_model"]
+    op = keystore.pid("openai_key", cfg["openai_url"])
+    x = ps.get(op) or {}
+    cfg["openai_url"] = x.get("base") or _mv_default(op)
+    cfg["openai_model"] = x.get("model") or cfg["openai_model"]
+
+
+def _push_shared(saved):
+    """설정 창에서 저장한 주소·모델을 ModViz 쪽에도 쓴다 (saved에 들어 있는 항목만)."""
+    def fn(c):
+        ps = c.setdefault("providers", {})
+
+        def base(pid, b):
+            p, b = ps.setdefault(pid, {}), str(b or "").strip().rstrip("/")
+            if b and b != _mv_default(pid):
+                p["base"] = b
+            else:
+                p.pop("base", None)
+        op = keystore.pid("openai_key", saved.get("openai_url") or load_cfg()["openai_url"])
+        if "ollama_url" in saved:
+            base("ollama", saved["ollama_url"])
+        if "openai_url" in saved:
+            base(op, saved["openai_url"])
+        for k, pid in (("ollama_model", "ollama"), ("gemini_model", "gemini"), ("openai_model", op)):
+            if saved.get(k):
+                ps.setdefault(pid, {})["model"] = saved[k]
+    modviz.update_config(fn)
+
+
 def load_cfg():
     """프로그램 안에서 쓰는 설정 (API 키 포함). 화면에는 Api.get_config()로 키를 뺀 것만 보낸다."""
     raw = _read_cfg_file()
+    url = raw.get("openai_url", "")
     leaked = {k: raw[k] for k in keystore.SECRETS if raw.get(k)}
     if leaked and keystore.available():     # 예전 버전이 평문으로 저장한 키 → 자격 증명 관리자로 옮기고 파일에서 지움
         try:
             for k, v in leaked.items():
-                if not keystore.stored(k):
-                    keystore.put(k, v)
+                if not keystore.stored(k, url):
+                    keystore.put(k, v, url)
             _write_cfg_file(raw)
             leaked = {}
         except Exception:
             pass                             # 옮기지 못하면 이번에는 파일 값을 그대로 씀
+    if not raw.get("ai_shared"):
+        try:
+            _migrate_shared(raw)
+        except Exception:
+            pass                             # 다음 실행 때 다시 시도
     cfg = {**DEFAULT_CFG, **raw}
+    _overlay_shared(cfg)
     for k in keystore.SECRETS:
-        cfg[k] = keystore.get(k)[0] or leaked.get(k, "")
+        cfg[k] = keystore.get(k, cfg["openai_url"])[0] or leaked.get(k, "")
     return cfg
 
 
@@ -1790,31 +1863,39 @@ class Api:
         c = load_cfg()
         for k in keystore.SECRETS:
             c[k] = ""
-        c["secrets"] = keystore.status()
+        c["secrets"] = keystore.status(c["openai_url"])
         c["keystore"] = keystore.available()
         c["ai_local"] = is_local(c)
         return c
 
     def set_config(self, cfg):
-        """키 칸이 비어 있으면 기존 키 유지, 값이 있으면 자격 증명 관리자에 저장, <키>_clear면 삭제."""
+        """키 칸이 비어 있으면 기존 키 유지, 값이 있으면 자격 증명 관리자에 저장, <키>_clear면 삭제.
+        키·주소·모델은 ModViz와 공유하는 곳에도 쓴다. key_url: 키를 지울 때 화면에 입력돼 있던 주소 (저장 안 함)."""
         cfg = dict(cfg or {})
+        url = cfg.pop("key_url", None) or cfg.get("openai_url") or load_cfg()["openai_url"]
         try:
             for k in keystore.SECRETS:
                 v, clear = cfg.pop(k, None), cfg.pop(k + "_clear", False)
                 if clear:
-                    keystore.delete(k)
+                    keystore.delete(k, url)
                 elif v and str(v).strip():
-                    keystore.put(k, str(v))
+                    keystore.put(k, str(v), url)
         except Exception as e:
             return {"error": f"API 키를 저장하지 못했습니다 — {e}"}
-        for k in ("secrets", "keystore"):
+        for k in ("secrets", "keystore", "ai_local"):
             cfg.pop(k, None)
         _write_cfg_file({**DEFAULT_CFG, **_read_cfg_file(), **cfg})
+        try:
+            _push_shared(cfg)
+        except Exception as e:
+            return {"error": f"ModViz와 공유하는 AI 설정을 저장하지 못했습니다 — {e}"}
         return self.get_config()
 
     def list_models(self, provider, cfg=None):
         """설정 창에 입력 중인 값(cfg)으로 제공자의 사용 가능 모델 목록을 받아온다. 키 칸이 비어 있으면 저장된 키 사용."""
         c = {**load_cfg(), **{k: v for k, v in (cfg or {}).items() if v or k not in keystore.SECRETS}}
+        if provider == "openai" and not (cfg or {}).get("openai_key"):    # 입력 중인 주소에 맞는 저장된 키
+            c["openai_key"] = keystore.get("openai_key", c["openai_url"])[0]
         try:
             if provider == "ollama":
                 d = _get(c["ollama_url"].rstrip("/") + "/api/tags")
