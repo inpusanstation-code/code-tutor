@@ -1430,6 +1430,17 @@ def build_ask(style, level, kind, title):
             "## 자주 하는 실수\n2~3개와 피하는 방법.")
 
 
+def build_follow(level, title, follow):
+    """해설을 읽은 학생의 후속 질문용 요청. follow = {base: 앞선 해설, qa: [{q, a}], q: 새 질문}"""
+    L = [f"[앞서 학생에게 보여 준 `{title}` 해설]\n{follow.get('base', '')[:12000]}"]
+    for x in (follow.get("qa") or [])[-4:]:
+        L.append(f"[학생의 이전 질문]\n{x.get('q', '')}\n[너의 이전 답변]\n{x.get('a', '')[:4000]}")
+    L.append(f"{_LEVEL_TEXT[level]}\n위 해설을 읽은 학생이 질문했다. 해설을 처음부터 다시 쓰지 말고 질문에만 답해줘. "
+             "필요하면 짧은 예제 코드(각 줄에 한국어 주석)를 곁들이고, 소스와 시그니처에 근거해 답하고 모르는 것은 모른다고 말해.\n"
+             f"학생의 질문: {follow.get('q', '').strip()}")
+    return "\n\n".join(L)
+
+
 def prompt_sig(obj, fallback=""):
     """프롬프트용 시그니처: _로 시작하는 내부용 기본값 인자를 뺀다."""
     try:
@@ -2145,7 +2156,7 @@ class Core:
         L.append(f"\n[자동 생성 호출 예시 — 시그니처 기준]\n```python\n{example_for(m)}\n```")
         return "\n".join(L)
 
-    def ai_prompt(self, mid=None, question="", style="learn", level="beginner"):
+    def ai_prompt(self, mid=None, question="", style="learn", level="beginner", follow=None):
         info = self._cur
         if info is None:
             raise RuntimeError("열린 모듈이 없습니다.")
@@ -2156,6 +2167,8 @@ class Core:
         else:
             m = self._get(mid)
             ctx, title, kind = self._member_ctx(m, info), m.qualname, m.kind
+        if follow:
+            return {"title": title, "prompt": ctx + "\n\n" + "─" * 30 + "\n" + build_follow(level, title, follow), "system": SYSTEM_PROMPT}
         ask = build_ask(style, level, kind, title)
         if question and question.strip():
             ask += f"\n\n마지막에 '## 추가 질문' 제목으로 학생의 질문에도 답해줘.\n학생의 질문: {question.strip()}"
@@ -2666,7 +2679,49 @@ class App:
         if PROVIDERS[pid]["needs_key"] and not r["key"]:
             raise AIError("API 키가 없습니다. [AI 설정]에서 키를 입력하세요.")
         tp = self._call("ai_prompt", mid, question, style, level)
-        title, prompt, system = tp["title"], tp["prompt"], tp.get("system") or SYSTEM_PROMPT
+        title = tp["title"]
+
+        def save(job):
+            self._history.setdefault(title, []).insert(0, {
+                "id": uuid.uuid4().hex[:8], "mid": mid, "qa": [],
+                "provider": pid, "label": PROVIDERS[pid]["label"], "model": model,
+                "style": AI_STYLES.get(style, ""), "level": AI_LEVELS.get(level, ""),
+                "text": job["text"], "at": time.strftime("%H:%M"),
+                "stopped": job["stop"].is_set(), "error": job["error"]})
+        return {"job": self._spawn(pid, model, r, tp, save), "title": title}
+
+    @_wrap
+    def ai_ask(self, pid, model, key, hid, question, level="beginner"):
+        """보고 있는 해설(key·hid)에 이어서 묻는다. 답은 그 해설 기록의 qa 목록에 붙는다."""
+        model, question = (model or "").strip(), (question or "").strip()
+        if not model:
+            raise AIError("모델을 선택하거나 입력하세요.")
+        if not question:
+            raise ValueError("질문을 입력하세요.")
+        ent = next((h for h in self._history.get(key, []) if h.get("id") == hid), None)
+        if ent is None:
+            raise ValueError("질문할 해설을 찾을 수 없습니다. 해설을 다시 생성하세요.")
+        r = self._prov(pid)
+        if PROVIDERS[pid]["needs_key"] and not r["key"]:
+            raise AIError("API 키가 없습니다. [AI 설정]에서 키를 입력하세요.")
+        tp = self._call("ai_prompt", ent.get("mid"), "", "learn", level,
+                        {"base": ent["text"], "qa": ent["qa"], "q": question})
+
+        def save(job):
+            ent["qa"].append({"q": question, "a": job["text"], "model": model, "at": time.strftime("%H:%M"),
+                              "stopped": job["stop"].is_set(), "error": job["error"]})
+        return {"job": self._spawn(pid, model, r, tp, save), "title": tp["title"]}
+
+    @_wrap
+    def ai_qa_remove(self, key, hid, qi):
+        ent = next((h for h in self._history.get(key, []) if h.get("id") == hid), None)
+        if ent and 0 <= qi < len(ent["qa"]):
+            ent["qa"].pop(qi)
+        return True
+
+    def _spawn(self, pid, model, r, tp, save):
+        """AI 스트리밍 작업을 스레드로 시작한다. 끝나면 글자가 있을 때 save(job)으로 기록."""
+        prompt, system = tp["prompt"], tp.get("system") or SYSTEM_PROMPT
         opts = {"num_ctx": ollama_ctx(system, prompt), "temperature": 0.4} if pid == "ollama" else {}
         job = {"text": "", "done": False, "error": None, "stop": threading.Event(),
                "lock": threading.Lock(), "started": time.time()}
@@ -2691,15 +2746,11 @@ class App:
             except BaseException as e:  # noqa: BLE001
                 job["error"] = str(e) if isinstance(e, AIError) else f"{type(e).__name__}: {e}"
             finally:
-                job["done"] = True
                 if job["text"].strip():
-                    self._history.setdefault(title, []).insert(0, {
-                        "provider": pid, "label": PROVIDERS[pid]["label"], "model": model,
-                        "style": AI_STYLES.get(style, ""), "level": AI_LEVELS.get(level, ""),
-                        "text": job["text"], "at": time.strftime("%H:%M"),
-                        "stopped": job["stop"].is_set(), "error": job["error"]})
+                    save(job)      # done보다 먼저 기록해야 화면이 바로 기록을 읽을 수 있다
+                job["done"] = True
         threading.Thread(target=run, daemon=True).start()
-        return {"job": jid, "title": title}
+        return jid
 
     @_wrap
     def ai_poll(self, jid, offset=0):
@@ -3171,7 +3222,18 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
 .hist{display:flex;gap:6px;padding:10px 24px 0;flex-wrap:wrap}
 .hist button{border:1px solid var(--line);background:transparent;border-radius:999px;padding:3px 10px;font-size:12px;color:var(--muted)}
 .hist button.on{border-color:var(--accent);color:var(--text)}
-#ai-body{flex:1;overflow:auto;padding:18px 28px 60px}
+#ai-body{flex:1;overflow:auto;padding:18px 28px 60px;max-width:none}
+.ai-head .icon{width:28px;height:28px}
+.ai-head .icon:disabled{opacity:.35}
+.ai-ask{display:flex;gap:8px;align-items:flex-end;padding:10px 24px 14px;border-top:1px solid var(--line);background:var(--panel)}
+.ai-ask[hidden]{display:none}
+.ai-ask textarea{flex:1;resize:none;min-height:38px;max-height:160px}
+.ai-ask .btn{height:38px}
+.qa{margin:1.8em 0 0;padding-top:1.2em;border-top:1px dashed var(--line)}
+.qa-q{display:flex;gap:10px;align-items:flex-start;background:var(--accent-soft);border-radius:var(--r-md);padding:8px 8px 8px 12px;margin-bottom:1em}
+.qa-q b{color:var(--accent);white-space:nowrap;line-height:28px}
+.qa-q .t{flex:1;white-space:pre-wrap;line-height:1.6;padding-top:2px}
+.qa-q .icon{width:28px;height:28px}
 .md{max-width:80ch;font-size:15px;line-height:1.75}
 .md h2{font-size:21px;margin:1.2em 0 .5em;letter-spacing:-.01em}
 .md h3{font-size:16.5px;margin:1.6em 0 .6em;padding-left:11px;border-left:3px solid var(--accent);line-height:1.35}
@@ -3219,6 +3281,7 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
 .toast.err{border-color:color-mix(in srgb,var(--err) 60%,transparent)}
 @keyframes tin{from{opacity:0;transform:translateY(6px)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media (max-width:1000px){.ai{grid-template-columns:260px minmax(0,1fr)}#ai-body{padding:16px 18px 48px}.ai-head,.ai-ask{padding-left:18px;padding-right:18px}}
 @media (max-width:1250px){.ov-hero{grid-template-columns:1fr}.two{grid-template-columns:1fr}.legend{grid-template-columns:repeat(3,minmax(0,1fr))}#openform{display:none}}
 </style>
 </head>
@@ -3342,9 +3405,10 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
             <div class="hint" style="margin-top:14px"><button class="linkbtn" id="ai-open-settings">API 키와 서버 주소 설정</button></div>
           </div>
           <div class="ai-out">
-            <div class="ai-head"><span class="tt" id="ai-title">아직 생성한 해설이 없습니다</span><span class="st" id="ai-status"></span><div class="spacer"></div><button class="btn sm ghost" id="ai-copy" disabled>Markdown 복사</button></div>
+            <div class="ai-head"><span class="tt" id="ai-title">아직 생성한 해설이 없습니다</span><span class="st" id="ai-status"></span><div class="spacer"></div><button class="btn sm ghost" id="ai-copy" disabled>Markdown 복사</button><button class="icon" id="ai-close" title="해설 닫기" disabled>✕</button></div>
             <div class="hist" id="ai-hist"></div>
             <div id="ai-body" class="md"></div>
+            <div class="ai-ask" id="ai-ask" hidden><textarea class="field" id="ai-askq" rows="1" placeholder="이 해설에 대해 더 묻기 (Enter: 보내기 · Shift+Enter: 줄바꿈)"></textarea><button class="btn primary" id="ai-asksend">질문</button></div>
           </div>
         </div>
       </div>
@@ -3375,7 +3439,7 @@ const S = {
   history: [], nodes: new Map(), detailCache: new Map(), pydoc: null, cheat: null,
   map: {focus: null, expanded: new Set(), data: null}, inh: {ref: null},
   envs: [], env: "local", mapNav: {hist: [], pos: -1}, inhNav: {hist: [], pos: -1}, parent: new Map(), detHist: ["@module"], detPos: 0,
-  ai: {style: store("modviz-ai-style") || "learn", level: store("modviz-ai-level") || "beginner", cfg: null, pid: "openai", models: {}, job: null, text: "", target: "module", shownKey: null},
+  ai: {style: store("modviz-ai-style") || "learn", level: store("modviz-ai-level") || "beginner", cfg: null, pid: "openai", models: {}, job: null, text: "", target: "module", shownKey: null, cur: null, qa: [], live: null, closed: false},
 };
 const glyph = (k, cls = "") => `<span class="glyph g-${k} ${cls}">${KIND[k] ? KIND[k].g : "?"}</span>`;
 
@@ -4427,71 +4491,144 @@ function renderAiTarget() {
   $$("#ai-target button").forEach(b => b.classList.toggle("on", b.dataset.t === S.ai.target));
   $("#ai-tname").innerHTML = S.ai.target === "sel" && selN ? `<span class="mono">${esc(selN.qualname)}</span>` : S.mod ? `<span class="mono">${esc(S.mod.name)}</span> 전체` : "";
 }
+function aiKey() { return S.ai.target === "sel" && S.selNode ? S.selNode.qualname : S.mod.name; }
+function renderHistChips(on) {
+  const hist = S.ai.hist || [];
+  $("#ai-hist").innerHTML = hist.length > 1 || (S.ai.closed && hist.length) ? hist.map((h, i) => `<button data-hist="${i}" class="${i === on && !S.ai.closed ? "on" : ""}">${esc(h.model)} · ${esc(h.style || "")}${h.level && h.style === "학습 가이드" ? "(" + esc(h.level) + ")" : ""} · ${esc(h.at)}${h.qa && h.qa.length ? " · 질문 " + h.qa.length : ""}</button>`).join("") : "";
+}
 async function showAiHistory(pickIndex = 0, renderBody = true) {
   if (!S.mod) return;
   try {
-    const hist = await call("ai_history", S.ai.target === "sel" && S.selNode ? S.selNode.qualname : S.mod.name);
+    const hist = await call("ai_history", aiKey());
     S.ai.hist = hist;
-    $("#ai-hist").innerHTML = hist.length > 1 ? hist.map((h, i) => `<button data-hist="${i}" class="${i === pickIndex ? "on" : ""}">${esc(h.model)} · ${esc(h.style || "")}${h.level && h.style === "학습 가이드" ? "(" + esc(h.level) + ")" : ""} · ${esc(h.at)}</button>`).join("") : "";
-    if (S.ai.job || !renderBody) return;
-    if (hist.length) { const h = hist[pickIndex]; showAiText(h.text); setAiTitle(); $("#ai-status").className = "st"; $("#ai-status").textContent = `${h.label} · ${h.model} · ${h.style || ""} · ${h.at}` + (h.error ? " · 중간에 오류" : h.stopped ? " · 중지됨" : ""); }
-    else { $("#ai-body").innerHTML = aiEmpty(); $("#ai-copy").disabled = true; setAiTitle(true); $("#ai-status").textContent = ""; }
+    renderHistChips(pickIndex);
+    if (S.ai.job) return;
+    if (!renderBody) {
+      const h = hist[pickIndex];
+      if (h && !S.ai.closed && h.text === S.ai.text) { S.ai.cur = {key: aiKey(), id: h.id}; S.ai.qa = h.qa || []; S.ai.live = null; renderAi(); }
+      syncAi(); return;
+    }
+    if (hist.length && !S.ai.closed) pickHist(pickIndex);
+    else { S.ai.cur = null; S.ai.qa = []; S.ai.live = null; S.ai.text = ""; $("#ai-body").innerHTML = aiEmpty(); setAiTitle(true); $("#ai-status").textContent = ""; syncAi(); }
   } catch (e) { /* ignore */ }
 }
+function pickHist(i) {
+  const h = S.ai.hist[i]; if (!h) return;
+  S.ai.closed = false; S.ai.cur = {key: aiKey(), id: h.id}; S.ai.qa = h.qa || []; S.ai.live = null;
+  renderHistChips(i); showAiText(h.text); setAiTitle();
+  $("#ai-status").className = "st"; $("#ai-status").textContent = `${h.label} · ${h.model} · ${h.style || ""} · ${h.at}` + (h.error ? " · 중간에 오류" : h.stopped ? " · 중지됨" : "");
+}
 function setAiTitle(none = false) {
-  $("#ai-title").textContent = none ? "아직 생성한 해설이 없습니다" : (S.ai.target === "sel" && S.selNode ? S.selNode.qualname : S.mod.name);
+  $("#ai-title").textContent = none ? "아직 생성한 해설이 없습니다" : aiKey();
 }
 function aiEmpty() {
   const p = S.ai.cfg && S.ai.cfg.providers[S.ai.pid];
-  return `<div class="empty-state"><h3>${S.ai.target === "sel" ? "선택한 항목" : "이 모듈"}의 해설을 만들어 보세요</h3><p>소스 코드와 구성요소 사이의 사용 관계까지 AI에 보내, 라이브러리 안에서 어떤 역할을 하는지, 언제 어떤 용도로 쓰면 좋은지, 따라 해볼 예제와 연습 과제까지 교재처럼 정리합니다.</p>${p && !provReady(p) ? `<button class="btn primary" data-settings>API 키 입력하기</button>` : ""}</div>`;
+  const reopen = S.ai.closed && S.ai.hist && S.ai.hist.length ? " 닫은 해설은 위의 기록을 눌러 다시 열 수 있습니다." : "";
+  return `<div class="empty-state"><h3>${S.ai.target === "sel" ? "선택한 항목" : "이 모듈"}의 해설을 만들어 보세요</h3><p>소스 코드와 구성요소 사이의 사용 관계까지 AI에 보내, 라이브러리 안에서 어떤 역할을 하는지, 언제 어떤 용도로 쓰면 좋은지, 따라 해볼 예제와 연습 과제까지 교재처럼 정리합니다.${reopen}</p>${p && !provReady(p) ? `<button class="btn primary" data-settings>API 키 입력하기</button>` : ""}</div>`;
+}
+// 해설 본문 + 이어서 한 질문·답변
+function aiHtml() {
+  const qa = (x, i) => `<div class="qa"><div class="qa-q"><b>질문</b><span class="t">${esc(x.q)}</span>${i >= 0 ? `<button class="icon" data-qadel="${i}" title="이 질문과 답변 닫기">✕</button>` : ""}</div>${x.err ? `<div class="errbox">${esc(x.err)}</div>` : ""}${md(x.a || "")}${x.stopped ? `<p class="hint">중지됨</p>` : ""}</div>`;
+  return md(S.ai.text) + (S.ai.qa || []).map(qa).join("") + (S.ai.live ? qa(S.ai.live, -1) : "");
+}
+function aiMarkdown() { return S.ai.text + (S.ai.qa || []).map(x => `\n\n## 질문: ${x.q}\n\n${x.a}`).join(""); }
+function syncAi() {
+  $("#ai-copy").disabled = !S.ai.text;
+  $("#ai-close").disabled = !(S.ai.text || S.ai.job);
+  $("#ai-ask").hidden = !S.ai.cur;
+  $("#ai-asksend").disabled = !!S.ai.job;
 }
 let aiRenderPending = false;
-function showAiText(text) {
-  S.ai.text = text; $("#ai-copy").disabled = !text;
+function renderAi() {
   if (aiRenderPending) return; aiRenderPending = true;
   requestAnimationFrame(() => {
     aiRenderPending = false;
+    if (S.ai.closed) return;
     const body = $("#ai-body"); const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
-    body.innerHTML = md(S.ai.text);
+    body.innerHTML = aiHtml();
     if (S.ai.job && atBottom) body.scrollTop = body.scrollHeight;
   });
+}
+function showAiText(text) { S.ai.text = text; syncAi(); renderAi(); }
+function closeAi() {
+  if (S.ai.job) { call("ai_stop", S.ai.job); S.ai.job = null; }
+  S.ai.closed = true; S.ai.cur = null; S.ai.qa = []; S.ai.live = null; S.ai.text = "";
+  $("#ai-body").innerHTML = aiEmpty(); $("#ai-title").textContent = "해설을 닫았습니다";
+  $("#ai-status").className = "st"; $("#ai-status").textContent = "";
+  $("#ai-go").disabled = false; $("#ai-stop").disabled = true;
+  renderHistChips(-1); syncAi();
+}
+function aiModel(p) {
+  if (!provReady(p)) { openSettings(S.ai.pid); return ""; }
+  const model = $("#ai-model").value.trim();
+  if (!model) { $("#ai-mhint").className = "hint err"; $("#ai-mhint").textContent = "모델을 고르거나 이름을 입력하세요."; $("#ai-model").focus(); }
+  return model;
+}
+// 작업이 끝날 때까지 받아 onChunk로 넘긴다. 도중에 닫거나 다른 작업이 시작되면 null
+async function pollAi(job, label, onChunk) {
+  let off = 0;
+  while (S.ai.job === job) {
+    const st = await call("ai_poll", job, off);
+    if (S.ai.job !== job) return null;
+    if (st.chunk) { off = st.offset; onChunk(st.chunk); }
+    if (st.done) { S.ai.job = null; $("#ai-status").className = "st"; $("#ai-status").textContent = st.error ? `실패 · ${st.elapsed}초` : `${label} · ${st.elapsed}초`; return st; }
+    $("#ai-status").textContent = `${label} · ${st.elapsed}초`;
+    await new Promise(res => setTimeout(res, 140));
+  }
+  return null;
 }
 async function startAi(id) {
   if (!S.mod) return;
   if (id !== undefined) { S.ai.target = id ? "sel" : "module"; if (id) await selectNode(id); }
   setTab("ai"); renderAiTarget();
   const p = S.ai.cfg.providers[S.ai.pid];
-  if (!provReady(p)) { openSettings(S.ai.pid); return; }
-  const model = $("#ai-model").value.trim();
-  if (!model) { $("#ai-mhint").className = "hint err"; $("#ai-mhint").textContent = "모델을 고르거나 이름을 입력하세요."; $("#ai-model").focus(); return; }
+  const model = aiModel(p); if (!model) return;
   if (S.ai.job) await call("ai_stop", S.ai.job);
+  S.ai.closed = false; S.ai.cur = null; S.ai.qa = []; S.ai.live = null;
   try {
     const r = await call("ai_start", S.ai.pid, model, aiTargetId(), $("#ai-q").value, S.ai.style, S.ai.level);
     p.model = model;
     S.ai.job = r.job; S.ai.text = "";
     $("#ai-title").textContent = r.title; $("#ai-body").innerHTML = ""; $("#ai-hist").innerHTML = "";
     $("#ai-status").className = "st run"; $("#ai-status").textContent = `${p.label} · ${model} · ${$(`#ai-style [data-style="${S.ai.style}"]`).textContent} · 생성 중`;
-    $("#ai-go").disabled = true; $("#ai-stop").disabled = false;
-    let off = 0; const job = r.job;
-    while (S.ai.job === job) {
-      const st = await call("ai_poll", job, off);
-      if (st.chunk) { off = st.offset; showAiText(S.ai.text + st.chunk); }
-      if (st.done) {
-        $("#ai-status").className = "st";
-        $("#ai-status").textContent = st.error ? `실패 · ${st.elapsed}초` : `${p.label} · ${model} · ${st.elapsed}초`;
-        if (st.error) $("#ai-body").insertAdjacentHTML("afterbegin", `<div class="errbox">${esc(st.error)}</div><p><button class="btn sm" data-settings>AI 설정 열기</button></p>`);
-        S.ai.job = null; break;
-      }
-      $("#ai-status").textContent = `${p.label} · ${model} · ${st.elapsed}초`;
-      await new Promise(res => setTimeout(res, 140));
-    }
+    $("#ai-go").disabled = true; $("#ai-stop").disabled = false; syncAi();
+    const st = await pollAi(r.job, `${p.label} · ${model}`, c => showAiText(S.ai.text + c));
+    if (st && st.error) $("#ai-body").insertAdjacentHTML("afterbegin", `<div class="errbox">${esc(st.error)}</div><p><button class="btn sm" data-settings>AI 설정 열기</button></p>`);
   } catch (e) {
     $("#ai-body").innerHTML = `<div class="errbox">${esc(e.message)}</div><p><button class="btn sm" data-settings>AI 설정 열기</button></p>`;
     $("#ai-status").className = "st"; $("#ai-status").textContent = "";
     S.ai.job = null;
   } finally {
-    $("#ai-go").disabled = false; $("#ai-stop").disabled = true;
-    if (!S.ai.job) await showAiHistory(0, false);
+    if (!S.ai.job) { $("#ai-go").disabled = false; $("#ai-stop").disabled = true; await showAiHistory(0, false); }
+  }
+}
+// 보고 있는 해설에 이어서 질문
+async function askAi() {
+  const q = $("#ai-askq").value.trim();
+  if (!q || S.ai.job || !S.ai.cur) return;
+  const p = S.ai.cfg.providers[S.ai.pid];
+  const model = aiModel(p); if (!model) return;
+  const cur = S.ai.cur;
+  try {
+    const r = await call("ai_ask", S.ai.pid, model, cur.key, cur.id, q, S.ai.level);
+    $("#ai-askq").value = ""; $("#ai-askq").style.height = "";
+    S.ai.job = r.job; S.ai.live = {q, a: ""};
+    $("#ai-status").className = "st run"; $("#ai-status").textContent = `${p.label} · ${model} · 답변 중`;
+    $("#ai-go").disabled = true; $("#ai-stop").disabled = false; syncAi();
+    renderAi(); requestAnimationFrame(() => { const b = $("#ai-body"); b.scrollTop = b.scrollHeight; });
+    const st = await pollAi(r.job, `${p.label} · ${model}`, c => { S.ai.live.a += c; renderAi(); });
+    if (!st) return;
+    const hist = await call("ai_history", cur.key);
+    const ent = hist.find(h => h.id === cur.id);
+    if (S.ai.cur !== cur) return;
+    if (ent && S.ai.live.a.trim()) { S.ai.hist = hist; S.ai.qa = ent.qa; S.ai.live = null; }
+    else if (st.error) S.ai.live.err = st.error;
+    renderAi();
+  } catch (e) {
+    if (S.ai.live) { S.ai.live.err = e.message; renderAi(); } else toast(e.message, true);
+    S.ai.job = null;
+  } finally {
+    if (!S.ai.job) { $("#ai-go").disabled = false; $("#ai-stop").disabled = true; syncAi(); }
   }
 }
 
@@ -4693,7 +4830,7 @@ function wire() {
       else if (d.collapse !== undefined) { $$("#tree .tn.open").forEach(t => t.classList.remove("open")); $("#tree").scrollTop = 0; }
       return;
     }
-    const t = e.target.closest("[data-open],[data-reveal],[data-source],[data-inherit],[data-classmap],[data-ai],[data-copy],[data-copytext],[data-detail],[data-jump],[data-settings],[data-hist],[data-pid],[data-t]");
+    const t = e.target.closest("[data-open],[data-reveal],[data-source],[data-inherit],[data-classmap],[data-ai],[data-copy],[data-copytext],[data-detail],[data-jump],[data-settings],[data-hist],[data-qadel],[data-pid],[data-t]");
     if (!t) return;
     const ds = t.dataset;
     if (ds.open !== undefined) { closeModal(); openModule(ds.open); }
@@ -4707,13 +4844,18 @@ function wire() {
     else if (ds.detail) selectNode(ds.detail);
     else if (ds.jump) { const g = S.mod.groups.find(x => x.kind === ds.jump); if (g) { setTab("tree"); const tg = $$("#tree .tg-group").find(x => x.querySelector(`.g-${ds.jump}`)); tg && tg.scrollIntoView({block: "start"}); } }
     else if (ds.settings !== undefined) openSettings(S.ai.pid);
-    else if (ds.hist) { const h = S.ai.hist[+ds.hist]; $$("#ai-hist button").forEach(b => b.classList.toggle("on", b === t)); showAiText(h.text); $("#ai-status").textContent = `${h.label} · ${h.model} · ${h.at}`; }
+    else if (ds.hist) { if (!S.ai.job) pickHist(+ds.hist); }
+    else if (ds.qadel) { const i = +ds.qadel, cur = S.ai.cur; if (!cur || S.ai.job) return; S.ai.qa.splice(i, 1); renderAi(); call("ai_qa_remove", cur.key, cur.id, i); }
     else if (ds.pid) { S.ai.pid = ds.pid; renderProviders(); call("ai_save", ds.pid, {activate: true}); }
     else if (ds.t) { if (t.disabled) return; S.ai.target = ds.t; renderAiTarget(); if (!S.ai.job) showAiHistory(); }
   });
   $("#pane-overview").addEventListener("click", e => { if (e.target.id === "ovdoc-more") { $("#ovdoc").classList.add("open"); e.target.remove(); } });
   $("#ai-go").onclick = () => startAi();
   $("#ai-stop").onclick = () => { if (S.ai.job) call("ai_stop", S.ai.job); };
+  $("#ai-close").onclick = closeAi;
+  $("#ai-asksend").onclick = askAi;
+  $("#ai-askq").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); askAi(); } });
+  $("#ai-askq").addEventListener("input", e => { const t = e.target; t.style.height = ""; t.style.height = Math.min(t.scrollHeight + 2, 160) + "px"; });
   $("#ai-fetch").onclick = () => fetchModels(false);
   $("#ai-model").addEventListener("focus", e => { e.target.select(); comboOpen(true); });
   $("#ai-model").addEventListener("click", () => { if (!combo.open) comboOpen(true); });
@@ -4732,7 +4874,7 @@ function wire() {
   $("#ai-model").addEventListener("change", modelHint);
   $("#ai-style").addEventListener("click", e => { const b = e.target.closest("[data-style]"); if (!b) return; S.ai.style = b.dataset.style; store("modviz-ai-style", S.ai.style); renderAiOpts(); });
   $("#ai-level").addEventListener("click", e => { const b = e.target.closest("[data-level]"); if (!b) return; S.ai.level = b.dataset.level; store("modviz-ai-level", S.ai.level); renderAiOpts(); });
-  $("#ai-copy").onclick = () => copyText(S.ai.text, "Markdown을 복사했습니다");
+  $("#ai-copy").onclick = () => copyText(aiMarkdown(), "Markdown을 복사했습니다");
 
   S.map.pz = new PanZoom($("#mapwrap"), $("#mapsvg"), $("#mapvp"), $("#map-zoom"));
   cfWire();
