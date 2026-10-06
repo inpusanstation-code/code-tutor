@@ -1190,6 +1190,19 @@ def save_config(cfg):
         pass
 
 
+_CFG_LOCK = threading.RLock()
+
+
+def update_config(fn):
+    """설정 파일을 새로 읽어 fn(cfg)로 고친 뒤 저장. 이 파일은 Code Tutor와 같이 쓰므로
+    (AI 공급자·키 출처·모델, 가상환경 목록) 메모리에 들고 있던 옛 내용으로 덮어쓰지 않게 한다."""
+    with _CFG_LOCK:
+        cfg = load_config()
+        fn(cfg)
+        save_config(cfg)
+        return cfg
+
+
 def _http(url, data=None, headers=None, timeout=30, method=None):
     body = json.dumps(data).encode() if data is not None else None
     h = {"Content-Type": "application/json", "User-Agent": "ModViz/2"}
@@ -2443,9 +2456,18 @@ class App:
         self._pending_env = self._cfg.get("active_env") or None
         atexit.register(lambda: self._backend.close())
 
+    def _fresh(self):
+        """설정을 파일에서 새로 읽는다 (Code Tutor 등 다른 곳에서 바꿨을 수 있음)."""
+        self._cfg = load_config()
+        return self._cfg
+
+    def _edit(self, fn):
+        self._cfg = update_config(fn)
+        return self._cfg
+
     # ── 환경 ─────────────────────────────────────────────────────
     def _envs(self):
-        return self._cfg.setdefault("envs", [])
+        return self._fresh().setdefault("envs", [])
 
     def _env_by_id(self, eid):
         return next((e for e in self._envs() if e["id"] == eid), None)
@@ -2463,9 +2485,8 @@ class App:
             new.call("scan", [False])          # 시작 + 목록 준비 (실패하면 예외)
         with self._lock:
             old, self._backend, self._env_id = self._backend, new, eid
-            self._cfg["active_env"] = None if eid == "local" else eid
             try:
-                save_config(self._cfg)
+                self._edit(lambda c: c.__setitem__("active_env", None if eid == "local" else eid))
             except Exception:
                 pass
         if old is not new:
@@ -2501,19 +2522,17 @@ class App:
                 if os.path.normcase(e["python"]) == os.path.normcase(str(py)):
                     return {"id": e["id"], "existing": True}
             eid = uuid.uuid4().hex[:8]
-            self._envs().append({
-                "id": eid, "name": (name or "").strip() or root.name or str(root),
-                "python": str(py), "venv": str(venv or ""), "root": str(root),
-                "version": info["v"], "uv": bool(cfg.get("uv")),
-                "kind": "uv" if cfg.get("uv") else ("venv" if venv else "인터프리터")})
-            save_config(self._cfg)
+            ent = {"id": eid, "name": (name or "").strip() or root.name or str(root),
+                   "python": str(py), "venv": str(venv or ""), "root": str(root),
+                   "version": info["v"], "uv": bool(cfg.get("uv")),
+                   "kind": "uv" if cfg.get("uv") else ("venv" if venv else "인터프리터")}
+            self._edit(lambda c: c.setdefault("envs", []).append(ent))
         return {"id": eid, "existing": False}
 
     @_wrap
     def env_remove(self, eid):
         with self._lock:
-            self._cfg["envs"] = [e for e in self._envs() if e["id"] != eid]
-            save_config(self._cfg)
+            self._edit(lambda c: c.__setitem__("envs", [e for e in c.get("envs") or [] if e["id"] != eid]))
         if self._env_id == eid:
             self._activate("local")
         return True
@@ -2598,7 +2617,7 @@ class App:
         if pid not in PROVIDERS:
             raise ValueError(f"알 수 없는 공급자: {pid}")
         p = PROVIDERS[pid]
-        c = (self._cfg.get("providers") or {}).get(pid, {})
+        c = (self._fresh().get("providers") or {}).get(pid, {})
         key, src = key_get(pid), "자격 증명 관리자"
         if not key and c.get("key"):           # keyring이 없을 때 예전 방식으로 남아 있는 키
             key, src = c["key"], "설정 파일(평문)"
@@ -2632,14 +2651,14 @@ class App:
         if pid not in PROVIDERS:
             raise ValueError(pid)
         data = data or {}
-        with self._lock:
-            provs = self._cfg.setdefault("providers", {})
-            c = provs.setdefault(pid, {})
-            if data.get("clear_key"):
-                key_del(pid)
-                c.pop("key", None)
-            elif data.get("key"):
-                key_put(pid, data["key"].strip())
+        if data.get("clear_key"):
+            key_del(pid)
+        elif data.get("key"):
+            key_put(pid, data["key"].strip())
+
+        def fn(cfg):
+            c = cfg.setdefault("providers", {}).setdefault(pid, {})
+            if data.get("clear_key") or data.get("key"):
                 c.pop("key", None)
             if "base" in data:
                 b = (data.get("base") or "").strip().rstrip("/")
@@ -2650,8 +2669,9 @@ class App:
             if data.get("model") is not None:
                 c["model"] = data["model"].strip()
             if data.get("activate"):
-                self._cfg["provider"] = pid
-            save_config(self._cfg)
+                cfg["provider"] = pid
+        with self._lock:
+            self._edit(fn)
         return True
 
     @_wrap
@@ -2663,9 +2683,8 @@ class App:
         saved = r["model"]
         if pid == "gemini" and saved and any(t in saved.lower() for t in GEMINI_SKIP):
             with self._lock:
-                self._cfg.setdefault("providers", {}).setdefault(pid, {}).pop("model", None)
                 try:
-                    save_config(self._cfg)
+                    self._edit(lambda c: c.setdefault("providers", {}).setdefault(pid, {}).pop("model", None))
                 except Exception:
                     pass
         return ms
@@ -2727,12 +2746,12 @@ class App:
                "lock": threading.Lock(), "started": time.time()}
         jid = uuid.uuid4().hex[:12]
         self._jobs[jid] = job
+        def remember(cfg):
+            cfg.setdefault("providers", {}).setdefault(pid, {})["model"] = model
+            cfg["provider"] = pid
         with self._lock:
-            c = self._cfg.setdefault("providers", {}).setdefault(pid, {})
-            c["model"] = model
-            self._cfg["provider"] = pid
             try:
-                save_config(self._cfg)
+                self._edit(remember)
             except Exception:
                 pass
 
@@ -4409,6 +4428,17 @@ async function loadAiConfig() {
   try { S.ai.cfg = await call("ai_config"); S.ai.pid = S.ai.cfg.active in S.ai.cfg.providers ? S.ai.cfg.active : "openai"; renderProviders(); }
   catch (e) { toast("AI 설정을 읽지 못했습니다 — " + e.message, true); }
 }
+// 창으로 돌아오면 AI 설정을 다시 읽는다 — 키·주소·모델은 Code Tutor와 같이 쓰므로 거기서 바꿨을 수 있다
+async function refreshAiConfig() {
+  if (!S.ai.cfg || S.ai.job || $("#modal-root").childElementCount) return;
+  try {
+    const c = await call("ai_config"), old = S.ai.cfg.providers;
+    if (JSON.stringify(c.providers) === JSON.stringify(old)) return;
+    for (const id in c.providers) { const a = c.providers[id], b = old[id] || {}; if (a.base !== b.base || a.has_key !== b.has_key) delete S.ai.models[id]; }
+    S.ai.cfg = c; renderProviders();
+  } catch (e) { /* 무시 */ }
+}
+window.addEventListener("focus", refreshAiConfig);
 function provReady(p) { return p.has_key || !p.needs_key; }
 function renderProviders() {
   const ps = S.ai.cfg.providers;

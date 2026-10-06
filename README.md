@@ -104,9 +104,16 @@ cd $HOME\Downloads\code_tutor
 설정은 `data/config.json`에 저장됩니다. **API 키는 이 파일에 저장하지 않고 Windows 자격 증명 관리자에 암호화해 보관합니다.**
 
 - 설정 창에는 키 값이 다시 표시되지 않고 `저장된 키 사용 중 (…abcd)`처럼 끝 4글자만 보입니다. 바꾸려면 새 키를 입력하고, **삭제**로 지울 수 있습니다
-- 환경변수 `GEMINI_API_KEY` / `OPENAI_API_KEY`가 있으면 저장된 키가 없을 때 그 값을 씁니다
+- 환경변수 `GEMINI_API_KEY` / `OPENAI_API_KEY`(OpenAI 호환 주소가 OpenAI가 아니면 `OPENROUTER_API_KEY`)가 있으면 저장된 키가 없을 때 그 값을 씁니다
 - 예전 버전이 `config.json`에 평문으로 저장한 키는 처음 실행할 때 자격 증명 관리자로 옮기고 파일에서 지웁니다
-- 저장된 키 확인·삭제: Windows **자격 증명 관리자 → Windows 자격 증명**의 `CodeTutor`(ModViz는 `ModViz`) 항목
+- 저장된 키 확인·삭제: Windows **자격 증명 관리자 → Windows 자격 증명**의 `ModViz` 항목 (`ModViz/gemini`, `ModViz/openai` 등)
+
+**AI 정보는 ModViz와 공유합니다.** API 키, 서버 주소, 공급자별로 고른 모델을 Code Tutor와 ModViz 중 어느 쪽에서 넣거나 바꾸거나 지워도 둘 다 같이 바뀝니다 (다른 창에서 바꿨다면 창으로 돌아올 때 다시 읽음).
+
+- 키는 자격 증명 관리자의 `ModViz` 항목, 주소·모델은 `%USERPROFILE%\.modviz\config.json`에 둡니다 (키는 파일에 쓰지 않음)
+- Code Tutor의 **OpenAI 호환** 한 칸은 주소가 `api.openai.com`이면 ModViz의 **OpenAI**, 그 밖의 주소(OpenRouter, LM Studio 등)면 ModViz의 **OpenAI 호환** 키·모델을 씁니다
+- 지금 어느 공급자를 쓸지(예: Code Tutor는 Ollama, ModViz는 Gemini)와 Code Tutor 전용 값(`num_ctx`, 실행 위치, 로컬 문맥 크기)은 각자 따로입니다. ModViz의 Anthropic은 ModViz에서만 씁니다
+- 예전 버전의 Code Tutor 전용 키(`CodeTutor` 항목)는 처음 실행할 때 공유 항목으로 옮기고 지웁니다. 이때 두 앱의 모델 선택이 달랐다면 Code Tutor 쪽으로 맞춥니다
 
 Ollama 연결 확인 — 브라우저에서 아래 주소를 열어 모델 목록이 나오면 정상:
 

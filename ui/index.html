@@ -448,6 +448,7 @@ window.addEventListener('pywebviewready',async()=>{
   applyLayout(); await showModel(); await loadDocs(); refreshRevCount();
 });
 async function showModel(){const c=await A.get_config();$('#model').textContent=(c.provider==='ollama'?`Ollama · ${c.ollama_model}`:c.provider==='gemini'?`Gemini · ${c.gemini_model}`:`OpenAI 호환 · ${c.openai_model}`)+(c.ai_local?' · 로컬':' · 클라우드');$('#aiScope').hidden=true}
+window.addEventListener('focus',()=>{if(A&&!$('#dlgCfg').open)showModel()});   // ModViz에서 모델을 바꿨을 수 있음
 window.onAiScope=t=>{const e=$('#aiScope');e.textContent=t;e.hidden=!t};
 
 /* ---------- 레이아웃 (패널 너비 조절) ---------- */
@@ -1474,7 +1475,7 @@ function keyStatus(){
 $('#dlgCfg').addEventListener('click',async e=>{
   const b=e.target.closest('[data-clr]'); if(!b) return; e.preventDefault();
   if(!confirm('저장된 API 키를 삭제할까요?')) return;
-  const r=await A.set_config({[b.dataset.clr+'_clear']:true}); if(r.error){alert(r.error);return}
+  const r=await A.set_config({[b.dataset.clr+'_clear']:true,key_url:$('#dlgCfg [name=openai_url]').value}); if(r.error){alert(r.error);return}
   CFG.secrets=r.secrets; $(`#dlgCfg [name=${b.dataset.clr}]`).value=''; keyStatus(); loadModels(); toast('API 키를 삭제했습니다');
 });
 async function openCfg(){

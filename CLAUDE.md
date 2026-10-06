@@ -22,12 +22,13 @@
 | `symbols.py` | ast로 이름을 직접 정의 / 라이브러리 / 내장으로 구분 |
 | `modviz.py` | ModViz — 라이브러리 탐색 엔진·창. 단독 실행도 가능해야 하므로 이 파일만으로 동작하게 유지 |
 | `tracer.py` | 실행 추적기. 학생이 고른 파이썬 환경에서 별도 프로세스로 실행되므로 **Python 3.6 문법만** 사용 |
-| `keystore.py` | API 키 보관 (Windows 자격 증명 관리자, keyring) |
+| `keystore.py` | API 키 보관 (Windows 자격 증명 관리자, keyring). ModViz와 같은 항목(서비스 `ModViz`, 이름=공급자 id)을 씀 |
 
 - 백엔드 → 화면 알림: `Api._js("함수명", 인자…)` → `window.함수명(...)` (예: `onChunk`, `onDone`, `onPlc`)
 - 긴 작업(AI 답변, PDF 판독)은 스레드에서 돌리고 `_js`로 진행 상황을 보낸다
 - AI가 코드 위치를 `[[L12-18]]`로 표시하면 화면이 하이라이트·이동한다 (`RULES`, `REF_RE`)
 - DB 스키마 변경은 `init_db()`에서 `CREATE TABLE IF NOT EXISTS` / `ALTER TABLE ADD COLUMN`으로 (기존 사용자 DB 유지)
+- AI 키·서버 주소·공급자별 모델은 ModViz와 공유한다: 주소·모델은 `~/.modviz/config.json`의 `providers`(`load_cfg()`의 `_overlay_shared`가 덮어 읽고 `set_config()`의 `_push_shared`가 씀), 키는 `keystore`. 이 파일은 두 앱이 같이 쓰므로 고칠 때는 `modviz.update_config(fn)`(다시 읽고 고쳐 저장)로
 
 ## 지켜야 할 것
 
