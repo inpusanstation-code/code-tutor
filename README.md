@@ -29,13 +29,11 @@
 
 > WSL 안에서는 창이 뜨지 않습니다. Windows PowerShell에서 실행하세요.
 
-uv 설치 (없을 때만):
+uv는 따로 설치하지 않아도 됩니다. `run.bat`이 uv가 없는 PC에서는 먼저 공식 설치 스크립트로 설치한 뒤 이어서 실행합니다 (사용자 폴더 `%USERPROFILE%\.local\bin`에 설치, 관리자 권한 불필요, 인터넷 연결 필요). 직접 설치하려면:
 
 ```powershell
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
-
-설치 후 PowerShell을 새로 여세요.
 
 ---
 
@@ -530,7 +528,7 @@ END
 | 색 구분이 안 됨 | 파이썬 문법 오류가 있으면 분석을 건너뜀 (알림에 오류 줄 표시) / 언어 선택이 python인지 확인 |
 | 원본에 저장 시 "인코딩으로 쓸 수 없는 글자" | CP949 파일에 이모지 등 CP949에 없는 글자가 들어감 → 그 글자를 지우거나 **파일로 저장**으로 UTF-8 저장 |
 | 창이 안 뜸 | WSL이 아닌 Windows에서 실행. 오류 확인은 `.venv\Scripts\python app.py` |
-| `uv` 명령 없음 | 1번의 uv 설치 후 PowerShell 새로 열기 |
+| `uv 설치 실패` | `run.bat`이 uv를 자동 설치하지 못함 → 인터넷 연결 확인, 또는 1번의 명령으로 직접 설치한 뒤 `run.bat` 다시 실행 |
 | AI 오류 `Connection refused` | Ollama 실행 여부와 `http://localhost:11434/api/tags` 확인 |
 | AI 오류 `model not found` | 설정에서 목록의 모델로 다시 선택 |
 | 모델 목록이 비어 있음 | 오류 문구 확인 → API 키·URL 확인 후 **↻** |
