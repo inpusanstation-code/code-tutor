@@ -21,7 +21,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| OS | Windows 10/11 (WebView2 런타임 — Windows 11은 기본 포함) |
+| OS | Windows 10/11 (WebView2 런타임 — Windows 11은 기본 포함, 없으면 `run.bat`이 Microsoft에서 받아 자동 설치) |
 | Python 관리 | [uv](https://docs.astral.sh/uv/) |
 | AI | Ollama (로컬) / Gemini API / OpenAI 호환 API 중 하나 |
 | 이미지 PDF 판독 (선택) | 스캔본처럼 선 정보가 없는 PDF만 이미지 인식 모델 필요 — Gemini 2.5 권장 |

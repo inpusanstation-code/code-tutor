@@ -15,6 +15,8 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+call :ensure_webview2
+if errorlevel 1 exit /b 1
 start "" ".venv\Scripts\pythonw.exe" app.py
 exit /b 0
 
@@ -32,3 +34,35 @@ if errorlevel 1 (
 )
 echo uv 설치 완료.
 exit /b 0
+
+:ensure_webview2
+rem 화면은 Microsoft Edge WebView2로 그린다. Windows 11에는 기본으로 있고, 일부 Windows 10에는 없다.
+rem 없으면 Microsoft 공식 설치 프로그램(약 2MB)을 받아 조용히 설치한다. 관리자 권한이 없으면 이 사용자에게만 설치되어 UAC 창도 안 뜬다.
+call :has_webview2
+if not errorlevel 1 exit /b 0
+echo Microsoft Edge WebView2 런타임이 없어 설치합니다. 인터넷 연결이 필요하고 1~2분 걸립니다...
+set "WV2_SETUP=%TEMP%\MicrosoftEdgeWebview2Setup.exe"
+powershell -NoProfile -ExecutionPolicy ByPass -Command "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $env:WV2_SETUP"
+if errorlevel 1 goto webview2_fail
+"%WV2_SETUP%" /silent /install
+del "%WV2_SETUP%" >nul 2>nul
+call :has_webview2
+if errorlevel 1 goto webview2_fail
+echo WebView2 설치 완료.
+exit /b 0
+
+:webview2_fail
+del "%WV2_SETUP%" >nul 2>nul
+echo WebView2 설치 실패 - 인터넷 연결을 확인하고 다시 실행하거나,
+echo   https://developer.microsoft.com/microsoft-edge/webview2/ 에서 'Evergreen Bootstrapper'를 받아 설치하세요.
+pause
+exit /b 1
+
+:has_webview2
+rem pywebview가 보는 것과 같은 레지스트리 키(컴퓨터 전체 64/32비트, 사용자별). pv = 설치된 버전
+for %%K in ("HKLM\SOFTWARE\WOW6432Node" "HKLM\SOFTWARE" "HKCU\Software") do (
+  for /f "tokens=1,3" %%A in ('reg query "%%~K\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" /v pv 2^>nul') do (
+    if /i "%%A"=="pv" if not "%%B"=="" if not "%%B"=="0.0.0.0" exit /b 0
+  )
+)
+exit /b 1
