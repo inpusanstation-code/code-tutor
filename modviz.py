@@ -1276,6 +1276,51 @@ def save_config(cfg):
 
 
 _CFG_LOCK = threading.RLock()
+HIST_MAX = 150                  # 이력에 남길 해설 수 (열린 탭은 넘어도 남김)
+HIST_CTX = 16000                # 해설마다 저장하는 소스 맥락 (나중에 그 탭에서 이어서 물을 때 씀)
+_HIST_LOCK = threading.RLock()
+HIST_SUMMARY = ("id", "key", "module", "kind", "label", "model", "style", "level", "at", "ts", "open", "stopped", "error")
+
+
+def _hist_file():
+    return CONFIG_DIR / "ai_history.json"
+
+
+def hist_load():
+    """AI 해설 이력 [{id, key, module, text, ctx, qa:[{q,a}], open, …}] — 창을 닫아도 남는다."""
+    try:
+        d = json.loads(_hist_file().read_text(encoding="utf-8"))
+        return d if isinstance(d, list) else []
+    except Exception:
+        return []
+
+
+def hist_edit(fn):
+    """이력 파일을 다시 읽어 fn(list)로 고친 뒤 저장. 오래된 닫힌 해설부터 HIST_MAX개를 넘는 만큼 지운다."""
+    with _HIST_LOCK:
+        h = hist_load()
+        r = fn(h)
+        h.sort(key=lambda e: e.get("ts", 0))
+        extra = len(h) - HIST_MAX
+        if extra > 0:
+            drop = {e["id"] for e in h if not e.get("open")}
+            drop = set(list(e["id"] for e in h if e["id"] in drop)[:extra])
+            h = [e for e in h if e["id"] not in drop]
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = _hist_file().with_suffix(".tmp")
+        tmp.write_text(json.dumps(h, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, _hist_file())
+        return r
+
+
+def _hist_find(h, hid):
+    return next((e for e in h if e.get("id") == hid), None)
+
+
+def _hist_summary(e):
+    d = {k: e.get(k) for k in HIST_SUMMARY}
+    d["nqa"] = len(e.get("qa") or [])
+    return d
 
 
 def update_config(fn):
@@ -2270,7 +2315,8 @@ class Core:
         ask = build_ask(style, level, kind, title)
         if question and question.strip():
             ask += f"\n\n마지막에 '## 추가 질문' 제목으로 학생의 질문에도 답해줘.\n학생의 질문: {question.strip()}"
-        return {"title": title, "prompt": ctx + "\n\n" + "─" * 30 + "\n" + ask, "system": SYSTEM_PROMPT}
+        return {"title": title, "prompt": ctx + "\n\n" + "─" * 30 + "\n" + ask, "system": SYSTEM_PROMPT,
+                "ctx": ctx, "module": info.name, "kind": kind}
 
 
 # ════════════════════════════════════════════════════════════════════
@@ -2538,7 +2584,6 @@ class App:
         if migrate_keys(self._cfg):
             save_config(self._cfg)
         self._jobs = {}
-        self._history = {}
         self._window = None
         self._env_id = "local"
         self._backend = LocalBackend()
@@ -2787,44 +2832,90 @@ class App:
         if PROVIDERS[pid]["needs_key"] and not r["key"]:
             raise AIError("API 키가 없습니다. [AI 설정]에서 키를 입력하세요.")
         tp = self._call("ai_prompt", mid, question, style, level)
-        title = tp["title"]
+        title, hid = tp["title"], uuid.uuid4().hex[:10]
 
-        def save(job):
-            self._history.setdefault(title, []).insert(0, {
-                "id": uuid.uuid4().hex[:8], "mid": mid, "qa": [],
-                "provider": pid, "label": PROVIDERS[pid]["label"], "model": model,
-                "style": AI_STYLES.get(style, ""), "level": AI_LEVELS.get(level, ""),
-                "text": job["text"], "at": time.strftime("%H:%M"),
-                "stopped": job["stop"].is_set(), "error": job["error"]})
-        return {"job": self._spawn(pid, model, r, tp, save), "title": title}
+        def save(job):          # 해설 하나 = 탭 하나. 소스 맥락도 함께 저장해 나중에 그 탭에서 이어서 물을 수 있게
+            ent = {"id": hid, "key": title, "module": tp.get("module", ""), "kind": tp.get("kind", ""), "qa": [],
+                   "provider": pid, "label": PROVIDERS[pid]["label"], "model": model,
+                   "style": AI_STYLES.get(style, ""), "level": AI_LEVELS.get(level, ""),
+                   "text": job["text"], "ctx": (tp.get("ctx") or "")[:HIST_CTX],
+                   "at": time.strftime("%Y-%m-%d %H:%M"), "ts": time.time(), "open": True,
+                   "stopped": job["stop"].is_set(), "error": job["error"]}
+            hist_edit(lambda h: h.append(ent))
+        return {"job": self._spawn(pid, model, r, tp, save), "title": title, "hid": hid}
 
     @_wrap
-    def ai_ask(self, pid, model, key, hid, question, level="beginner"):
-        """보고 있는 해설(key·hid)에 이어서 묻는다. 답은 그 해설 기록의 qa 목록에 붙는다."""
+    def ai_ask(self, pid, model, hid, question, level="beginner"):
+        """해설 탭(hid)에 이어서 묻는다. 그 해설을 만들 때 저장한 소스 맥락을 쓰므로
+        지금 열린 모듈·가상환경과 상관없이 지난 탭에서도 물을 수 있다. 답은 그 해설의 qa에 붙는다."""
         model, question = (model or "").strip(), (question or "").strip()
         if not model:
             raise AIError("모델을 선택하거나 입력하세요.")
         if not question:
             raise ValueError("질문을 입력하세요.")
-        ent = next((h for h in self._history.get(key, []) if h.get("id") == hid), None)
+        ent = _hist_find(hist_load(), hid)
         if ent is None:
-            raise ValueError("질문할 해설을 찾을 수 없습니다. 해설을 다시 생성하세요.")
+            raise ValueError("질문할 해설을 찾을 수 없습니다. 이력에서 지웠다면 해설을 다시 생성하세요.")
         r = self._prov(pid)
         if PROVIDERS[pid]["needs_key"] and not r["key"]:
             raise AIError("API 키가 없습니다. [AI 설정]에서 키를 입력하세요.")
-        tp = self._call("ai_prompt", ent.get("mid"), "", "learn", level,
-                        {"base": ent["text"], "qa": ent["qa"], "q": question})
+        level = level if level in AI_LEVELS else "beginner"
+        ctx = ent.get("ctx") or f"[해설 대상: `{ent['key']}` (모듈 {ent.get('module', '')}) — 소스 맥락이 저장돼 있지 않음]"
+        tp = {"title": ent["key"], "system": SYSTEM_PROMPT,
+              "prompt": ctx + "\n\n" + "─" * 30 + "\n" + build_follow(
+                  level, ent["key"], {"base": ent["text"], "qa": ent.get("qa") or [], "q": question})}
 
         def save(job):
-            ent["qa"].append({"q": question, "a": job["text"], "model": model, "at": time.strftime("%H:%M"),
-                              "stopped": job["stop"].is_set(), "error": job["error"]})
-        return {"job": self._spawn(pid, model, r, tp, save), "title": tp["title"]}
+            item = {"q": question, "a": job["text"], "model": model, "at": time.strftime("%H:%M"),
+                    "stopped": job["stop"].is_set(), "error": job["error"]}
+            hist_edit(lambda h: (_hist_find(h, hid) or {}).setdefault("qa", []).append(item))
+        return {"job": self._spawn(pid, model, r, tp, save), "title": ent["key"], "hid": hid}
 
     @_wrap
-    def ai_qa_remove(self, key, hid, qi):
-        ent = next((h for h in self._history.get(key, []) if h.get("id") == hid), None)
-        if ent and 0 <= qi < len(ent["qa"]):
-            ent["qa"].pop(qi)
+    def ai_qa_remove(self, hid, qi):
+        def fn(h):
+            e = _hist_find(h, hid)
+            if e and 0 <= qi < len(e.get("qa") or []):
+                e["qa"].pop(qi)
+        hist_edit(fn)
+        return True
+
+    # ── 해설 탭·이력 ───────────────────────────────────────────────
+    @_wrap
+    def ai_tabs(self):
+        """열린 탭 (만든 순서)"""
+        return [_hist_summary(e) for e in sorted(hist_load(), key=lambda e: e.get("ts", 0)) if e.get("open")]
+
+    @_wrap
+    def ai_entry(self, hid):
+        e = _hist_find(hist_load(), hid)
+        if e is None:
+            raise ValueError("이 해설은 이력에서 지워졌습니다.")
+        d = {k: v for k, v in e.items() if k != "ctx"}
+        d["has_ctx"] = bool(e.get("ctx"))
+        return d
+
+    def _set_open(self, hid, on):
+        hist_edit(lambda h: (_hist_find(h, hid) or {}).__setitem__("open", on))
+        return True
+
+    @_wrap
+    def ai_tab_close(self, hid):
+        return self._set_open(hid, False)
+
+    @_wrap
+    def ai_tab_open(self, hid):
+        return self._set_open(hid, True)
+
+    @_wrap
+    def ai_history_list(self):
+        """모든 해설 (최근 것부터) — 닫은 탭 다시 열기·지우기용"""
+        return {"items": [_hist_summary(e) for e in sorted(hist_load(), key=lambda e: e.get("ts", 0), reverse=True)],
+                "path": str(_hist_file()), "max": HIST_MAX}
+
+    @_wrap
+    def ai_history_delete(self, hid):
+        hist_edit(lambda h: h.__setitem__(slice(None), [e for e in h if e.get("id") != hid]))
         return True
 
     def _spawn(self, pid, model, r, tp, save):
@@ -2877,9 +2968,6 @@ class App:
             job["stop"].set()
         return True
 
-    @_wrap
-    def ai_history(self, key=""):
-        return self._history.get(key or "", [])
 
 
 Api = App   # 이전 이름 호환
@@ -3327,9 +3415,22 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
 .ai-head .st{color:var(--faint);font-size:12.5px;white-space:nowrap;display:flex;align-items:center;gap:6px}
 .ai-head .st.run::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--hl);animation:pulse 1s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.25}}
-.hist{display:flex;gap:6px;padding:10px 24px 0;flex-wrap:wrap}
-.hist button{border:1px solid var(--line);background:transparent;border-radius:999px;padding:3px 10px;font-size:12px;color:var(--muted)}
-.hist button.on{border-color:var(--accent);color:var(--text)}
+.atabs{display:flex;gap:4px;padding:8px 14px 0;border-bottom:1px solid var(--line);overflow-x:auto;align-items:flex-end;flex:none;min-height:42px;scrollbar-width:thin}
+.atab{display:flex;align-items:center;gap:6px;max-width:230px;padding:5px 5px 6px 11px;border:1px solid var(--line);border-bottom:0;border-radius:8px 8px 0 0;background:var(--sunk);color:var(--muted);font-size:12.5px;cursor:pointer;white-space:nowrap;flex:none}
+.atab:hover{color:var(--text)}
+.atab .an{font-family:var(--font-mono);overflow:hidden;text-overflow:ellipsis}
+.atab small{color:var(--faint);font-size:11px}
+.atab.on{background:var(--bg);color:var(--text);border-color:var(--accent);box-shadow:inset 0 2px 0 var(--accent)}
+.atab .ax{border:0;background:transparent;color:var(--faint);width:20px;height:20px;border-radius:5px;display:grid;place-items:center;font-size:11px;padding:0}
+.atab .ax:hover{background:var(--raised);color:var(--text)}
+.atab.live small::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--hl);margin-right:5px;animation:pulse 1s ease-in-out infinite}
+.atab-hist{margin:0 0 6px auto;flex:none;border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:7px;padding:4px 11px;font-size:12px}
+.atab-hist:hover{color:var(--text);border-color:var(--accent)}
+.htbl{border-collapse:collapse;width:100%;font-size:13px}
+.htbl th{text-align:left;font-weight:600;color:var(--muted);padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.htbl td{padding:7px 10px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+.htbl td small{color:var(--faint)} .htbl .acts{white-space:nowrap;text-align:right}
+.htbl tr.isopen td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
 #ai-body{flex:1;overflow:auto;padding:18px 28px 60px;max-width:none}
 .ai-head .icon{width:28px;height:28px}
 .ai-head .icon:disabled{opacity:.35}
@@ -3513,8 +3614,8 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
             <div class="hint" style="margin-top:14px"><button class="linkbtn" id="ai-open-settings">API 키와 서버 주소 설정</button></div>
           </div>
           <div class="ai-out">
+            <div class="atabs" id="ai-tabs"></div>
             <div class="ai-head"><span class="tt" id="ai-title">아직 생성한 해설이 없습니다</span><span class="st" id="ai-status"></span><div class="spacer"></div><button class="btn sm ghost" id="ai-copy" disabled>Markdown 복사</button><button class="icon" id="ai-close" title="해설 닫기" disabled>✕</button></div>
-            <div class="hist" id="ai-hist"></div>
             <div id="ai-body" class="md"></div>
             <div class="ai-ask" id="ai-ask" hidden><textarea class="field" id="ai-askq" rows="1" placeholder="이 해설에 대해 더 묻기 (Enter: 보내기 · Shift+Enter: 줄바꿈)"></textarea><button class="btn primary" id="ai-asksend">질문</button></div>
           </div>
@@ -3547,7 +3648,7 @@ const S = {
   history: [], nodes: new Map(), detailCache: new Map(), pydoc: null, cheat: null,
   map: {focus: null, expanded: new Set(), data: null}, inh: {ref: null},
   envs: [], env: "local", mapNav: {hist: [], pos: -1}, inhNav: {hist: [], pos: -1}, parent: new Map(), detHist: ["@module"], detPos: 0,
-  ai: {style: store("modviz-ai-style") || "learn", level: store("modviz-ai-level") || "beginner", cfg: null, pid: "openai", models: {}, job: null, text: "", target: "module", shownKey: null, cur: null, qa: [], live: null, closed: false},
+  ai: {style: store("modviz-ai-style") || "learn", level: store("modviz-ai-level") || "beginner", cfg: null, pid: "openai", models: {}, job: null, text: "", target: "module", shownKey: null, qa: [], live: null, tabs: [], active: null, ent: null, gen: null, tabsLoaded: false},
 };
 const glyph = (k, cls = "") => `<span class="glyph g-${k} ${cls}">${KIND[k] ? KIND[k].g : "?"}</span>`;
 
@@ -3761,7 +3862,7 @@ async function openModule(name, push = true, keepTab = true) {
     $("#doctext").textContent = "";
     $("#mapinfo").classList.remove("on"); $("#inhinfo").classList.remove("on");
     $("#mapvp").innerHTML = ""; $("#inhvp").innerHTML = "";
-    S.ai.target = "module"; renderAiTarget(); showAiHistory();
+    S.ai.target = "module"; renderAiTarget(); if (!S.ai.tabsLoaded) loadTabs(); else if (!S.ai.active) showAiEmpty();
     setTab(keepTab && S.tab !== "welcome" ? S.tab : "overview");
     if (S.tab === "tree") renderTree();
     $("#pane-overview").scrollTop = 0;
@@ -4611,72 +4712,115 @@ function renderAiTarget() {
   $$("#ai-target button").forEach(b => b.classList.toggle("on", b.dataset.t === S.ai.target));
   $("#ai-tname").innerHTML = S.ai.target === "sel" && selN ? `<span class="mono">${esc(selN.qualname)}</span>` : S.mod ? `<span class="mono">${esc(S.mod.name)}</span> 전체` : "";
 }
-function aiKey() { return S.ai.target === "sel" && S.selNode ? S.selNode.qualname : S.mod.name; }
-function renderHistChips(on) {
-  const hist = S.ai.hist || [];
-  $("#ai-hist").innerHTML = hist.length > 1 || (S.ai.closed && hist.length) ? hist.map((h, i) => `<button data-hist="${i}" class="${i === on && !S.ai.closed ? "on" : ""}">${esc(h.model)} · ${esc(h.style || "")}${h.level && h.style === "학습 가이드" ? "(" + esc(h.level) + ")" : ""} · ${esc(h.at)}${h.qa && h.qa.length ? " · 질문 " + h.qa.length : ""}</button>`).join("") : "";
+// ── AI 해설 탭: 만든 해설마다 탭 하나 (~/.modviz/ai_history.json에 저장 — 창을 닫아도 남음) ──
+const shortKey = k => { const p = String(k || "").split("."); return p.length > 2 ? "…" + p.slice(-2).join(".") : String(k || ""); };
+async function loadTabs(pick, opt = {}) {
+  try { S.ai.tabs = await call("ai_tabs"); } catch (e) { S.ai.tabs = []; }
+  S.ai.tabsLoaded = true;
+  const ids = S.ai.tabs.map(t => t.id);
+  if (pick && ids.includes(pick)) return openTab(pick, opt);
+  if (S.ai.active === "live" && S.ai.gen) { renderTabs(); return; }
+  if (S.ai.active && ids.includes(S.ai.active)) { renderTabs(); return; }
+  if (ids.length) return openTab(ids[ids.length - 1]);
+  S.ai.active = null; S.ai.ent = null; S.ai.text = ""; S.ai.qa = []; renderTabs(); showAiEmpty();
 }
-async function showAiHistory(pickIndex = 0, renderBody = true) {
-  if (!S.mod) return;
-  try {
-    const hist = await call("ai_history", aiKey());
-    S.ai.hist = hist;
-    renderHistChips(pickIndex);
-    if (S.ai.job) return;
-    if (!renderBody) {
-      const h = hist[pickIndex];
-      if (h && !S.ai.closed && h.text === S.ai.text) { S.ai.cur = {key: aiKey(), id: h.id}; S.ai.qa = h.qa || []; S.ai.live = null; renderAi(); }
-      syncAi(); return;
+function showAiEmpty() {
+  $("#ai-body").innerHTML = aiEmpty(); $("#ai-title").textContent = "아직 열린 해설이 없습니다";
+  $("#ai-status").className = "st"; $("#ai-status").textContent = ""; syncAi();
+}
+function renderTabs() {
+  const t = S.ai.tabs || [];
+  let h = t.map(x => `<div class="atab${x.id === S.ai.active ? " on" : ""}" data-atab="${x.id}" title="${esc(x.key)}${x.module && x.module !== x.key ? " (" + esc(x.module) + ")" : ""}&#10;${esc(x.label || "")} · ${esc(x.model || "")} · ${esc(x.style || "")} · ${esc(x.at || "")}${x.nqa ? " · 질문 " + x.nqa : ""}"><span class="an">${esc(shortKey(x.key))}</span><small>${esc(tabWhen(x))}${x.nqa ? " · Q" + x.nqa : ""}</small><button class="ax" data-atabx="${x.id}" title="탭 닫기 (이력에는 남음)">✕</button></div>`).join("");
+  if (S.ai.gen) h += `<div class="atab live${S.ai.active === "live" ? " on" : ""}" data-atab="live" title="${esc(S.ai.gen.title)} 해설 생성 중"><span class="an">${esc(shortKey(S.ai.gen.title))}</span><small>생성 중</small></div>`;
+  h += `<button class="atab-hist" data-ahist title="지난 해설 모두 보기 · 닫은 탭 다시 열기 · 지우기">이력</button>`;
+  $("#ai-tabs").innerHTML = h;
+  const on = $("#ai-tabs .atab.on"); on && on.scrollIntoView({block: "nearest", inline: "nearest"});
+}
+// 탭 아래 작은 글씨: 오늘 만든 것은 시각만, 그 밖은 날짜도 + 설명 방식 (같은 대상의 탭끼리 구분되게)
+const STYLE_SHORT = {"학습 가이드": "학습", "간단 요약": "요약", "API 레퍼런스": "레퍼런스"};
+function tabWhen(x) {
+  const at = x.at || "", d = new Date(), today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return (at.startsWith(today) ? at.slice(11) : at.slice(5)) + (STYLE_SHORT[x.style] ? " · " + STYLE_SHORT[x.style] : "");
+}
+function tabStatus(e) { return `${e.label} · ${e.model} · ${e.style || ""} · ${e.at}` + (e.error ? " · 중간에 오류" : e.stopped ? " · 중지됨" : ""); }
+async function openTab(hid, {keep = false} = {}) {
+  if (hid === "live") {
+    if (!S.ai.gen) return;
+    S.ai.active = "live"; S.ai.ent = null; S.ai.qa = []; S.ai.text = S.ai.gen.text;
+    renderTabs(); $("#ai-title").textContent = S.ai.gen.title;
+    $("#ai-status").className = "st run"; $("#ai-status").textContent = S.ai.gen.label + " · 생성 중";
+    syncAi(); renderAi(!keep); return;
+  }
+  let e; try { e = await call("ai_entry", hid); } catch (err) { toast(err.message, true); return loadTabs(); }
+  S.ai.active = hid; S.ai.ent = e; S.ai.text = e.text; S.ai.qa = e.qa || [];
+  renderTabs(); $("#ai-title").textContent = e.key;
+  if (!(S.ai.live && S.ai.live.hid === hid)) { $("#ai-status").className = "st"; $("#ai-status").textContent = tabStatus(e); }
+  syncAi(); renderAi(!keep);
+}
+async function closeTab(hid) {
+  if (!hid || hid === "live") return;
+  if (S.ai.live && S.ai.live.hid === hid) { toast("이 탭의 답변이 끝난 뒤에 닫을 수 있습니다", true); return; }
+  try { await call("ai_tab_close", hid); } catch (e) { toast(e.message, true); return; }
+  const i = S.ai.tabs.findIndex(t => t.id === hid); if (i >= 0) S.ai.tabs.splice(i, 1);
+  if (S.ai.active !== hid) { renderTabs(); return; }
+  const n = S.ai.tabs[Math.min(Math.max(i, 0), S.ai.tabs.length - 1)];
+  if (n) return openTab(n.id);
+  if (S.ai.gen) return openTab("live");
+  S.ai.active = null; S.ai.ent = null; S.ai.text = ""; S.ai.qa = []; renderTabs(); showAiEmpty();
+}
+// 이력: 모든 해설을 보고 닫은 탭을 다시 열거나 지운다
+async function openAiHistory() {
+  let r; try { r = await call("ai_history_list"); } catch (e) { toast(e.message, true); return; }
+  const row = x => `<tr data-hrow="${x.id}" class="${x.open ? "isopen" : ""}"><td><span class="mono">${esc(x.key)}</span>${x.module && x.module !== x.key ? `<br><small>${esc(x.module)}</small>` : ""}</td><td>${esc(x.label || "")} · <span class="mono">${esc(x.model || "")}</span><br><small>${esc(x.style || "")}${x.nqa ? " · 질문 " + x.nqa : ""}${x.error ? " · 오류" : x.stopped ? " · 중지됨" : ""}</small></td><td class="mono">${esc(x.at || "")}</td><td class="acts"><button class="btn sm" data-hopen="${x.id}">${x.open ? "보기" : "탭으로 열기"}</button> <button class="btn sm ghost" data-hdel="${x.id}" title="이력에서 영구 삭제">삭제</button></td></tr>`;
+  openModal(`<div class="modal-head"><h2>AI 해설 이력</h2><input class="field" id="hfind" placeholder="이름·모듈·모델로 거르기" autocomplete="off" spellcheck="false" style="max-width:260px;margin-left:auto"><button class="icon" data-close title="닫기">✕</button></div>
+  <div class="modal-body">${r.items.length ? `<div class="tbl-wrap"><table class="htbl"><thead><tr><th>해설 대상</th><th>모델</th><th>만든 때</th><th></th></tr></thead><tbody>${r.items.map(row).join("")}</tbody></table></div>` : `<p class="hint">아직 저장된 해설이 없습니다.</p>`}
+  <p class="hint">왼쪽에 파란 줄이 있는 것은 지금 탭으로 열려 있는 해설입니다. 해설은 <span class="mono">${esc(r.path)}</span>에 저장되어 창을 닫아도 남고, ${r.max}개를 넘으면 오래된 닫힌 해설부터 지워집니다.</p></div>`);
+  const ov = $("#modal-root .overlay");
+  $("#hfind", ov).addEventListener("input", e => { const f = e.target.value.trim().toLowerCase(); $$("tr[data-hrow]", ov).forEach(tr => tr.hidden = !!f && !tr.textContent.toLowerCase().includes(f)); });
+  setTimeout(() => $("#hfind", ov).focus(), 30);
+  ov.addEventListener("click", async e => {
+    const o = e.target.closest("[data-hopen]"), d = e.target.closest("[data-hdel]");
+    if (o) { await call("ai_tab_open", o.dataset.hopen); closeModal(); setTab("ai"); await loadTabs(o.dataset.hopen); }
+    else if (d) {
+      if (S.ai.live && S.ai.live.hid === d.dataset.hdel) { toast("답변이 끝난 뒤에 지울 수 있습니다", true); return; }
+      if (!confirm("이 해설과 이어서 한 질문·답변을 이력에서 지울까요? 되돌릴 수 없습니다.")) return;
+      await call("ai_history_delete", d.dataset.hdel); d.closest("tr").remove(); await loadTabs();
     }
-    if (hist.length && !S.ai.closed) pickHist(pickIndex);
-    else { S.ai.cur = null; S.ai.qa = []; S.ai.live = null; S.ai.text = ""; $("#ai-body").innerHTML = aiEmpty(); setAiTitle(true); $("#ai-status").textContent = ""; syncAi(); }
-  } catch (e) { /* ignore */ }
-}
-function pickHist(i) {
-  const h = S.ai.hist[i]; if (!h) return;
-  S.ai.closed = false; S.ai.cur = {key: aiKey(), id: h.id}; S.ai.qa = h.qa || []; S.ai.live = null;
-  renderHistChips(i); showAiText(h.text); setAiTitle();
-  $("#ai-status").className = "st"; $("#ai-status").textContent = `${h.label} · ${h.model} · ${h.style || ""} · ${h.at}` + (h.error ? " · 중간에 오류" : h.stopped ? " · 중지됨" : "");
-}
-function setAiTitle(none = false) {
-  $("#ai-title").textContent = none ? "아직 생성한 해설이 없습니다" : aiKey();
+  });
 }
 function aiEmpty() {
   const p = S.ai.cfg && S.ai.cfg.providers[S.ai.pid];
-  const reopen = S.ai.closed && S.ai.hist && S.ai.hist.length ? " 닫은 해설은 위의 기록을 눌러 다시 열 수 있습니다." : "";
-  return `<div class="empty-state"><h3>${S.ai.target === "sel" ? "선택한 항목" : "이 모듈"}의 해설을 만들어 보세요</h3><p>소스 코드와 구성요소 사이의 사용 관계까지 AI에 보내, 라이브러리 안에서 어떤 역할을 하는지, 언제 어떤 용도로 쓰면 좋은지, 따라 해볼 예제와 연습 과제까지 교재처럼 정리합니다.${reopen}</p>${p && !provReady(p) ? `<button class="btn primary" data-settings>API 키 입력하기</button>` : ""}</div>`;
+  return `<div class="empty-state"><h3>${S.ai.target === "sel" ? "선택한 항목" : "이 모듈"}의 해설을 만들어 보세요</h3><p>소스 코드와 구성요소 사이의 사용 관계까지 AI에 보내, 라이브러리 안에서 어떤 역할을 하는지, 언제 어떤 용도로 쓰면 좋은지, 따라 해볼 예제와 연습 과제까지 교재처럼 정리합니다. 만든 해설은 탭으로 남고, 닫은 해설은 위쪽 <b>이력</b>에서 다시 열 수 있습니다.</p>${p && !provReady(p) ? `<button class="btn primary" data-settings>API 키 입력하기</button>` : ""}</div>`;
 }
-// 해설 본문 + 이어서 한 질문·답변
+// 해설 본문 + 이어서 한 질문·답변 (답변 중인 것은 그 탭을 볼 때만)
 function aiHtml() {
-  const qa = (x, i) => `<div class="qa"><div class="qa-q"><b>질문</b><span class="t">${esc(x.q)}</span>${i >= 0 ? `<button class="icon" data-qadel="${i}" title="이 질문과 답변 닫기">✕</button>` : ""}</div>${x.err ? `<div class="errbox">${esc(x.err)}</div>` : ""}${md(x.a || "")}${x.stopped ? `<p class="hint">중지됨</p>` : ""}</div>`;
-  return md(S.ai.text) + (S.ai.qa || []).map(qa).join("") + (S.ai.live ? qa(S.ai.live, -1) : "");
+  if (S.ai.active === "live") return md(S.ai.gen ? S.ai.gen.text : "");
+  const live = S.ai.live && S.ai.live.hid === S.ai.active ? S.ai.live : null;
+  const qa = (x, i) => `<div class="qa"><div class="qa-q"><b>질문</b><span class="t">${esc(x.q)}</span>${i >= 0 ? `<button class="icon" data-qadel="${i}" title="이 질문과 답변 지우기">✕</button>` : ""}</div>${x.err ? `<div class="errbox">${esc(x.err)}</div>` : ""}${md(x.a || "")}${x.stopped ? `<p class="hint">중지됨</p>` : ""}</div>`;
+  return md(S.ai.text) + (S.ai.qa || []).map(qa).join("") + (live ? qa(live, -1) : "");
 }
 function aiMarkdown() { return S.ai.text + (S.ai.qa || []).map(x => `\n\n## 질문: ${x.q}\n\n${x.a}`).join(""); }
 function syncAi() {
+  const saved = !!S.ai.active && S.ai.active !== "live";
   $("#ai-copy").disabled = !S.ai.text;
-  $("#ai-close").disabled = !(S.ai.text || S.ai.job);
-  $("#ai-ask").hidden = !S.ai.cur;
+  $("#ai-close").disabled = !saved;
+  $("#ai-ask").hidden = !saved;
   $("#ai-asksend").disabled = !!S.ai.job;
+  $("#ai-askq").placeholder = S.ai.job ? "다른 답변을 만드는 중입니다 — 끝나면 물을 수 있습니다" : "이 해설에 대해 더 묻기 (Enter: 보내기 · Shift+Enter: 줄바꿈)";
 }
-let aiRenderPending = false;
-function renderAi() {
+let aiRenderPending = false, aiRenderTop = false;
+function renderAi(top = false) {
+  aiRenderTop = aiRenderTop || top;
   if (aiRenderPending) return; aiRenderPending = true;
   requestAnimationFrame(() => {
     aiRenderPending = false;
-    if (S.ai.closed) return;
+    if (!S.ai.active) return;
     const body = $("#ai-body"); const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
     body.innerHTML = aiHtml();
-    if (S.ai.job && atBottom) body.scrollTop = body.scrollHeight;
+    if (aiRenderTop) body.scrollTop = 0;
+    else if (S.ai.job && atBottom) body.scrollTop = body.scrollHeight;
+    aiRenderTop = false;
   });
-}
-function showAiText(text) { S.ai.text = text; syncAi(); renderAi(); }
-function closeAi() {
-  if (S.ai.job) { call("ai_stop", S.ai.job); S.ai.job = null; }
-  S.ai.closed = true; S.ai.cur = null; S.ai.qa = []; S.ai.live = null; S.ai.text = "";
-  $("#ai-body").innerHTML = aiEmpty(); $("#ai-title").textContent = "해설을 닫았습니다";
-  $("#ai-status").className = "st"; $("#ai-status").textContent = "";
-  $("#ai-go").disabled = false; $("#ai-stop").disabled = true;
-  renderHistChips(-1); syncAi();
 }
 function aiModel(p) {
   if (!provReady(p)) { openSettings(S.ai.pid); return ""; }
@@ -4684,71 +4828,79 @@ function aiModel(p) {
   if (!model) { $("#ai-mhint").className = "hint err"; $("#ai-mhint").textContent = "모델을 고르거나 이름을 입력하세요."; $("#ai-model").focus(); }
   return model;
 }
-// 작업이 끝날 때까지 받아 onChunk로 넘긴다. 도중에 닫거나 다른 작업이 시작되면 null
-async function pollAi(job, label, onChunk) {
+// 작업이 끝날 때까지 받아 onChunk로 넘긴다. mine(): 지금 보고 있는 탭이 이 작업의 탭인지 (상태 줄 갱신용)
+async function pollAi(job, label, onChunk, mine) {
   let off = 0;
   while (S.ai.job === job) {
     const st = await call("ai_poll", job, off);
     if (S.ai.job !== job) return null;
     if (st.chunk) { off = st.offset; onChunk(st.chunk); }
-    if (st.done) { S.ai.job = null; $("#ai-status").className = "st"; $("#ai-status").textContent = st.error ? `실패 · ${st.elapsed}초` : `${label} · ${st.elapsed}초`; return st; }
-    $("#ai-status").textContent = `${label} · ${st.elapsed}초`;
+    if (st.done) { S.ai.job = null; if (mine()) { $("#ai-status").className = "st"; $("#ai-status").textContent = st.error ? `실패 · ${st.elapsed}초` : `${label} · ${st.elapsed}초`; } return st; }
+    if (mine()) { $("#ai-status").className = "st run"; $("#ai-status").textContent = `${label} · ${st.elapsed}초`; }
     await new Promise(res => setTimeout(res, 140));
   }
   return null;
 }
+function aiBusy(on) { $("#ai-go").disabled = on; $("#ai-stop").disabled = !on; syncAi(); }
 async function startAi(id) {
   if (!S.mod) return;
+  if (S.ai.job) { setTab("ai"); toast("이미 답변을 만드는 중입니다 — 끝나거나 [중지]한 뒤에 다시 시도하세요", true); return; }
   if (id !== undefined) { S.ai.target = id ? "sel" : "module"; if (id) await selectNode(id); }
   setTab("ai"); renderAiTarget();
   const p = S.ai.cfg.providers[S.ai.pid];
   const model = aiModel(p); if (!model) return;
-  if (S.ai.job) await call("ai_stop", S.ai.job);
-  S.ai.closed = false; S.ai.cur = null; S.ai.qa = []; S.ai.live = null;
+  let gen = null;
   try {
     const r = await call("ai_start", S.ai.pid, model, aiTargetId(), $("#ai-q").value, S.ai.style, S.ai.level);
     p.model = model;
-    S.ai.job = r.job; S.ai.text = "";
-    $("#ai-title").textContent = r.title; $("#ai-body").innerHTML = ""; $("#ai-hist").innerHTML = "";
-    $("#ai-status").className = "st run"; $("#ai-status").textContent = `${p.label} · ${model} · ${$(`#ai-style [data-style="${S.ai.style}"]`).textContent} · 생성 중`;
-    $("#ai-go").disabled = true; $("#ai-stop").disabled = false; syncAi();
-    const st = await pollAi(r.job, `${p.label} · ${model}`, c => showAiText(S.ai.text + c));
-    if (st && st.error) $("#ai-body").insertAdjacentHTML("afterbegin", `<div class="errbox">${esc(st.error)}</div><p><button class="btn sm" data-settings>AI 설정 열기</button></p>`);
+    S.ai.job = r.job;
+    gen = S.ai.gen = {job: r.job, hid: r.hid, title: r.title, text: "", label: `${p.label} · ${model} · ${$(`#ai-style [data-style="${S.ai.style}"]`).textContent}`};
+    await openTab("live"); aiBusy(true);
+    const st = await pollAi(r.job, `${p.label} · ${model}`, c => { gen.text += c; if (S.ai.active === "live") { S.ai.text = gen.text; syncAi(); renderAi(); } }, () => S.ai.active === "live");
+    const wasLive = S.ai.active === "live";
+    S.ai.gen = null;
+    if (st && st.error && !gen.text.trim()) {          // 아무것도 못 받음 → 저장된 탭 없음
+      if (wasLive) { S.ai.active = null; renderTabs(); $("#ai-body").innerHTML = `<div class="errbox">${esc(st.error)}</div><p><button class="btn sm" data-settings>AI 설정 열기</button></p>`; syncAi(); }
+      else { renderTabs(); toast("해설을 만들지 못했습니다 — " + st.error, true); }
+    } else {
+      await loadTabs(wasLive ? gen.hid : undefined, {keep: true});
+      if (st && st.error && S.ai.active === gen.hid) $("#ai-body").insertAdjacentHTML("afterbegin", `<div class="errbox">${esc(st.error)}</div>`);
+      else if (!wasLive) toast(`'${shortKey(gen.title)}' 해설이 끝났습니다 — 탭에서 볼 수 있습니다`);
+    }
   } catch (e) {
+    S.ai.gen = null; S.ai.job = null; S.ai.active = null; renderTabs();
     $("#ai-body").innerHTML = `<div class="errbox">${esc(e.message)}</div><p><button class="btn sm" data-settings>AI 설정 열기</button></p>`;
     $("#ai-status").className = "st"; $("#ai-status").textContent = "";
-    S.ai.job = null;
   } finally {
-    if (!S.ai.job) { $("#ai-go").disabled = false; $("#ai-stop").disabled = true; await showAiHistory(0, false); }
+    if (!S.ai.job) aiBusy(false);
   }
 }
-// 보고 있는 해설에 이어서 질문
+// 보고 있는 해설 탭에 이어서 질문
 async function askAi() {
-  const q = $("#ai-askq").value.trim();
-  if (!q || S.ai.job || !S.ai.cur) return;
+  const q = $("#ai-askq").value.trim(), hid = S.ai.active;
+  if (!q || S.ai.job || !hid || hid === "live") return;
   const p = S.ai.cfg.providers[S.ai.pid];
   const model = aiModel(p); if (!model) return;
-  const cur = S.ai.cur;
+  let live = null;
   try {
-    const r = await call("ai_ask", S.ai.pid, model, cur.key, cur.id, q, S.ai.level);
+    const r = await call("ai_ask", S.ai.pid, model, hid, q, S.ai.level);
     $("#ai-askq").value = ""; $("#ai-askq").style.height = "";
-    S.ai.job = r.job; S.ai.live = {q, a: ""};
+    S.ai.job = r.job; live = S.ai.live = {q, a: "", hid};
     $("#ai-status").className = "st run"; $("#ai-status").textContent = `${p.label} · ${model} · 답변 중`;
-    $("#ai-go").disabled = true; $("#ai-stop").disabled = false; syncAi();
+    aiBusy(true);
     renderAi(); requestAnimationFrame(() => { const b = $("#ai-body"); b.scrollTop = b.scrollHeight; });
-    const st = await pollAi(r.job, `${p.label} · ${model}`, c => { S.ai.live.a += c; renderAi(); });
-    if (!st) return;
-    const hist = await call("ai_history", cur.key);
-    const ent = hist.find(h => h.id === cur.id);
-    if (S.ai.cur !== cur) return;
-    if (ent && S.ai.live.a.trim()) { S.ai.hist = hist; S.ai.qa = ent.qa; S.ai.live = null; }
-    else if (st.error) S.ai.live.err = st.error;
-    renderAi();
+    const st = await pollAi(r.job, `${p.label} · ${model}`, c => { live.a += c; if (S.ai.active === hid) renderAi(); }, () => S.ai.active === hid);
+    S.ai.live = null;
+    if (st && st.error && !live.a.trim()) { toast("답변을 받지 못했습니다 — " + st.error, true); if (!$("#ai-askq").value) $("#ai-askq").value = q; }
+    try { S.ai.tabs = await call("ai_tabs"); } catch (e) { /* 무시 */ }
+    if (S.ai.active === hid) await openTab(hid, {keep: true}); else renderTabs();
+    if (st && st.error && live.a.trim() && S.ai.active === hid) toast("답변 도중 오류: " + st.error, true);
   } catch (e) {
-    if (S.ai.live) { S.ai.live.err = e.message; renderAi(); } else toast(e.message, true);
-    S.ai.job = null;
+    S.ai.live = null; S.ai.job = null; toast(e.message, true);
+    if (!$("#ai-askq").value) $("#ai-askq").value = q;
+    if (S.ai.active === hid) renderAi();
   } finally {
-    if (!S.ai.job) { $("#ai-go").disabled = false; $("#ai-stop").disabled = true; syncAi(); }
+    if (!S.ai.job) aiBusy(false);
   }
 }
 
@@ -4950,7 +5102,7 @@ function wire() {
       else if (d.collapse !== undefined) { $$("#tree .tn.open").forEach(t => t.classList.remove("open")); $("#tree").scrollTop = 0; }
       return;
     }
-    const t = e.target.closest("[data-open],[data-reveal],[data-source],[data-inherit],[data-classmap],[data-ai],[data-copy],[data-copytext],[data-detail],[data-jump],[data-settings],[data-hist],[data-qadel],[data-pid],[data-t]");
+    const t = e.target.closest("[data-open],[data-reveal],[data-source],[data-inherit],[data-classmap],[data-ai],[data-copy],[data-copytext],[data-detail],[data-jump],[data-settings],[data-atabx],[data-atab],[data-ahist],[data-qadel],[data-pid],[data-t]");
     if (!t) return;
     const ds = t.dataset;
     if (ds.open !== undefined) { closeModal(); openModule(ds.open); }
@@ -4964,15 +5116,21 @@ function wire() {
     else if (ds.detail) selectNode(ds.detail);
     else if (ds.jump) { const g = S.mod.groups.find(x => x.kind === ds.jump); if (g) { setTab("tree"); const tg = $$("#tree .tg-group").find(x => x.querySelector(`.g-${ds.jump}`)); tg && tg.scrollIntoView({block: "start"}); } }
     else if (ds.settings !== undefined) openSettings(S.ai.pid);
-    else if (ds.hist) { if (!S.ai.job) pickHist(+ds.hist); }
-    else if (ds.qadel) { const i = +ds.qadel, cur = S.ai.cur; if (!cur || S.ai.job) return; S.ai.qa.splice(i, 1); renderAi(); call("ai_qa_remove", cur.key, cur.id, i); }
+    else if (ds.atabx) closeTab(ds.atabx);
+    else if (ds.atab) { if (ds.atab !== S.ai.active) openTab(ds.atab); }
+    else if (ds.ahist !== undefined) openAiHistory();
+    else if (ds.qadel) {
+      const i = +ds.qadel, hid = S.ai.active; if (!hid || hid === "live" || S.ai.job) return;
+      S.ai.qa.splice(i, 1); renderAi(); call("ai_qa_remove", hid, i);
+      const tb = S.ai.tabs.find(x => x.id === hid); if (tb) { tb.nqa = S.ai.qa.length; renderTabs(); }
+    }
     else if (ds.pid) { S.ai.pid = ds.pid; renderProviders(); call("ai_save", ds.pid, {activate: true}); }
-    else if (ds.t) { if (t.disabled) return; S.ai.target = ds.t; renderAiTarget(); if (!S.ai.job) showAiHistory(); }
+    else if (ds.t) { if (t.disabled) return; S.ai.target = ds.t; renderAiTarget(); if (!S.ai.active) $("#ai-body").innerHTML = aiEmpty(); }
   });
   $("#pane-overview").addEventListener("click", e => { if (e.target.id === "ovdoc-more") { $("#ovdoc").classList.add("open"); e.target.remove(); } });
   $("#ai-go").onclick = () => startAi();
   $("#ai-stop").onclick = () => { if (S.ai.job) call("ai_stop", S.ai.job); };
-  $("#ai-close").onclick = closeAi;
+  $("#ai-close").onclick = () => closeTab(S.ai.active);
   $("#ai-asksend").onclick = askAi;
   $("#ai-askq").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); askAi(); } });
   $("#ai-askq").addEventListener("input", e => { const t = e.target; t.style.height = ""; t.style.height = Math.min(t.scrollHeight + 2, 160) + "px"; });
@@ -5097,7 +5255,7 @@ async function boot() {
   $$(".tab").forEach(b => b.disabled = true);
   setTab("welcome");
   $("#pane-welcome").innerHTML = `<div class="welcome"><h1>설치된 모듈을 읽는 중…</h1></div>`;
-  loadAiConfig();
+  loadAiConfig(); loadTabs();
   await loadEnvs();
   await scan();
   if (INITIAL) await openModuleMember(INITIAL, INITIAL_MEMBER);
