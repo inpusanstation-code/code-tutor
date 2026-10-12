@@ -171,6 +171,7 @@ body.ctrl .sym{cursor:pointer;text-decoration:underline;text-underline-offset:3p
 .swatches input[type=color]{width:30px;height:24px;padding:0 2px;cursor:pointer}
 #hlPrev{font:12px/1.6 Consolas,monospace;border:1px solid var(--b);border-radius:5px;overflow:hidden;margin:4px 0 2px}
 #hlPrev .ln .no{width:34px;padding-right:8px}
+body.drag-scrolling,body.drag-scrolling *{cursor:ns-resize!important;user-select:none!important}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#2b3a4f;border:1px solid var(--ac);padding:7px 16px;border-radius:6px;display:none;z-index:9;white-space:pre-line;max-width:70vw}
 .findbar[hidden]{display:none!important}
 .findbar{position:absolute;top:34px;right:18px;z-index:30;display:flex;align-items:center;gap:4px;background:var(--panel,#1e2230);border:1px solid var(--line,#3a4058);border-radius:6px;padding:4px 6px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
@@ -418,6 +419,9 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
   <label>PLC 포트 <input name="plc_port" type="number"></label>
   <label>PLC 타입 <select name="plc_type"><option>Q</option><option>L</option><option>QnA</option><option>iQ-L</option><option>iQ-R</option></select></label>
   <label>폴링 주기(초) <input name="plc_interval" type="number" step="0.1"></label>
+  <hr>
+  <label title="오른쪽 버튼을 누른 채 위아래로 움직이면 커서 아래 화면이 스크롤됩니다. 끌지 않고 누르면 원래 우클릭 메뉴가 뜹니다">우클릭 끌기 스크롤 <span class="mrow"><select name="drag_scroll" style="flex:1;min-width:0"><option value="follow">마우스를 내리면 페이지 아래로</option><option value="grab">마우스를 내리면 페이지 위로 (종이 잡아끌기)</option><option value="off">사용 안 함</option></select><select name="drag_scroll_speed"><option value="1">1배</option><option value="1.5">1.5배</option><option value="2">2배</option><option value="3">3배</option></select></span></label>
+
   <div class="row"><button id="cfgCancel">취소</button><button class="pri" id="cfgOk">저장</button></div>
 </dialog>
 <div id="toast"></div>
@@ -444,7 +448,7 @@ window.addEventListener('pywebviewready',async()=>{
   A=window.pywebview.api;
   $('#lang').innerHTML=LANGS.map(l=>`<option>${l}</option>`).join('');
   $('#newLang').innerHTML='<option value="auto">자동 감지</option>'+LANGS.map(l=>`<option>${l}</option>`).join('');
-  try{Object.assign(LAY,(await A.get_config()).layout||{})}catch{}
+  try{CFG=await A.get_config(); Object.assign(LAY,CFG.layout||{})}catch{}   // 시작할 때 설정을 읽어 둔다 (우클릭 끌기 스크롤 등)
   applyLayout(); await showModel(); await loadDocs(); refreshRevCount();
 });
 async function showModel(){const c=await A.get_config();$('#model').textContent=(c.provider==='ollama'?`Ollama · ${c.ollama_model}`:c.provider==='gemini'?`Gemini · ${c.gemini_model}`:`OpenAI 호환 · ${c.openai_model}`)+(c.ai_local?' · 로컬':' · 클라우드');$('#aiScope').hidden=true}
@@ -1405,6 +1409,22 @@ window.onError=(qid,m)=>{if(S.pending&&S.pending.id===qid){S.pending=null;$('#bS
 
 /* ---------- 설정 ---------- */
 let CFG={}, MODELS=[], mReq=0;
+/* ---------- 오른쪽 버튼 끌기 스크롤 (Five Ways와 같은 방식) ----------
+   오른쪽 버튼을 누른 채 위아래로 움직이면 커서 아래의 스크롤 영역이 움직인다. 끌지 않고 누르면 원래 우클릭 메뉴.
+   설정 drag_scroll: grab(마우스를 내리면 페이지 위로 — 종이 잡아끌기) | follow(마우스를 내리면 페이지 아래로) | off, drag_scroll_speed: 배수 */
+const DS={el:null,y:0,lastY:0,acc:0,moved:false,eatMenu:false};
+function scrollableAt(node){for(let el=node instanceof Element?node:node?.parentElement;el&&el!==document.body;el=el.parentElement){const oy=getComputedStyle(el).overflowY; if((oy==='auto'||oy==='scroll')&&el.scrollHeight>el.clientHeight+1) return el} return null}
+function scrollChain(start,dy){for(let el=start;el;el=scrollableAt(el.parentElement)){const b=el.scrollTop; el.scrollTop=b+dy; if(Math.abs(el.scrollTop-b)>=0.5) return}}   // 휠처럼 안쪽이 끝나면 바깥으로
+addEventListener('mousedown',e=>{if(e.button!==2||(CFG.drag_scroll||'grab')==='off') return; if(document.querySelector('dialog[open]')&&!e.target.closest('dialog')) return;
+  const el=scrollableAt(e.target); if(el) Object.assign(DS,{el,y:e.clientY,lastY:e.clientY,acc:0,moved:false})},true);
+addEventListener('mousemove',e=>{if(!DS.el) return; if(!(e.buttons&2)){DS.el=null; document.body.classList.remove('drag-scrolling'); return}
+  if(!DS.moved&&Math.abs(e.clientY-DS.y)<4) return;   // 살짝 떨린 건 그냥 우클릭으로 본다
+  if(!DS.moved){DS.moved=true; DS.lastY=DS.y; document.body.classList.add('drag-scrolling')}
+  DS.acc+=(CFG.drag_scroll==='follow'?1:-1)*(e.clientY-DS.lastY)*(+CFG.drag_scroll_speed||1.5); DS.lastY=e.clientY;
+  const step=Math.trunc(DS.acc); if(step){DS.acc-=step; scrollChain(DS.el,step)}},true);
+addEventListener('mouseup',e=>{if(e.button!==2||!DS.el) return; DS.eatMenu=DS.moved; DS.el=null; document.body.classList.remove('drag-scrolling')},true);
+addEventListener('contextmenu',e=>{if(DS.eatMenu){e.preventDefault(); e.stopImmediatePropagation(); DS.eatMenu=false}},true);   // 끌었으면 이어서 뜨는 우클릭 메뉴는 막는다
+
 const prov=()=>$('#dlgCfg [name=provider]').value;
 function gather(){const c={};$$('#dlgCfg [name]').forEach(el=>c[el.name]=el.type==='number'?Number(el.value):el.value);return c}
 const vprov=()=>$('#dlgCfg [name=vision_provider]').value;
@@ -1492,7 +1512,7 @@ $('#cfgOk').onclick=async()=>{
   if(!m){toast('모델을 선택하세요');return}
   c[p+'_model']=m; c.vision_model=c.vision_provider?$('#vSel').value:'';
   if(c.vision_provider&&!c.vision_model){toast('이미지 인식 모델을 선택하세요');return}
-  const sr=await A.set_config(c); if(sr&&sr.error){alert(sr.error);return}
+  const sr=await A.set_config(c); if(sr&&sr.error){alert(sr.error);return} if(sr) CFG=sr;
   const es=$('#envSel');
   if(es.value&&es.value!==es.dataset.active){
     $('#envMsg').textContent='환경 시작 중… (처음엔 설치된 모듈 목록을 읽느라 시간이 걸립니다)';
