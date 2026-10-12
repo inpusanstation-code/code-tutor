@@ -1093,6 +1093,9 @@ class Catalog:
         self.stdlib = set(getattr(sys, "stdlib_module_names", ()))
         sp = sysconfig.get_paths().get("stdlib", "")
         self.stdlib_dir = os.path.normcase(os.path.realpath(sp)) if sp else ""
+        # Windows 파이썬은 표준 확장 모듈(_testcapi 등)을 Lib가 아닌 DLLs 폴더에 둔다
+        dl = os.path.join(sys.base_prefix, "DLLs")
+        self.dlls_dir = os.path.normcase(os.path.realpath(dl)) if os.path.isdir(dl) else ""
         self.dist2mod = {}
         for mod, ds in self.pkg2dist.items():
             for d in ds:
@@ -1115,6 +1118,8 @@ class Catalog:
             low = p.lower()
             if p.startswith(self.stdlib_dir) and "site-packages" not in low \
                     and "dist-packages" not in low:
+                return "표준"
+            if self.dlls_dir and (p == self.dlls_dir or p.startswith(self.dlls_dir + os.sep)):
                 return "표준"
         return "로컬"
 
@@ -2369,6 +2374,10 @@ def worker_main(root: str):
     except OSError:
         pass
     sys.stdout = sys.stderr
+    # `python modviz.py --worker`로 떴으므로 sys.path 맨 앞에 ModViz 폴더가 들어가 있다. 그대로 두면 고른 파이썬이
+    # 실제로는 불러올 수 없는 ModViz 옆 파일(app, ladder …)까지 목록에 섞이므로 뺀다 (그 폴더가 프로젝트 폴더면 아래서 다시 넣음)
+    here = os.path.normcase(os.path.dirname(os.path.abspath(__file__)))
+    sys.path[:] = [p for p in sys.path if os.path.normcase(os.path.abspath(p or os.curdir)) != here]
     if root and os.path.isdir(root) and root not in sys.path:
         sys.path.append(root)         # 프로젝트 폴더 자체의 모듈도 보이게
     core = Core()
