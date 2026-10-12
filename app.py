@@ -56,6 +56,8 @@ DEFAULT_CFG = {
     "plc_port": 5007,
     "plc_type": "Q",
     "plc_interval": 0.3,
+    "drag_scroll": "grab",      # 오른쪽 버튼 끌기 스크롤: grab(종이 잡아끌기) | follow(마우스 방향) | off
+    "drag_scroll_speed": 1.5,   #   끈 거리의 몇 배를 스크롤할지
 }
 
 EXT = {".py": "python", ".pyw": "python", ".js": "javascript", ".mjs": "javascript", ".jsx": "javascript",
@@ -943,11 +945,11 @@ class Api:
                 self._mv_win = self._mv_app = None    # 창이 이미 닫혔으면 새로 연다
         mv = modviz.App()
         mv._pending_env = None if want == "local" else want
-        mv._window = self._window
         self._extra_apps.append(mv)
         w = webview.create_window(f"ModViz — {module}" if module else "ModViz", html=modviz.page_html(module or None, member or None), js_api=mv,
                                   width=1480, height=940, min_size=(1100, 700), background_color="#0f1218",
                                   text_select=True)
+        mv._window = w      # 폴더 선택 대화 상자가 Code Tutor 창이 아니라 이 ModViz 창 위에 뜨게
         self._mv_win, self._mv_app = w, mv
 
         def closed():
