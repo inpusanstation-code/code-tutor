@@ -3052,6 +3052,8 @@ HTML = r'''<!doctype html>
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--font-ui);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
 body.drag-scrolling,body.drag-scrolling *{cursor:ns-resize!important;user-select:none!important}
+input.clr.has-val{padding-right:28px!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='%23626a7c' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:right 9px center!important;background-size:11px 11px!important} input.clr.has-val.clr-hot{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='%23c8cfdc' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E")!important}
+:root[data-theme="light"] input.clr.has-val{padding-right:28px!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='%23a2a9b8' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:right 9px center!important;background-size:11px 11px!important} :root[data-theme="light"] input.clr.has-val.clr-hot{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='%23353c4d' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E")!important}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -4679,6 +4681,25 @@ async function refreshAiConfig() {
 }
 window.addEventListener("focus", refreshAiConfig);
 
+/* 검색 입력칸 오른쪽의 흐린 ✕ — 글자가 있을 때만 보이고, 누르면 지운 뒤 그 칸의 검색·거르기를 초기화 (input 이벤트를 다시 보냄)
+   칸 모양을 건드리지 않으려고 ✕는 배경 그림으로 그리고, 오른쪽 끝을 누른 것을 알아챈다 */
+const CLR_SEL = "#q, #openinput, #tfilter, .cfind input, #find, #hfind, #winput";
+const clrSync = el => el.classList.toggle("has-val", !!el.value);
+const clrZone = (el, e) => { const r = el.getBoundingClientRect(); return e.clientX >= r.right - 28 && e.clientX <= r.right; };
+const clrIs = el => el instanceof HTMLInputElement && el.matches(CLR_SEL);
+["input", "focusin", "change"].forEach(t => addEventListener(t, e => { if (clrIs(e.target)) { e.target.classList.add("clr"); clrSync(e.target); } }, true));
+addEventListener("mousemove", e => {
+  const el = e.target; if (!clrIs(el)) return;
+  el.classList.add("clr"); clrSync(el);
+  const hot = !!el.value && clrZone(el, e); el.classList.toggle("clr-hot", hot); el.style.cursor = hot ? "pointer" : "";
+}, true);
+addEventListener("mouseout", e => { if (clrIs(e.target)) { e.target.classList.remove("clr-hot"); e.target.style.cursor = ""; } }, true);
+addEventListener("mousedown", e => {
+  const el = e.target; if (e.button !== 0 || !clrIs(el) || !el.value || !clrZone(el, e)) return;
+  e.preventDefault(); e.stopPropagation();
+  el.value = ""; el.dispatchEvent(new Event("input", {bubbles: true})); clrSync(el);
+  el.classList.remove("clr-hot"); el.style.cursor = ""; el.focus();
+}, true);
 /* ── 오른쪽 버튼 끌기 스크롤 (Code Tutor·Five Ways와 같은 방식) ──
    오른쪽 버튼을 누른 채 위아래로 움직이면 커서 아래의 스크롤 영역이 움직인다. 끌지 않고 누르면 원래 우클릭.
    구조 맵·상속도 그림 위에서는 원래대로 오른쪽 끌기 = 그림 이동.
