@@ -82,11 +82,33 @@ def analyze(code, lang):
 
 
 # ---------------------------------------------------------------- Python
+def _notebook_safe(code):
+    """Jupyter 노트북의 매직·셸 줄(%matplotlib, !pip, %%bash 셀, obj?)을 같은 길이의 빈 줄/pass로 바꾼다.
+    분석할 때만 쓰므로 줄·글자 위치는 원본과 같게 유지한다."""
+    out, skip = [], False
+    for line in code.split("\n"):
+        s = line.lstrip()
+        ind = line[:len(line) - len(s)]
+        if s.startswith("# %%"):
+            skip = False
+            out.append(line)
+        elif skip or s.startswith(("%", "!")) or re.fullmatch(r"[\w.\[\]()]+\?{1,2}", s):
+            skip = skip or s.startswith("%%")              # %%bash 같은 셀 매직 → 그 셀 끝까지
+            out.append((ind + "pass").ljust(len(line)) if s else line)
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
 def _python(code):
     try:
         tree = ast.parse(code)
     except SyntaxError as e:
-        return {"syms": [], "defs": {}, "imports": {}, "error": f"문법 오류 L{e.lineno}: {e.msg}"}
+        safe = _notebook_safe(code)           # 노트북 매직 줄 때문이면 그 줄만 빼고 다시
+        try:
+            tree, code = ast.parse(safe), safe
+        except SyntaxError:
+            return {"syms": [], "defs": {}, "imports": {}, "error": f"문법 오류 L{e.lineno}: {e.msg}"}
     lines = code.split("\n")
 
     def ch(lineno, col):

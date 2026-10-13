@@ -391,6 +391,76 @@ def read_text(p):
     return detect_text(Path(p).read_bytes())[0]
 
 
+# ---------- Jupyter 노트북 (.ipynb) ----------
+# 셀마다 '# %%' 줄로 나눈 파이썬 코드로 보여 준다 (VS Code·Jupytext와 같은 형식). 마크다운 셀은 '# ' 주석.
+# 파이썬 코드가 되므로 .py와 똑같이 이름 구분·탐색·질문·퀴즈를 쓰고, 원본에 저장할 때 노트북으로 되돌린다.
+CELL_HEAD = re.compile(r"^# %%(?:\s*\[(\w+)\])?")
+
+
+def ipynb_to_text(raw):
+    nb = json.loads(raw.decode("utf-8-sig"))
+    if not isinstance(nb.get("cells"), list):
+        raise ValueError("셀 목록이 없습니다 (nbformat 4 이상만 지원)")
+    parts = []
+    for c in nb["cells"]:
+        src = c.get("source") or ""
+        src = "".join(src) if isinstance(src, list) else str(src)
+        t = c.get("cell_type") or "raw"
+        if t == "code":
+            parts.append("# %%\n" + src)
+        else:
+            parts.append(f"# %% [{t}]\n" + "\n".join(("# " + l) if l else "#" for l in src.split("\n")))
+    return "\n\n".join(parts) + "\n"
+
+
+def _text_cells(text):
+    """'# %%' 셀 형식 텍스트 → [(종류, 소스)] (ipynb_to_text의 반대)"""
+    lines = text.split("\n")
+    heads = [i for i, l in enumerate(lines) if CELL_HEAD.match(l)]
+    if not heads or heads[0] != 0:            # 첫 셀 머리줄 앞에 쓴 내용도 코드 셀로
+        heads = [-1] + heads
+    cells = []
+    for k, h in enumerate(heads):
+        end = heads[k + 1] if k + 1 < len(heads) else len(lines)
+        body = lines[h + 1:end]
+        if body and body[-1] == "":           # 셀 사이 빈 줄(마지막은 파일 끝 줄바꿈)
+            body = body[:-1]
+        m = CELL_HEAD.match(lines[h]) if h >= 0 else None
+        t = (m.group(1) or "code") if m else "code"
+        if t != "code":
+            body = [l[2:] if l.startswith("# ") else ("" if l == "#" else l) for l in body]
+        cells.append((t, "\n".join(body)))
+    return cells
+
+
+def text_to_ipynb(text, orig=None):
+    """'# %%' 셀 형식 텍스트 → 노트북 바이트. 원본(orig)이 있으면 메타데이터를 살리고,
+    소스가 그대로인 셀은 실행 결과(출력)도 그대로 둔다. 고친 셀은 출력을 비운다."""
+    nb = json.loads(orig.decode("utf-8-sig")) if orig else {"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}
+    old = nb.get("cells") or []
+    src_of = lambda c: "".join(c.get("source") or "") if isinstance(c.get("source"), list) else str(c.get("source") or "")
+    used, new = set(), []
+    for i, (t, src) in enumerate(_text_cells(text)):
+        lines = src.splitlines(True)
+        same = next((j for j in ([i] if i < len(old) else []) + list(range(len(old)))
+                     if j not in used and old[j].get("cell_type") == t and src_of(old[j]) == src), None)
+        if same is not None:                  # 그대로인 셀 — 출력까지 유지
+            used.add(same); new.append(old[same]); continue
+        if i < len(old) and i not in used and old[i].get("cell_type") == t:
+            used.add(i); c = dict(old[i]); c["source"] = lines
+            if t == "code":
+                c["outputs"], c["execution_count"] = [], None
+            new.append(c); continue
+        c = {"cell_type": t, "metadata": {}, "source": lines}
+        if t == "code":
+            c.update(outputs=[], execution_count=None)
+        if (nb.get("nbformat"), nb.get("nbformat_minor", 0)) >= (4, 5):
+            c["id"] = uuid.uuid4().hex[:8]
+        new.append(c)
+    nb["cells"] = new
+    return (json.dumps(nb, indent=1, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
+
+
 def file_meta(p):
     raw = Path(p).read_bytes()
     _, enc, nl = detect_text(raw)
@@ -810,6 +880,16 @@ class Api:
             return {"error": GXW_MSG}
         if ext == ".pdf":
             return self._import_pdf(p)
+        if ext == ".ipynb":
+            raw = p.read_bytes()
+            try:
+                text = ipynb_to_text(raw)
+            except Exception as e:
+                return {"error": f"Jupyter 노트북을 읽지 못했습니다 — {e}"}
+            r = self._create(p.name, text, "python", "code", str(p),
+                             {"enc": "utf-8", "nl": "\n", "orig_hash": hashlib.sha1(raw).hexdigest(), "ipynb": True})
+            threading.Thread(target=self._auto_env, args=(p,), daemon=True).start()
+            return r
         if ext == ".csv":
             try:
                 text, meta = ladder.read_gx_csv(p)
@@ -999,7 +1079,16 @@ class Api:
 
     # ---------- 원본 파일에 저장 ----------
     def _render_for_disk(self, d, meta):
-        """문서 내용을 원본 파일 형식(인코딩·줄바꿈 / GX CSV)의 바이트로."""
+        """문서 내용을 원본 파일 형식(인코딩·줄바꿈 / GX CSV / Jupyter 노트북)의 바이트로."""
+        if meta.get("ipynb"):
+            disk = Path(d["path"]).read_bytes() if d["path"] and Path(d["path"]).exists() else None
+            if disk is not None:
+                try:
+                    if ipynb_to_text(disk) == d["content"]:
+                        return disk                # 고친 게 없으면 원본 그대로 (형식·출력 보존)
+                except Exception:
+                    disk = None
+            return text_to_ipynb(d["content"], disk)
         if d["kind"] == "ladder":
             import tempfile
             with tempfile.TemporaryDirectory() as td:
@@ -1077,12 +1166,19 @@ class Api:
         out = res if isinstance(res, str) else res[0]
         if is_lad and out.lower().endswith(".csv"):
             ladder.write_gx_csv(d["content"], out, meta.get("csv"))
+        elif out.lower().endswith(".ipynb"):
+            orig = src.read_bytes() if meta.get("ipynb") and src and src.exists() else None
+            Path(out).write_bytes(text_to_ipynb(d["content"], orig))
         else:
             with open(out, "w", encoding="utf-8", newline="") as f:
                 f.write(d["content"])
         if not from_pdf:
+            if meta.get("ipynb") != out.lower().endswith(".ipynb"):   # .ipynb ↔ .py로 바꿔 저장했으면 형식도 따라감
+                meta["ipynb"] = out.lower().endswith(".ipynb")
+                meta["orig_hash"] = hashlib.sha1(Path(out).read_bytes()).hexdigest()
+                meta.update(enc="utf-8", nl="\n")
             with db() as c:
-                c.execute("UPDATE docs SET path=?, updated=? WHERE id=?", (out, time.time(), doc_id))
+                c.execute("UPDATE docs SET path=?, meta=?, updated=? WHERE id=?", (out, json.dumps(meta, ensure_ascii=False), time.time(), doc_id))
         return out
 
     @staticmethod
@@ -1409,6 +1505,10 @@ class Api:
         d = self._doc(doc_id) if doc_id else None
         if d and d["path"] and Path(d["path"]).parent.is_dir():
             cwd = str(Path(d["path"]).parent)       # 상대 경로 파일을 읽는 코드도 그대로 동작하도록
+        try:
+            compile(code, "<code>", "exec")
+        except SyntaxError:                      # Jupyter 노트북의 %·! 줄은 건너뛰고 실행 (줄 번호는 그대로)
+            code = symbols._notebook_safe(code)
         res = self._run_tracer(py, code, stdin, 3000, cwd)
         res["python"] = env_name
         return res

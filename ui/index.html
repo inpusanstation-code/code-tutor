@@ -52,6 +52,7 @@ details summary{padding:5px 8px;cursor:pointer;color:#ebcb8b} details summary i{
 
 .code{font:13px/1.6 Consolas,"D2Coding",monospace;padding:6px 0;min-width:max-content;tab-size:4}
 .ln{display:flex;white-space:pre;transition:background .25s}
+.ln.cell{border-top:1px dashed #4c566a;margin-top:6px;padding-top:2px} .ln.cell .src,.ln.cell .src *{color:#88c0d0!important;font-weight:600}   /* Jupyter 노트북 셀 경계 '# %%' */
 body.wrap .code{min-width:0}
 body.wrap .ln .src{white-space:pre-wrap;overflow-wrap:anywhere;flex:1;min-width:0;padding-left:calc(var(--ind,0ch) + 2ch);text-indent:calc(-1 * (var(--ind,0ch) + 2ch))}
 .ln .no{width:54px;flex:none;text-align:right;padding-right:12px;color:#5a6274;cursor:pointer;user-select:none}
@@ -581,17 +582,23 @@ function ilLine(l){
   const ops=t[3].replace(/\S+/g,o=>/^[KH][-0-9A-F]+$/i.test(o)?`<span class="il-k">${esc(o)}</span>`:`<span class="il-d">${esc(o)}</span>`);
   return `${t[1]}<span class="il-i">${esc(t[2])}</span>${ops}${note?`<span class="il-n">${esc(note)}</span>`:''}`;
 }
+// 줄 HTML. '# %%'로 시작하는 줄은 Jupyter 노트북의 셀 경계 — 구분선으로 보여 준다
+function linesHtml(raw){
+  const ind=t=>{const m=t.match(/^[ \t]*/)[0];return m.replace(/\t/g,'    ').length};
+  return hlLines(S.doc.content,S.doc.lang).map((l,i)=>{const c=/^# %%/.test(raw[i]||'')&&S.doc.lang==='python';
+    return `<div class="ln${c?' cell':''}" data-n="${i+1}"${c?` title="${/\[markdown\]/.test(raw[i])?'마크다운 셀':'코드 셀'} 시작"`:''}><span class="no">${i+1}</span><span class="src" style="--ind:${ind(raw[i]||'')}ch">${l||' '}</span></div>`}).join('');
+}
 function renderCode(){
   if(!S.doc){$$('.code').forEach(c=>c.innerHTML='');return}
   const raw=S.doc.content.split('\n');
   const ind=t=>{const m=t.match(/^[ \t]*/)[0];return m.replace(/\t/g,'    ').length};
-  const html=hlLines(S.doc.content,S.doc.lang).map((l,i)=>`<div class="ln" data-n="${i+1}"><span class="no">${i+1}</span><span class="src" style="--ind:${ind(raw[i]||'')}ch">${l||' '}</span></div>`).join('');
+  const html=linesHtml(raw);
   $('#paneA .code').innerHTML=html; $('#paneB .code').innerHTML=html; markFocus(); applySymbols(); findRefresh();
 }
 function renderCodeOnly(){
   const raw=S.doc.content.split('\n');
   const ind=t=>{const m=t.match(/^[ \t]*/)[0];return m.replace(/\t/g,'    ').length};
-  const html=hlLines(S.doc.content,S.doc.lang).map((l,i)=>`<div class="ln" data-n="${i+1}"><span class="no">${i+1}</span><span class="src" style="--ind:${ind(raw[i]||'')}ch">${l||' '}</span></div>`).join('');
+  const html=linesHtml(raw);
   $('#paneA .code').innerHTML=html; $('#paneB .code').innerHTML=html; markFocus(); paintSyms(S.symbols,false); findRefresh();
 }
 const shown=v=>S.va===v||S.vb===v;
