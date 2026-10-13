@@ -1773,7 +1773,20 @@ class Core:
                 self._catalog = None
         cat = self._catalog_ready()
         return {"rows": [list(r) for r in cat.rows], "python": platform.python_version(),
-                "executable": sys.executable, "prefix": sys.prefix}
+                "executable": sys.executable, "prefix": sys.prefix, "builtins": self._builtin_names()}
+
+    def _builtin_names(self):
+        """[[이름, 종류]] — min·sorted·str 같은 내장 함수·클래스 (이 환경의 파이썬 기준)"""
+        b = importlib.import_module("builtins")
+        out = []
+        for n in sorted(dir(b), key=str.lower):
+            if n.startswith("_"):
+                continue
+            try:
+                out.append([n, classify(getattr(b, n))])
+            except Exception:
+                pass
+        return out
 
     def load(self, name, opts=None):
         name = (name or "").strip()
@@ -1975,6 +1988,8 @@ class Core:
                     break
                 except Exception as e:  # noqa: BLE001
                     err = err or f"{type(e).__name__}: {e}"
+        if mod is None and hasattr(importlib.import_module("builtins"), parts[0]):   # 'min', 'str.join' → builtins
+            mod, modname, rest = importlib.import_module("builtins"), "builtins", parts
         if mod is None:
             raise ValueError(f"'{dotted}'을(를) 이 환경에서 찾지 못했습니다 — 설치되지 않았거나 import에 실패했습니다.\n{err}")
         obj = mod
@@ -3099,6 +3114,7 @@ code{font-family:var(--font-mono);font-size:.88em;background:var(--raised);borde
 .mi:hover{background:var(--raised)}
 .mi.on{background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent)}
 .mi .dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--faint)}
+.li-sec{padding:10px 12px 4px;font-size:11.5px;color:var(--faint);font-weight:600}
 .mi .dot.c-서드파티{background:var(--accent)} .mi .dot.c-빌트인{background:var(--k-class)} .mi .dot.c-로컬{background:var(--k-property)}
 .mi .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-size:13px}
 .mi .vr{color:var(--faint);font-size:11.5px;font-family:var(--font-mono)}
@@ -3543,13 +3559,13 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
       <nav class="crumbs" id="crumbs"></nav>
       <div class="badges" id="badges"></div>
       <div class="spacer"></div>
-      <form id="openform"><input id="openinput" placeholder="이름으로 열기 (Ctrl+L)" autocomplete="off" spellcheck="false"></form>
+      <form id="openform"><input id="openinput" placeholder="이름으로 열기 (Ctrl+L)" title="모듈(json), 경로(json.dumps), 내장 이름(min, sorted, str.join)으로 바로 열기" autocomplete="off" spellcheck="false"></form>
       <div class="toggles" title="표시 범위">
         <label class="tg"><input type="checkbox" id="opt-private"><span>비공개 포함</span></label>
         <label class="tg" title="이 모듈이 다른 모듈에서 가져와 다시 내보이는 이름(re-export)도 보여 줍니다. 예: 패키지 __init__.py의 from .core import Engine → 패키지에서 Engine이 보임. 끄면 이 모듈 파일 안에서 직접 정의한 것만 보입니다. 이런 항목에는 ↗ 표시가 붙습니다."><input type="checkbox" id="opt-reexport" checked><span>가져온 이름 포함</span></label>
         <label class="tg"><input type="checkbox" id="opt-inherited"><span>상속 멤버</span></label>
       </div>
-      <button class="icon" id="btn-settings" title="AI 설정"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></button>
+      <button class="icon" id="btn-settings" title="설정 (AI · 우클릭 끌기 스크롤)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></button>
       <button class="icon" id="btn-theme" title="밝은/어두운 테마"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg></button>
     </header>
     <div id="progress"></div>
@@ -3849,8 +3865,15 @@ function renderList() {
     return a[0].toLowerCase() < b[0].toLowerCase() ? -1 : 1;
   });
   const cap = 2500;
-  $("#list").innerHTML = rows.slice(0, cap).map(r => `<button class="mi${r[0] === cur ? " on" : ""}" data-name="${esc(r[0])}" title="${esc(r[2] ? r[0] + " · " + r[2] : r[0])}"><span class="dot c-${r[1]}"></span><span class="nm">${esc(r[0])}</span><span class="vr">${esc(r[3])}</span></button>`).join("") || `<div class="hint" style="padding:14px">일치하는 모듈이 없습니다. 위쪽 입력칸에 전체 이름을 입력하면 목록에 없는 모듈도 열 수 있습니다.</div>`;
-  $("#count").textContent = `${rows.length.toLocaleString()}개` + (rows.length > cap ? ` (앞의 ${cap}개 표시)` : "");
+  // 내장 함수·클래스(min, sorted, str …)도 찾기 — 누르면 builtins 모듈에서 그 항목을 연다
+  const bis = q && (S.cat === "전체" || S.cat === "빌트인") ? (S.builtins || []).filter(b => b[0].toLowerCase().includes(q))
+    .sort((a, b) => (a[0].toLowerCase().startsWith(q) ? 0 : 1) - (b[0].toLowerCase().startsWith(q) ? 0 : 1) || (a[0].toLowerCase() < b[0].toLowerCase() ? -1 : 1)).slice(0, 40) : [];
+  const biHtml = bis.length ? `<div class="li-sec">내장 함수·클래스 (builtins)</div>` + bis.map(b => `<button class="mi" data-bi="${esc(b[0])}" title="builtins.${esc(b[0])} — 내장 ${esc((KIND[b[1]] || {}).l || "")}"><span class="dot c-빌트인"></span><span class="nm">${esc(b[0])}</span><span class="vr">내장 ${esc((KIND[b[1]] || {}).l || "")}</span></button>`).join("") : "";
+  const modHtml = rows.slice(0, cap).map(r => `<button class="mi${r[0] === cur ? " on" : ""}" data-name="${esc(r[0])}" title="${esc(r[2] ? r[0] + " · " + r[2] : r[0])}"><span class="dot c-${r[1]}"></span><span class="nm">${esc(r[0])}</span><span class="vr">${esc(r[3])}</span></button>`).join("");
+  const exactBi = bis.some(b => b[0].toLowerCase() === q) && !rows.some(r => r[0].toLowerCase() === q);   // 'min'처럼 딱 맞는 내장 이름이면 위로
+  $("#list").innerHTML = (exactBi ? biHtml + (modHtml ? `<div class="li-sec">모듈</div>` + modHtml : "") : modHtml + biHtml)
+    || `<div class="hint" style="padding:14px">일치하는 모듈이 없습니다. 위쪽 입력칸에 전체 이름을 입력하면 목록에 없는 모듈도 열 수 있습니다.</div>`;
+  $("#count").textContent = `${rows.length.toLocaleString()}개` + (rows.length > cap ? ` (앞의 ${cap}개 표시)` : "") + (bis.length ? ` · 내장 ${bis.length}개` : "");
 }
 
 /* ── module load ── */
@@ -5109,13 +5132,13 @@ function renderWelcome() {
 /* ── events ── */
 function wire() {
   $("#q").addEventListener("input", e => { S.q = e.target.value; renderList(); });
-  $("#q").addEventListener("keydown", e => { if (e.key === "Enter") { const f = $("#list .mi"); f && openModule(f.dataset.name); } });
+  $("#q").addEventListener("keydown", e => { if (e.key === "Enter") { const f = $("#list .mi"); f && f.click(); } });
   $("#cats").addEventListener("click", e => { const b = e.target.closest("[data-cat]"); if (b) { S.cat = b.dataset.cat; renderCats(); renderList(); } });
-  $("#list").addEventListener("click", e => { const b = e.target.closest(".mi"); if (b) openModule(b.dataset.name); });
+  $("#list").addEventListener("click", e => { const b = e.target.closest(".mi"); if (b) b.dataset.bi ? openModuleMember("builtins", b.dataset.bi) : openModule(b.dataset.name); });
   $("#rescan").onclick = async () => { $("#count").textContent = "다시 스캔하는 중…"; await scan(true); };
   $("#tabs").addEventListener("click", e => { const b = e.target.closest(".tab"); if (b && !b.disabled) setTab(b.dataset.tab); });
   $("#back").onclick = () => { const n = S.history.pop(); if (n) openModule(n, false); };
-  $("#openform").onsubmit = e => { e.preventDefault(); openModule($("#openinput").value); $("#openinput").value = ""; };
+  $("#openform").onsubmit = e => { e.preventDefault(); openByName($("#openinput").value); $("#openinput").value = ""; };
   ["private", "reexport", "inherited"].forEach(k => $("#opt-" + k).addEventListener("change", e => { S.opts[k] = e.target.checked; reloadCurrent(); }));
   $("#btn-theme").onclick = () => { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = t; store("modviz-theme", t); if (S.map.data) drawMap(); if (S.inh.data) drawInherit(S.inh.data); };
   $("#btn-settings").onclick = () => openSettings();
@@ -5286,7 +5309,7 @@ function wire() {
 async function scan(refresh = false) {
   try {
     const r = await busy(call("scan", refresh));
-    S.rows = r.rows; S.py = r.python;
+    S.rows = r.rows; S.py = r.python; S.builtins = r.builtins || [];
     if (r.warning) { toast(r.warning, true); await loadEnvs(); }
     $("#pyver").textContent = "Python " + r.python;
     $("#pyinfo").textContent = r.executable; $("#pyinfo").title = r.executable;
@@ -5301,11 +5324,26 @@ let bootDoneResolve;
 const bootDone = new Promise(r => { bootDoneResolve = r; });
 async function openModuleMember(name, member) {
   await openModule(name);
-  if (member && S.mod && S.mod.name === name) {
-    const first = member.split(".")[0];
-    const n = [...S.nodes.values()].find(x => x.name === first);
-    if (n) selectNode(n.id, {switchTab: true, scroll: true});
+  if (!member || !S.mod || S.mod.name !== name) return;
+  const parts = member.split(".");
+  let n = [...S.nodes.values()].find(x => x.name === parts[0] && !S.parent.get(x.id));
+  for (const p of parts.slice(1)) {          // 'str.join'처럼 클래스 안쪽 멤버까지 찾아 들어간다
+    if (!n) break;
+    let kids = [];
+    try { kids = await call("children", n.id, S.opts); } catch (e) { break; }
+    kids.forEach(c => { S.nodes.set(c.id, c); S.parent.set(c.id, n.id); });
+    const k = kids.find(c => c.name === p); if (!k) break; n = k;
   }
+  if (n) selectNode(n.id, {switchTab: true, scroll: true});
+}
+// '이름으로 열기': 모듈 이름이면 그 모듈, 아니면 경로로 찾아 그 항목까지 (min → builtins.min, json.dumps, str.join)
+async function openByName(v) {
+  v = (v || "").trim(); if (!v) return;
+  if (S.rows.some(r => r[0] === v)) return openModule(v);
+  let d = null;
+  try { d = await call("lookup", v); } catch (e) { return openModule(v); }
+  if (d.member) return openModuleMember(d.module, d.member);
+  return openModule(d.module || v);
 }
 /* 다른 앱(Code Tutor)이 이미 열린 ModViz 창에서 새 항목을 탐색할 때 호출 */
 window.mvNavigate = async function (name, member, envChanged) {
