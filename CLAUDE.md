@@ -28,7 +28,7 @@
 - 긴 작업(AI 답변, PDF 판독)은 스레드에서 돌리고 `_js`로 진행 상황을 보낸다
 - AI가 코드 위치를 `[[L12-18]]`로 표시하면 화면이 하이라이트·이동한다 (`RULES`, `REF_RE`)
 - DB 스키마 변경은 `init_db()`에서 `CREATE TABLE IF NOT EXISTS` / `ALTER TABLE ADD COLUMN`으로 (기존 사용자 DB 유지)
-- AI 키·서버 주소·공급자별 모델은 ModViz와 공유한다: 주소·모델은 `~/.modviz/config.json`의 `providers`(`load_cfg()`의 `_overlay_shared`가 덮어 읽고 `set_config()`의 `_push_shared`가 씀), 키는 `keystore`. 이 파일은 두 앱이 같이 쓰므로 고칠 때는 `modviz.update_config(fn)`(다시 읽고 고쳐 저장)로
+- AI 키·서버 주소·공급자별 모델은 ModViz와 공유한다: 주소·모델은 `~/.modviz/config.json`의 `providers`(`load_cfg()`의 `_overlay_shared`가 덮어 읽고 `set_config()`의 `_push_shared`가 씀), 키는 `keystore`. 이 파일은 두 앱이 같이 쓰므로 고칠 때는 `modviz.update_config(fn)`(다시 읽고 고쳐 저장)로. 우클릭 끌기 스크롤(`drag_scroll`, `drag_scroll_speed` — `modviz.UI_KEYS`)도 같은 파일 최상위에 두고 같은 방식으로 공유
 
 ## 지켜야 할 것
 

@@ -292,11 +292,21 @@ def _migrate_shared(raw):
 
 
 def _overlay_shared(cfg):
-    """ModViz와 같이 쓰는 주소·모델을 읽어 cfg에 덮는다."""
+    """ModViz와 같이 쓰는 주소·모델·화면 설정(우클릭 끌기 스크롤)을 읽어 cfg에 덮는다."""
     try:
-        ps = modviz.load_config().get("providers") or {}
+        mc = modviz.load_config()
     except Exception:
         return
+    if all(k in mc for k in modviz.UI_KEYS):
+        cfg.update(modviz.ui_prefs_norm(mc))
+    else:                                    # 아직 공유 위치에 없으면 처음 한 번 Code Tutor 값을 넘긴다
+        p = modviz.ui_prefs_norm(cfg)
+        cfg.update(p)
+        try:
+            modviz.update_config(lambda c: [c.setdefault(k, p[k]) for k in modviz.UI_KEYS])
+        except Exception:
+            pass
+    ps = mc.get("providers") or {}
     o = ps.get("ollama") or {}
     cfg["ollama_url"] = o.get("base") or _mv_default("ollama")
     cfg["ollama_model"] = o.get("model") or cfg["ollama_model"]
@@ -326,6 +336,8 @@ def _push_shared(saved):
         for k, pid in (("ollama_model", "ollama"), ("gemini_model", "gemini"), ("openai_model", op)):
             if saved.get(k):
                 ps.setdefault(pid, {})["model"] = saved[k]
+        if any(k in saved for k in modviz.UI_KEYS):      # 우클릭 끌기 스크롤도 ModViz와 같게
+            c.update(modviz.ui_prefs_norm({**{k: c.get(k) for k in modviz.UI_KEYS}, **{k: saved[k] for k in modviz.UI_KEYS if k in saved}}))
     modviz.update_config(fn)
 
 

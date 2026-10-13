@@ -451,8 +451,8 @@ window.addEventListener('pywebviewready',async()=>{
   try{CFG=await A.get_config(); Object.assign(LAY,CFG.layout||{})}catch{}   // 시작할 때 설정을 읽어 둔다 (우클릭 끌기 스크롤 등)
   applyLayout(); await showModel(); await loadDocs(); refreshRevCount();
 });
-async function showModel(){const c=await A.get_config();$('#model').textContent=(c.provider==='ollama'?`Ollama · ${c.ollama_model}`:c.provider==='gemini'?`Gemini · ${c.gemini_model}`:`OpenAI 호환 · ${c.openai_model}`)+(c.ai_local?' · 로컬':' · 클라우드');$('#aiScope').hidden=true}
-window.addEventListener('focus',()=>{if(A&&!$('#dlgCfg').open)showModel()});   // ModViz에서 모델을 바꿨을 수 있음
+async function showModel(){const c=await A.get_config();CFG.drag_scroll=c.drag_scroll;CFG.drag_scroll_speed=c.drag_scroll_speed;$('#model').textContent=(c.provider==='ollama'?`Ollama · ${c.ollama_model}`:c.provider==='gemini'?`Gemini · ${c.gemini_model}`:`OpenAI 호환 · ${c.openai_model}`)+(c.ai_local?' · 로컬':' · 클라우드');$('#aiScope').hidden=true}
+window.addEventListener('focus',()=>{if(A&&!$('#dlgCfg').open)showModel()});   // ModViz에서 모델·우클릭 끌기 스크롤을 바꿨을 수 있음
 window.onAiScope=t=>{const e=$('#aiScope');e.textContent=t;e.hidden=!t};
 
 /* ---------- 레이아웃 (패널 너비 조절) ---------- */

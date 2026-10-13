@@ -1276,6 +1276,18 @@ def save_config(cfg):
 
 
 _CFG_LOCK = threading.RLock()
+UI_KEYS = ("drag_scroll", "drag_scroll_speed")      # 화면 설정 — Code Tutor와 같은 값을 쓴다 (이 설정 파일을 같이 읽고 씀)
+
+
+def ui_prefs_norm(p):
+    """우클릭 끌기 스크롤 설정을 올바른 값으로 — drag_scroll: grab | follow | off, drag_scroll_speed: 0.5~3배"""
+    p = p or {}
+    ds = p.get("drag_scroll") if p.get("drag_scroll") in ("grab", "follow", "off") else "grab"
+    try:
+        sp = min(3.0, max(0.5, float(p.get("drag_scroll_speed") or 1.5)))
+    except (TypeError, ValueError):
+        sp = 1.5
+    return {"drag_scroll": ds, "drag_scroll_speed": sp}
 HIST_MAX = 150                  # 이력에 남길 해설 수 (열린 탭은 넘어도 남김)
 HIST_CTX = 16000                # 해설마다 저장하는 소스 맥락 (나중에 그 탭에서 이어서 물을 때 씀)
 _HIST_LOCK = threading.RLock()
@@ -2766,6 +2778,18 @@ class App:
                 "model": c.get("model", "")}
 
     @_wrap
+    def ui_prefs(self):
+        """화면 설정 — 오른쪽 버튼 끌기 스크롤 방향·속도. Code Tutor와 공유 (어느 쪽에서 바꿔도 같이 바뀜)."""
+        return ui_prefs_norm(self._fresh())
+
+    @_wrap
+    def ui_save(self, prefs):
+        p = ui_prefs_norm(prefs)
+        with self._lock:
+            self._edit(lambda c: c.update(p))
+        return p
+
+    @_wrap
     def ai_config(self):
         out = {}
         for pid, p in PROVIDERS.items():
@@ -3012,6 +3036,7 @@ HTML = r'''<!doctype html>
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--font-ui);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+body.drag-scrolling,body.drag-scrolling *{cursor:ns-resize!important;user-select:none!important}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -4630,6 +4655,38 @@ async function refreshAiConfig() {
   } catch (e) { /* 무시 */ }
 }
 window.addEventListener("focus", refreshAiConfig);
+
+/* ── 오른쪽 버튼 끌기 스크롤 (Code Tutor·Five Ways와 같은 방식) ──
+   오른쪽 버튼을 누른 채 위아래로 움직이면 커서 아래의 스크롤 영역이 움직인다. 끌지 않고 누르면 원래 우클릭.
+   구조 맵·상속도 그림 위에서는 원래대로 오른쪽 끌기 = 그림 이동.
+   방향 drag_scroll: grab(마우스를 내리면 페이지 위로 — 종이 잡아끌기) | follow(마우스를 내리면 페이지 아래로) | off, drag_scroll_speed: 배수 */
+let PREF = {drag_scroll: "grab", drag_scroll_speed: 1.5};
+async function loadPrefs() { try { PREF = await call("ui_prefs"); } catch (e) { /* 기본값 */ } }
+window.addEventListener("focus", loadPrefs);     // Code Tutor 설정에서 바꿨을 수 있음
+const DS = {el: null, y: 0, lastY: 0, acc: 0, moved: false, eatMenu: false};
+function scrollableAt(node) {
+  for (let el = node instanceof Element ? node : node?.parentElement; el && el !== document.body; el = el.parentElement) {
+    const oy = getComputedStyle(el).overflowY;
+    if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight + 1) return el;
+  }
+  return null;
+}
+function scrollChain(start, dy) { for (let el = start; el; el = scrollableAt(el.parentElement)) { const b = el.scrollTop; el.scrollTop = b + dy; if (Math.abs(el.scrollTop - b) >= 0.5) return; } }   // 휠처럼 안쪽이 끝나면 바깥으로
+addEventListener("mousedown", e => {
+  if (e.button !== 2 || PREF.drag_scroll === "off" || e.target.closest(".svgwrap")) return;
+  if ($("#modal-root").childElementCount && !e.target.closest(".modal")) return;
+  const el = scrollableAt(e.target); if (el) Object.assign(DS, {el, y: e.clientY, lastY: e.clientY, acc: 0, moved: false});
+}, true);
+addEventListener("mousemove", e => {
+  if (!DS.el) return;
+  if (!(e.buttons & 2)) { DS.el = null; document.body.classList.remove("drag-scrolling"); return; }
+  if (!DS.moved && Math.abs(e.clientY - DS.y) < 4) return;   // 살짝 떨린 건 그냥 우클릭으로 본다
+  if (!DS.moved) { DS.moved = true; DS.lastY = DS.y; document.body.classList.add("drag-scrolling"); }
+  DS.acc += (PREF.drag_scroll === "follow" ? 1 : -1) * (e.clientY - DS.lastY) * (+PREF.drag_scroll_speed || 1.5); DS.lastY = e.clientY;
+  const step = Math.trunc(DS.acc); if (step) { DS.acc -= step; scrollChain(DS.el, step); }
+}, true);
+addEventListener("mouseup", e => { if (e.button !== 2 || !DS.el) return; DS.eatMenu = DS.moved; DS.el = null; document.body.classList.remove("drag-scrolling"); }, true);
+addEventListener("contextmenu", e => { if (DS.eatMenu) { e.preventDefault(); e.stopImmediatePropagation(); DS.eatMenu = false; } }, true);   // 끌었으면 이어서 뜨는 우클릭 메뉴는 막는다
 function provReady(p) { return p.has_key || !p.needs_key; }
 function renderProviders() {
   const ps = S.ai.cfg.providers;
@@ -4907,7 +4964,7 @@ async function askAi() {
 /* ── settings modal ── */
 function openSettings(focusPid) {
   const ps = S.ai.cfg.providers;
-  openModal(`<div class="modal-head"><h2>AI 설정</h2><button class="icon" data-close title="닫기">✕</button></div>
+  openModal(`<div class="modal-head"><h2>설정</h2><button class="icon" data-close title="닫기">✕</button></div>
   <div class="modal-body">
     <p class="hint" style="margin:0 0 6px">${S.ai.cfg.keyring ? "키는 Windows 자격 증명 관리자에 암호화 저장되며 설정 파일에는 쓰지 않습니다." : "⚠ keyring 패키지가 없어 키를 저장할 수 없습니다 (pip install keyring)."} 환경변수(${Object.values(ps).flatMap(p => p.env).map(esc).join(", ")})가 설정돼 있으면 따로 입력하지 않아도 됩니다.</p>
     ${Object.entries(ps).map(([id, p]) => `<div class="provcard" data-pcard="${id}">
@@ -4917,7 +4974,15 @@ function openSettings(focusPid) {
         <label>서버 주소<input class="field mono" data-k="base" value="${esc(p.base)}" spellcheck="false"></label>
         <div class="acts"><button class="btn sm primary" data-save="${id}">저장</button><button class="btn sm" data-test="${id}">연결 확인</button>${p.key_source === "저장된 키" ? `<button class="btn sm ghost" data-clear="${id}">저장된 키 삭제</button>` : ""}<span class="res" data-res></span></div>
       </div></div>`).join("")}
+    <div class="provcard"><div class="pl"><b>우클릭 끌기 스크롤</b><span>오른쪽 버튼을 누른 채 위아래로 움직이면 화면이 스크롤됩니다. 끌지 않고 누르면 원래 우클릭. Code Tutor와 같은 설정을 씁니다.</span></div>
+      <div class="pr"><div class="row"><select class="field" id="ds-dir" style="flex:1">${[["follow", "마우스를 내리면 페이지 아래로"], ["grab", "마우스를 내리면 페이지 위로 (종이 잡아끌기)"], ["off", "사용 안 함"]].map(([v, t]) => `<option value="${v}"${PREF.drag_scroll === v ? " selected" : ""}>${t}</option>`).join("")}</select>
+        <select class="field" id="ds-speed" style="width:96px">${[1, 1.5, 2, 3].map(v => `<option value="${v}"${+PREF.drag_scroll_speed === v ? " selected" : ""}>${v}배</option>`).join("")}</select></div><span class="res" id="ds-res"></span></div></div>
   </div>`);
+  $$("#ds-dir,#ds-speed", $("#modal-root")).forEach(el => el.onchange = async () => {
+    const res = $("#ds-res");
+    try { PREF = await call("ui_save", {drag_scroll: $("#ds-dir").value, drag_scroll_speed: +$("#ds-speed").value}); res.className = "res ok"; res.textContent = "저장했습니다 — Code Tutor에도 같이 적용됩니다"; }
+    catch (e) { res.className = "res err"; res.textContent = e.message; }
+  });
   if (focusPid) { const c = $(`[data-pcard="${focusPid}"] input`); c && setTimeout(() => c.focus(), 30); }
   $$("[data-save],[data-test],[data-clear]", $("#modal-root")).forEach(b => b.onclick = async () => {
     const id = b.dataset.save || b.dataset.test || b.dataset.clear; const card = $(`[data-pcard="${id}"]`); const res = $("[data-res]", card);
@@ -5255,7 +5320,7 @@ async function boot() {
   $$(".tab").forEach(b => b.disabled = true);
   setTab("welcome");
   $("#pane-welcome").innerHTML = `<div class="welcome"><h1>설치된 모듈을 읽는 중…</h1></div>`;
-  loadAiConfig(); loadTabs();
+  loadAiConfig(); loadTabs(); loadPrefs();
   await loadEnvs();
   await scan();
   if (INITIAL) await openModuleMember(INITIAL, INITIAL_MEMBER);
