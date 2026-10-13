@@ -3644,6 +3644,9 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
             <div class="row"><div class="combo"><input class="field mono" id="ai-model" placeholder="모델 선택 또는 직접 입력" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false"><button class="combo-arrow" id="ai-model-open" tabindex="-1" title="모델 목록 열기"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="combo-list" id="ai-model-list" role="listbox"></div></div><button class="btn sm" id="ai-fetch" title="모델 목록 다시 불러오기">목록</button></div>
             <div class="hint" id="ai-mhint"></div>
             <div class="note warn" id="ai-warn" style="display:none;margin:10px 0 0;font-size:12.5px;line-height:1.55;flex-direction:column;gap:4px"></div>
+            <h3>추가 질문 <span class="opt">선택</span></h3>
+            <textarea class="field" id="ai-q" rows="3" placeholder="예: 비동기 코드에서 쓸 때 주의할 점은?"></textarea>
+            <div class="ai-go"><button class="btn primary" id="ai-go">해설 생성</button><button class="btn" id="ai-stop" disabled>중지</button></div>
             <h3>설명 방식</h3>
             <div class="seg" id="ai-style"><button data-style="learn" class="on" title="역할·쓰임새·예제·연습 과제까지 교재처럼">학습 가이드</button><button data-style="brief" title="핵심만 짧게">간단 요약</button><button data-style="ref" title="매개변수·반환값 중심 표">레퍼런스</button></div>
             <h3>눈높이</h3>
@@ -3651,9 +3654,6 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
             <h3>해설 대상</h3>
             <div class="seg" id="ai-target"><button data-t="module" class="on">현재 모듈</button><button data-t="sel">선택한 항목</button></div>
             <div class="hint" id="ai-tname"></div>
-            <h3>추가 질문 <span class="opt">선택</span></h3>
-            <textarea class="field" id="ai-q" rows="3" placeholder="예: 비동기 코드에서 쓸 때 주의할 점은?"></textarea>
-            <div class="ai-go"><button class="btn primary" id="ai-go">해설 생성</button><button class="btn" id="ai-stop" disabled>중지</button></div>
             <div class="hint" style="margin-top:14px"><button class="linkbtn" id="ai-open-settings">API 키와 서버 주소 설정</button></div>
           </div>
           <div class="ai-out">
