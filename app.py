@@ -1,4 +1,5 @@
 """Code Tutor — 코드/래더를 AI와 대화하며 이해하는 학습용 리뷰 어시스턴트 (pywebview)."""
+import ast
 import base64
 import difflib
 import hashlib
@@ -463,6 +464,166 @@ def text_to_ipynb(text, orig=None):
     return (json.dumps(nb, indent=1, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
 
 
+# ---------- GitHub 저장소 (읽기·탐색 전용 — 받기만 하고 설치·실행하지 않음) ----------
+GH_DIR = DATA / "github"
+GH_MAX_ZIP = 150 * 1024 * 1024        # 받는 zip 최대 크기
+GH_MAX_FILE = 2 * 1024 * 1024         # 이보다 큰 파일은 풀지 않음 (데이터·바이너리)
+GH_SHOW = set(EXT) | {".ipynb", ".md", ".txt", ".rst", ".cfg", ".in", ".pyi", ".pyx"}
+
+
+def parse_gh_url(u):
+    """'owner/repo', https://github.com/owner/repo[.git][/tree|blob/<ref>/<경로>] → (owner, repo, ref, 경로)"""
+    u = (u or "").strip().rstrip("/")
+    u = re.sub(r"^(https?://)?(www\.)?github\.com/", "", u)
+    u = re.sub(r"^git@github\.com:", "", u)
+    parts = [p for p in u.split("/") if p]
+    if len(parts) < 2 or not re.fullmatch(r"[\w.-]+", parts[0]) or not re.fullmatch(r"[\w.-]+", parts[1]):
+        raise ValueError("GitHub 저장소 주소를 알아보지 못했습니다 — 예: https://github.com/psf/requests 또는 psf/requests")
+    owner, repo = parts[0], re.sub(r"\.git$", "", parts[1])
+    ref, sub = None, ""
+    if len(parts) >= 4 and parts[2] in ("tree", "blob"):
+        ref, sub = parts[3], "/".join(parts[4:])
+    return owner, repo, ref, sub
+
+
+def _gh_key(owner, repo, ref):
+    return re.sub(r"[^\w.@-]", "_", f"{owner}__{repo}@{ref or 'HEAD'}")
+
+
+def _gh_files(root):
+    """받아 둔 저장소의 보여 줄 파일 (상대 경로, '/' 구분)"""
+    out = []
+    for p in sorted(root.rglob("*")):
+        if p.is_file() and p.name != ".codetutor-repo.json" and (p.suffix.lower() in GH_SHOW or p.name in ("README", "LICENSE", "Makefile", "Dockerfile")):
+            out.append(p.relative_to(root).as_posix())
+    return out
+
+
+def _gh_fetch_zip(owner, repo, ref, progress=None):
+    """codeload에서 저장소 zip을 받아 임시 파일 경로를 돌려준다 (크기 제한)"""
+    url = f"https://codeload.github.com/{owner}/{repo}/zip/{urllib.parse.quote(ref or 'HEAD', safe='/')}"
+    req = urllib.request.Request(url, headers={"User-Agent": "CodeTutor"})
+    try:
+        r = urllib.request.urlopen(req, timeout=60)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise ValueError(f"'{owner}/{repo}'{'의 ' + ref if ref else ''}을(를) 찾지 못했습니다 — 주소가 맞는지, 공개 저장소인지 확인하세요 (비공개 저장소는 아직 지원하지 않음)") from None
+        raise ValueError(f"GitHub에서 받지 못했습니다 — HTTP {e.code}") from None
+    except urllib.error.URLError as e:
+        raise ValueError(f"GitHub에 연결하지 못했습니다 — 인터넷 연결을 확인하세요 ({e.reason})") from None
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".zip")
+    got = 0
+    with r, tmp:
+        while True:
+            b = r.read(1 << 16)
+            if not b:
+                break
+            got += len(b)
+            if got > GH_MAX_ZIP:
+                tmp.close(); os.unlink(tmp.name)
+                raise ValueError(f"저장소가 너무 큽니다 ({GH_MAX_ZIP // 1024 // 1024}MB 넘음) — 필요한 폴더의 파일만 GitHub에서 직접 받아 [파일 열기]로 여세요")
+            tmp.write(b)
+            if progress:
+                progress(got)
+    return tmp.name
+
+
+def _gh_extract(zpath, dest):
+    """zip을 dest에 푼다. 첫 폴더(repo-ref/)는 떼고, 큰 파일은 건너뛰고, 폴더 밖으로 나가는 경로는 막는다"""
+    import zipfile
+    dest.mkdir(parents=True, exist_ok=True)
+    root, n, skipped = dest.resolve(), 0, 0
+    with zipfile.ZipFile(zpath) as z:
+        for info in z.infolist():
+            parts = info.filename.split("/")[1:]
+            if info.is_dir() or not parts or not parts[-1]:
+                continue
+            if info.file_size > GH_MAX_FILE:
+                skipped += 1
+                continue
+            out = (dest / Path(*parts)).resolve()
+            if root not in out.parents:
+                continue                       # zip slip 방지
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with z.open(info) as src, open(out, "wb") as f:
+                shutil.copyfileobj(src, f)
+            n += 1
+    return n, skipped
+
+
+PROJECT_MARKERS = (".git", "pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", ".venv", "venv", "Pipfile")
+
+
+def _project_roots(start, max_up=6):
+    """파일이 있는 폴더부터 위로 올라가며 import 기준이 될 수 있는 폴더들 (가까운 것부터).
+    .git·pyproject.toml 같은 표시가 있는 폴더(프로젝트 맨 위)에서 멈춘다. 각 폴더의 src/도 넣는다.
+    (폴더들, 프로젝트 맨 위 — 표시를 못 찾았으면 None)"""
+    out, d = [], start
+    for _ in range(max_up):
+        out.append(d)
+        if (d / "src").is_dir():
+            out.append(d / "src")
+        if any((d / m).exists() for m in PROJECT_MARKERS):
+            return out, d
+        if d.parent == d:
+            break
+        d = d.parent
+    return out, None
+
+
+def _py_module_file(roots, parts):
+    """roots에서 모듈 경로(parts)에 맞는 .py 파일 — 가장 긴 앞부분부터. (파일, 남은 이름들)"""
+    for k in range(len(parts), 0, -1):
+        for root in roots:
+            p = root.joinpath(*parts[:k])
+            for f in (p.with_suffix(".py"), p / "__init__.py", p.with_suffix(".pyi")):
+                if f.is_file():
+                    return f, parts[k:]
+    return None, parts
+
+
+def _find_in_py(f, names, roots, depth=0):
+    """파일 f 안에서 names(클래스.메서드 …)의 정의 줄을 찾는다. 여기서 import해 온 이름이면 그 파일로 따라간다"""
+    try:
+        tree = ast.parse(f.read_text(encoding="utf-8", errors="replace"))
+    except SyntaxError:
+        return None
+    if not names:
+        return {"file": f, "line": 1, "kind": "module", "name": f.stem if f.name != "__init__.py" else f.parent.name, "doc": ast.get_docstring(tree) or ""}
+    body, hit = tree.body, None
+    for i, nm in enumerate(names):
+        hit = None
+        for node in body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == nm:
+                hit = node
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)) and nm in [t.id for t in (node.targets if isinstance(node, ast.Assign) else [node.target]) if isinstance(t, ast.Name)]:
+                hit = node
+            elif i == 0 and isinstance(node, ast.ImportFrom) and depth < 3 and any((a.asname or a.name) == nm for a in node.names):
+                a = next(a for a in node.names if (a.asname or a.name) == nm)
+                base = [f.parent] if node.level else roots
+                for _ in range(max(node.level - 1, 0)):
+                    base = [base[0].parent]
+                g, rest = _py_module_file(base, (node.module.split(".") if node.module else []) + [a.name])
+                if g:
+                    r = _find_in_py(g, rest + names[1:], roots, depth + 1)
+                    if r:
+                        return r
+        if hit is None:
+            return None
+        body = getattr(hit, "body", [])
+    kind = {"ClassDef": "class", "FunctionDef": "function", "AsyncFunctionDef": "function"}.get(type(hit).__name__, "data")
+    sig = ""
+    if kind == "function":
+        try:
+            sig = "(" + ast.unparse(hit.args) + ")" + (f" -> {ast.unparse(hit.returns)}" if hit.returns else "")
+        except Exception:
+            pass
+    elif kind == "class" and hit.bases:
+        sig = "(" + ", ".join(ast.unparse(b) for b in hit.bases) + ")"
+    doc = ast.get_docstring(hit) if kind != "data" else ""
+    return {"file": f, "line": hit.lineno, "kind": kind, "name": names[-1], "sig": sig, "doc": doc or ""}
+
+
 def file_meta(p):
     raw = Path(p).read_bytes()
     _, enc, nl = detect_text(raw)
@@ -845,6 +1006,7 @@ class Api:
         meta = json.loads(d.pop("meta") or "{}")
         d["pdf_pages"] = meta.get("pdf", {}).get("pages", 0)
         d["pdf_source"] = meta.get("pdf", {}).get("source", "")
+        d["github"] = meta.get("github")      # GitHub에서 받은 파일이면 {key, owner, repo, ref, path}
         d["annots"] = list(meta.get("annots", {}))
         with db() as c:
             qa = [dict(r) for r in c.execute("SELECT * FROM qa WHERE doc_id=? ORDER BY created", (doc_id,))]
@@ -876,7 +1038,10 @@ class Api:
         res = self._window.create_file_dialog(OPEN, allow_multiple=False, file_types=("모든 파일 (*.*)",))
         if not res:
             return None
-        p = Path(res[0] if isinstance(res, (list, tuple)) else res)
+        return self._open_path(Path(res[0] if isinstance(res, (list, tuple)) else res))
+
+    def _open_path(self, p, title=None, extra=None):
+        """파일 하나를 문서로 연다. extra: 메타에 더할 것 (GitHub 정보 등)"""
         ext = p.suffix.lower()
         if ext in (".gxw", ".gx2", ".gx3"):
             return {"error": GXW_MSG}
@@ -888,9 +1053,10 @@ class Api:
                 text = ipynb_to_text(raw)
             except Exception as e:
                 return {"error": f"Jupyter 노트북을 읽지 못했습니다 — {e}"}
-            r = self._create(p.name, text, "python", "code", str(p),
-                             {"enc": "utf-8", "nl": "\n", "orig_hash": hashlib.sha1(raw).hexdigest(), "ipynb": True})
-            threading.Thread(target=self._auto_env, args=(p,), daemon=True).start()
+            r = self._create(title or p.name, text, "python", "code", str(p),
+                             {"enc": "utf-8", "nl": "\n", "orig_hash": hashlib.sha1(raw).hexdigest(), "ipynb": True, **(extra or {})})
+            if not extra:
+                threading.Thread(target=self._auto_env, args=(p,), daemon=True).start()
             return r
         if ext == ".csv":
             try:
@@ -899,10 +1065,121 @@ class Api:
                                     {"csv": meta, "orig_hash": hashlib.sha1(p.read_bytes()).hexdigest()})
             except ladder.NotLadder:
                 pass
-        r = self._create(p.name, read_text(p), EXT.get(ext, ""), "code", str(p), file_meta(p))
-        if ext in (".py", ".pyw"):
+        r = self._create(title or p.name, read_text(p), EXT.get(ext, ""), "code", str(p), {**file_meta(p), **(extra or {})})
+        if ext in (".py", ".pyw") and not extra:
             threading.Thread(target=self._auto_env, args=(p,), daemon=True).start()
         return r
+
+    # ---------- GitHub 저장소: 받아서 읽기·탐색 (설치·실행 없음) ----------
+    def gh_fetch(self, url, refresh=False):
+        """저장소 zip을 받아 data/github/에 풀어 둔다 (이미 받았으면 그대로). 진행은 onGhProgress(받은 MB)"""
+        try:
+            owner, repo, ref, sub = parse_gh_url(url)
+            key = _gh_key(owner, repo, ref)
+            dest = GH_DIR / key
+            info = dest / ".codetutor-repo.json"
+            if refresh or not info.exists():
+                zp = _gh_fetch_zip(owner, repo, ref, lambda n: self._js("onGhProgress", round(n / 1048576, 1)))
+                try:
+                    if dest.exists():
+                        shutil.rmtree(dest)
+                    n, skipped = _gh_extract(zp, dest)
+                finally:
+                    os.unlink(zp)
+                info.write_text(json.dumps({"owner": owner, "repo": repo, "ref": ref or "", "url": f"https://github.com/{owner}/{repo}",
+                                            "fetched": time.time(), "files": n, "skipped": skipped}, ensure_ascii=False), encoding="utf-8")
+            meta = json.loads(info.read_text(encoding="utf-8"))
+            return {"key": key, "sub": sub, **meta, "list": _gh_files(dest)}
+        except ValueError as e:
+            return {"error": str(e)}
+        except Exception as e:
+            return {"error": f"{type(e).__name__}: {e}"}
+
+    def gh_list(self):
+        """받아 둔 저장소 목록 (최근 것부터)"""
+        out = []
+        for d in GH_DIR.glob("*/.codetutor-repo.json") if GH_DIR.exists() else []:
+            try:
+                out.append({"key": d.parent.name, **json.loads(d.read_text(encoding="utf-8"))})
+            except Exception:
+                pass
+        return sorted(out, key=lambda x: -x.get("fetched", 0))
+
+    def gh_files(self, key):
+        dest = GH_DIR / key
+        if not (dest / ".codetutor-repo.json").exists():
+            return {"error": "받아 둔 저장소가 없습니다. 다시 가져오세요."}
+        return {"key": key, **json.loads((dest / ".codetutor-repo.json").read_text(encoding="utf-8")), "list": _gh_files(dest)}
+
+    def gh_delete(self, key):
+        dest = (GH_DIR / key).resolve()
+        if GH_DIR.resolve() in dest.parents and dest.exists():
+            shutil.rmtree(dest)
+        return self.gh_list()
+
+    def gh_open(self, key, rel):
+        """받아 둔 저장소의 파일을 문서로 연다 (이미 연 적 있으면 그 문서)"""
+        root = (GH_DIR / key).resolve()
+        p = (root / rel).resolve()
+        if root not in p.parents or not p.is_file():
+            return {"error": "저장소에 없는 파일입니다."}
+        with db() as c:
+            r = c.execute("SELECT id FROM docs WHERE path=?", (str(p),)).fetchone()
+        if r:
+            return {"id": r[0]}
+        info = json.loads((root / ".codetutor-repo.json").read_text(encoding="utf-8"))
+        return self._open_path(p, f"{p.name} · {info['repo']}", {"github": {"key": key, "owner": info["owner"], "repo": info["repo"],
+                                                                             "ref": info.get("ref", ""), "path": p.relative_to(root).as_posix()}})
+
+    def source_lookup(self, doc_id, dotted):
+        """설치 없이 파일에서 정의 찾기 — GitHub 저장소 안의 모듈, 상대 import(.models.X), 같은 폴더의 모듈.
+        찾으면 {rel, line, kind, name, sig, summary, open:{key, path}|{path}}"""
+        d = self._doc(doc_id)
+        if not d or not d["path"] or not dotted:
+            return {"error": "파일에서 찾을 수 없는 문서입니다."}
+        meta = json.loads(d["meta"] or "{}")
+        gh = meta.get("github")
+        here = Path(d["path"])
+        root = (GH_DIR / gh["key"]).resolve() if gh else here.parent
+        level = len(dotted) - len(dotted.lstrip("."))
+        parts = [x for x in dotted.lstrip(".").split(".") if x]
+        if level:
+            base = here.parent
+            for _ in range(level - 1):
+                base = base.parent
+            roots = [base]
+        elif gh:
+            roots = [root, root / "src"]
+        else:                                       # 내 컴퓨터 파일: 프로젝트 맨 위 폴더까지 올라가며 자체 모듈을 찾는다
+            roots, root = _project_roots(here.parent)
+            root = root or here.parent              # 프로젝트 표시가 없으면 경로는 이 파일 폴더 기준으로
+        f, rest = _py_module_file(roots, parts)
+        if not f and not level and len(parts) == 1:
+            f, rest = here, parts                   # 이 파일 안 이름
+        r = _find_in_py(f, rest, roots) if f else None
+        if not r:
+            return {"error": f"'{dotted}'의 정의를 {'저장소' if gh else '프로젝트 폴더'}의 파일에서 찾지 못했습니다."}
+        rf, root = r["file"].resolve(), root.resolve()
+        if gh and root in rf.parents:
+            rel, op = rf.relative_to(root).as_posix(), {"key": gh["key"], "path": rf.relative_to(root).as_posix()}
+        else:
+            rel = rf.relative_to(root).as_posix() if root in rf.parents else os.path.relpath(rf, here.parent)
+            op = {"path": str(rf)}
+        doc = (r.get("doc") or "").strip()
+        return {"rel": rel, "line": r["line"], "kind": r["kind"], "name": r["name"], "sig": r.get("sig", ""),
+                "summary": doc.split("\n\n")[0][:400], "doc": doc[:4000], "open": op, "github": bool(gh),
+                "where": "github" if gh else "project", "root": root.name}
+
+    def open_found(self, op):
+        """source_lookup이 돌려준 위치의 파일을 연다"""
+        if op.get("key"):
+            return self.gh_open(op["key"], op["path"])
+        p = Path(op.get("path") or "")
+        if p.suffix.lower() not in (".py", ".pyi") or not p.is_file():
+            return {"error": "열 수 없는 파일입니다."}
+        with db() as c:
+            r = c.execute("SELECT id FROM docs WHERE path=?", (str(p),)).fetchone()
+        return {"id": r[0]} if r else self._open_path(p)
 
     # ---------- ModViz 연동: 가상환경·심볼 탐색 ----------
     def _auto_env(self, p):
@@ -1122,6 +1399,9 @@ class Api:
         meta = json.loads(d["meta"] or "{}")
         if meta.get("pdf"):
             return {"can": False, "reason": "PDF에서 가져온 래더는 원본(PDF)에 쓸 수 없습니다 — [파일로 저장]으로 .txt 저장"}
+        if meta.get("github"):
+            g = meta["github"]
+            return {"can": False, "reason": f"GitHub({g['owner']}/{g['repo']})에서 받아 온 파일이라 원본에 저장하지 않습니다 — [파일로 저장]으로 내 컴퓨터에 저장"}
         if not d["path"]:
             return {"can": False, "reason": "붙여넣은 코드라 원본 파일이 없습니다 — [파일로 저장] 사용"}
         p = Path(d["path"])

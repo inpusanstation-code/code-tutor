@@ -100,6 +100,12 @@ def _notebook_safe(code):
     return "\n".join(out)
 
 
+def _rel(node, name):
+    """상대 import의 이름 경로 — from .models import X → '.models.X', from . import utils → '.utils'"""
+    base = "." * node.level + (node.module or "")
+    return f"{base}.{name}" if node.module else base + name
+
+
 def _python(code):
     try:
         tree = ast.parse(code)
@@ -156,6 +162,10 @@ def _python(code):
                     for a in child.names:
                         if a.name != "*":
                             imports[a.asname or a.name] = f"{child.module}.{a.name}"
+                elif child.level > 0:           # 상대 import: from .models import X → '.models.X' (파일에서 찾아 감)
+                    for a in child.names:
+                        if a.name != "*":
+                            imports[a.asname or a.name] = _rel(child, a.name)
             elif isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
                 assigned.add(child.id)
             elif isinstance(child, ast.arg):
@@ -327,6 +337,13 @@ def _python(code):
                         add(a.lineno, s, s + len(a.name), "lib", a.name)
                     elif child.level == 0 and child.module:
                         add(a.lineno, s, s + len(a.name), "lib", f"{child.module}.{a.name}")
+                    elif child.level > 0:
+                        add(a.lineno, s, s + len(a.name), "lib", _rel(child, a.name))
+                if isinstance(child, ast.ImportFrom) and child.level > 0 and child.module:
+                    text = lines[child.lineno - 1]
+                    k = text.find(child.module, ch(child.lineno, child.col_offset))
+                    if k >= 0:
+                        add(child.lineno, k, k + len(child.module), "lib", "." * child.level + child.module)
                 if isinstance(child, ast.ImportFrom) and child.level == 0 and child.module:
                     text = lines[child.lineno - 1]
                     k = text.find(child.module, ch(child.lineno, child.col_offset))

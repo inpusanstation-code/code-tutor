@@ -112,6 +112,17 @@ a.ref:hover,a.ref.on{background:rgba(var(--hlc),.4)} a.ref.on{outline:1px solid 
 #crow{display:flex;gap:6px;margin-top:6px} #crow .sp{flex:1}
 .welcome{color:var(--m);padding:20px;line-height:1.9}
 dialog{background:var(--p);color:var(--t);border:1px solid var(--b);border-radius:8px;padding:16px;min-width:520px}
+#dlgGh{width:min(980px,92vw)} .gh-in{display:flex;gap:6px} .gh-in input{flex:1;font-family:Consolas,monospace}
+.gh-msg{font-size:12px;color:var(--m);margin:8px 0;min-height:18px} .gh-msg.err{color:#ff8a8a} .gh-msg code{font-size:11.5px}
+.gh-body{display:grid;grid-template-columns:240px 1fr;gap:10px;height:min(56vh,520px)}
+.gh-repos{overflow:auto;border:1px solid var(--b);border-radius:6px;padding:4px}
+.gh-repo{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:5px;cursor:pointer;font-size:12.5px}
+.gh-repo:hover{background:#262b36} .gh-repo.on{background:#2b3a52} .gh-repo b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gh-repo small{color:var(--m)} .gh-repo .x{visibility:hidden;color:var(--m);padding:0 4px} .gh-repo:hover .x{visibility:visible} .gh-repo .x:hover{color:#ff8a8a}
+.gh-side{display:flex;flex-direction:column;gap:6px;min-width:0} .gh-side input{width:100%}
+.gh-tree{flex:1;overflow:auto;border:1px solid var(--b);border-radius:6px;padding:4px;font:12.5px/1.6 Consolas,"Malgun Gothic",monospace}
+.gh-f,.gh-d{display:block;width:100%;text-align:left;background:none;border:0;color:var(--t);padding:1px 6px;border-radius:4px;white-space:nowrap;cursor:pointer}
+.gh-f:hover,.gh-d:hover{background:#262b36} .gh-d{color:#88c0d0} .gh-f .p{color:var(--m)} .gh-empty{color:var(--m);padding:10px;font-size:12.5px}
 dialog::backdrop{background:rgba(0,0,0,.55)}
 dialog label,dialog .lrow{display:grid;grid-template-columns:140px 1fr;gap:8px;align-items:center;margin:6px 0}
 dialog label[hidden],dialog .lrow[hidden]{display:none}
@@ -302,6 +313,7 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
 <header>
   <button class="pri" id="bNew">붙여넣기</button>
   <button id="bOpen">파일 열기</button>
+  <button id="bGh" title="GitHub 저장소를 받아 읽고 탐색 (설치·실행하지 않음)">GitHub</button>
   <button id="bSample">샘플 래더</button>
   <button id="bExport">파일로 저장</button>
   <span class="badge">난이도</span>
@@ -382,6 +394,13 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
   </section>
 </main>
 
+<dialog id="dlgGh">
+  <h3>GitHub 저장소 열기</h3>
+  <div class="gh-in"><input id="ghUrl" placeholder="https://github.com/psf/requests  또는  psf/requests" spellcheck="false" autocomplete="off"><button class="pri" id="ghGo">가져오기</button></div>
+  <div class="gh-msg" id="ghMsg">공개 저장소를 zip으로 한 번 받아 <code>data\github</code>에 저장합니다. 받기만 하고 설치하거나 실행하지 않습니다. 브랜치·폴더·파일 주소(/tree/…, /blob/…)도 됩니다.</div>
+  <div class="gh-body"><div class="gh-repos" id="ghRepos"></div><div class="gh-side"><input id="ghFilter" placeholder="파일 이름 거르기" spellcheck="false" autocomplete="off"><div class="gh-tree" id="ghTree"></div></div></div>
+  <div class="row"><button id="ghClose">닫기</button></div>
+</dialog>
 <dialog id="dlgNew">
   <h3>코드 붙여넣기</h3>
   <label>제목 <input id="newTitle" placeholder="예: 정렬 알고리즘 과제"></label>
@@ -558,6 +577,60 @@ $('#newOk').onclick=async()=>{
   if(lang==='auto') lang=(window.hljs&&hljs.highlightAuto(code,LANGS).language)||'plaintext';
   const r=await A.new_doc($('#newTitle').value.trim(),code,lang); $('#dlgNew').close(); await loadDocs(r.id);
 };
+/* ---------- GitHub 저장소 열기 (받기만 하고 설치·실행하지 않음) ---------- */
+const GH={key:null,list:[],open:new Set(),sub:''};
+window.onGhProgress=mb=>{if(!GH.busy)return; $('#ghMsg').className='gh-msg';$('#ghMsg').textContent=`받는 중… ${mb}MB`};   // 다 받은 뒤 늦게 온 알림은 무시
+async function ghRepos(){
+  const rs=await A.gh_list();
+  $('#ghRepos').innerHTML=rs.length?rs.map(r=>`<div class="gh-repo${r.key===GH.key?' on':''}" data-ghk="${esc(r.key)}" title="${esc(r.url)}${r.ref?' ('+esc(r.ref)+')':''} · 파일 ${r.files}개"><b>${esc(r.owner)}/${esc(r.repo)}</b><small>${esc(r.ref||'')}</small><span class="x" data-ghdel="${esc(r.key)}" title="받아 둔 파일 지우기">✕</span></div>`).join(''):'<div class="gh-empty">받아 둔 저장소가 없습니다.<br>위에 주소를 넣고 [가져오기]</div>';
+}
+function ghShow(r){
+  GH.key=r.key; GH.list=r.list; GH.sub=r.sub||''; GH.open=new Set();
+  if(GH.sub){const p=GH.sub.split('/');for(let i=1;i<=p.length;i++)GH.open.add(p.slice(0,i).join('/'))}   // 주소에 폴더가 있으면 거기까지 펼침
+  $('#ghMsg').className='gh-msg'; $('#ghMsg').textContent=`${r.owner}/${r.repo}${r.ref?' ('+r.ref+')':''} — 코드·문서 파일 ${r.list.length}개${r.skipped?` (2MB 넘는 파일 ${r.skipped}개는 받지 않음)`:''}. 파일을 누르면 엽니다.`;
+  ghTree(); ghRepos();
+}
+function ghTree(){
+  const f=$('#ghFilter').value.trim().toLowerCase(), box=$('#ghTree');
+  if(!GH.key){box.innerHTML='';return}
+  if(f){const hit=GH.list.filter(p=>p.toLowerCase().includes(f)).slice(0,500);
+    box.innerHTML=hit.map(p=>{const i=p.lastIndexOf('/');return `<button class="gh-f" data-ghf="${esc(p)}"><span class="p">${esc(p.slice(0,i+1))}</span>${esc(p.slice(i+1))}</button>`}).join('')||'<div class="gh-empty">일치하는 파일이 없습니다.</div>';return}
+  const kids=new Map();      // 폴더 → [하위 폴더, 파일]
+  for(const p of GH.list){const parts=p.split('/');for(let i=0;i<parts.length;i++){const dir=parts.slice(0,i).join('/'),name=parts.slice(0,i+1).join('/');if(!kids.has(dir))kids.set(dir,new Map());kids.get(dir).set(name,i===parts.length-1?'f':'d')}}
+  let h='';
+  const walk=(dir,depth)=>{const m=kids.get(dir);if(!m)return;
+    [...m].sort((a,b)=>(a[1]===b[1]?a[0].localeCompare(b[0]):a[1]==='d'?-1:1)).forEach(([name,t])=>{const label=name.split('/').pop(),pad=`style="padding-left:${6+depth*14}px"`;
+      if(t==='d'){const o=GH.open.has(name);h+=`<button class="gh-d" data-ghd="${esc(name)}" ${pad}>${o?'▾':'▸'} ${esc(label)}/</button>`;if(o)walk(name,depth+1)}
+      else h+=`<button class="gh-f" data-ghf="${esc(name)}" ${pad}>${esc(label)}</button>`})};
+  walk('',0); box.innerHTML=h||'<div class="gh-empty">보여 줄 코드 파일이 없습니다.</div>';
+}
+async function ghFetch(refresh){
+  const u=$('#ghUrl').value.trim(); if(!u) return;
+  $('#ghGo').disabled=true; $('#ghMsg').className='gh-msg'; $('#ghMsg').textContent='GitHub에서 받는 중…';
+  let r; GH.busy=true; try{r=await A.gh_fetch(u,!!refresh)}finally{GH.busy=false;$('#ghGo').disabled=false}
+  if(r.error){$('#ghMsg').className='gh-msg err';$('#ghMsg').textContent=r.error;return}
+  ghShow(r);
+  if(r.sub&&r.list.includes(r.sub)) ghOpen(r.sub);        // 파일 주소였으면 바로 열기
+}
+async function ghOpen(path){
+  const r=await A.gh_open(GH.key,path); if(r.error){alert(r.error);return}
+  $('#dlgGh').close(); await loadDocs(r.id);
+  toast('GitHub에서 받은 파일입니다 — 읽기·질문·탐색용 (원본에 저장은 막혀 있고, [파일로 저장]으로 내 컴퓨터에 저장)',4500);
+}
+$('#bGh').onclick=async()=>{$('#dlgGh').showModal(); await ghRepos(); if(!GH.key){const rs=await A.gh_list(); if(rs[0]) ghShow(await A.gh_files(rs[0].key))} $('#ghUrl').focus()};
+$('#ghGo').onclick=()=>ghFetch(false);
+$('#ghUrl').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();ghFetch(false)}});
+$('#ghFilter').addEventListener('input',ghTree);
+$('#ghClose').onclick=()=>$('#dlgGh').close();
+$('#ghRepos').addEventListener('click',async e=>{
+  const del=e.target.closest('[data-ghdel]'); if(del){e.stopPropagation(); if(!confirm('받아 둔 이 저장소 파일을 지울까요? (이미 연 문서와 질문 기록은 남습니다)'))return;
+    await A.gh_delete(del.dataset.ghdel); if(GH.key===del.dataset.ghdel){GH.key=null;GH.list=[];ghTree();$('#ghMsg').textContent=''} ghRepos(); return}
+  const r=e.target.closest('[data-ghk]'); if(!r) return; const f=await A.gh_files(r.dataset.ghk); if(f.error){alert(f.error);return} ghShow(f);
+});
+$('#ghTree').addEventListener('click',e=>{
+  const d=e.target.closest('[data-ghd]'); if(d){const k=d.dataset.ghd;GH.open.has(k)?GH.open.delete(k):GH.open.add(k);ghTree();return}
+  const f=e.target.closest('[data-ghf]'); if(f) ghOpen(f.dataset.ghf);
+});
 $('#bOpen').onclick=async()=>{
   const r=await A.open_file(); if(!r) return; if(r.error){alert(r.error);return;}
   await loadDocs(r.id);
@@ -1048,14 +1121,35 @@ function peekLocal(el,t){
   <div class="pk-f"><button data-pk="ai">AI에게 이 ${d.kind==='class'?'클래스':'함수'} 묻기</button></div>`;
   placePeek(el);
 }
+// 파일(저장소·같은 폴더)에서 찾은 정의 — 설치 없이 소스를 읽어서
+function peekSrc(el,s){
+  S.peek={...S.peek,src:s};
+  const tag=$('#peek .pk-h .tag'); if(tag){tag.textContent=s.github?'저장소':'프로젝트';tag.className='tag local'}
+  const head=s.kind==='class'?`class ${s.name}${s.sig}`:s.kind==='function'?`def ${s.name}${s.sig}`:s.kind==='module'?`module ${s.name}`:s.name;
+  $('#peek .pk-b').innerHTML=`<div class="pk-sig">${esc(head)}</div>
+    <div class="pk-meta">${{class:'클래스',function:'함수',module:'모듈',data:'값'}[s.kind]||''} · ${s.github?'GitHub 저장소':`프로젝트(${esc(s.root||'')})`}의 파일 <b>${esc(s.rel)}</b> : ${s.line}</div>
+    ${s.summary?`<div class="pk-sum">${esc(s.summary)}</div>`:''}
+    ${s.doc&&s.doc!==s.summary?`<details><summary>설명 전체</summary><pre>${esc(s.doc)}</pre></details>`:''}
+    <div class="pk-env">설치하지 않고 소스 파일을 읽어서 찾았습니다</div>`;
+  $('#peek').insertAdjacentHTML('beforeend',`<div class="pk-f"><button class="pri" data-pk="srcopen">파일 열기</button><button data-pk="ai">AI에게 묻기</button></div>`);
+  placePeek(el);
+}
 async function peekLib(el,k,t,line){
   const label=k==='builtin'?'내장':'라이브러리';
   S.peek={kind:k,target:t,line};
-  $('#peek').innerHTML=`<div class="pk-h"><b>${esc(t.replace(/^builtins\./,''))}</b><span class="tag ${k==='builtin'?'bi':'lib'}">${label}</span><button class="pk-x">✕</button></div><div class="pk-b"><span class="spin"></span>찾는 중…</div>`;
+  $('#peek').innerHTML=`<div class="pk-h"><b>${esc(t.replace(/^builtins\./,'').replace(/^\.+/,''))}</b><span class="tag ${k==='builtin'?'bi':'lib'}">${label}</span><button class="pk-x">✕</button></div><div class="pk-b"><span class="spin"></span>찾는 중…</div>`;
   placePeek(el);
   if(S.symbols.nolookup){$('#peek .pk-b').innerHTML=`<div class="pk-meta">외부 모듈 <b>${esc(t)}</b>에서 가져온 이름입니다.<br>자바스크립트 라이브러리 소스 탐색은 지원하지 않습니다.</div>`;return}
-  const r=await A.symbol_lookup(t);
+  // 파일이 있는 문서는 파이썬이 import하는 순서처럼 프로젝트 안의 파일(자체 모듈·상대 import·GitHub 저장소)에서 먼저 찾고,
+  // 없으면 설치된 라이브러리(코드 탐색 환경)에서 찾는다
+  const rel=t.startsWith('.'), srcFirst=rel||!!S.doc.github||!!S.doc.path;
+  let src=null, r=null;
+  if(srcFirst){const s=await A.source_lookup(S.doc.id,t); if(!s.error) src=s}
+  if(!src&&!rel) r=await A.symbol_lookup(t);
+  if(!src&&!srcFirst&&(!r||!r.ok)){const s=await A.source_lookup(S.doc.id,t); if(!s.error) src=s}
   if(!S.peek||S.peek.target!==t) return;
+  if(src){peekSrc(el,src);return}
+  if(!r) r={ok:false,error:`'${t}'의 정의를 이 파일 둘레에서 찾지 못했습니다.`};
   if(!r.ok){
     $('#peek .pk-b').innerHTML=`<div class="pk-err">${esc(r.error)}</div><div class="pk-meta" style="margin-top:6px">프로젝트의 가상환경을 쓰려면 설정 → <b>코드 탐색 환경</b>에서 고르세요.</div>`;
     $('#peek').insertAdjacentHTML('beforeend',`<div class="pk-f"><button data-pk="env">탐색 환경 설정</button></div>`);
@@ -1088,6 +1182,18 @@ $('#peek').addEventListener('click',async e=>{
     toast(`탐색 환경을 ${P.info.env.name}(으)로 바꾸는 중…`,3000);
     const r=await A.env_select(P.info.env.id);
     toast(r.ok?`코드 탐색 환경: ${P.info.env.name}`:`환경 변경 실패 — ${r.error}`,3500); return;
+  }
+  if(act==='srcopen'){
+    navPush();
+    const o=await A.open_found(P.src.open); if(o.error){toast(o.error);return}
+    await loadDocs(o.id); jumpLine(P.src.line);
+    toast(`${P.src.rel} : ${P.src.line} — Alt+← 로 원래 코드로 돌아가기`,3500); return;
+  }
+  if(act==='ai'&&P.src){
+    const s=P.src; S.anchor=P.line; setFocus([P.line,P.line]);
+    $('#q').value=`\`${P.target.replace(/^\.+/,'').replace(/\(\)/g,'')}\`이(가) 무엇이고 이 줄(L${P.line})에서 어떤 일을 하는지 설명해줘`;
+    S.hint={label:`${s.name} 정보`,text:`${s.rel}:${s.line}의 ${s.kind} ${s.name}${s.sig||''}${s.doc?'\n설명:\n'+s.doc.slice(0,1500):''}`};
+    send(); return;
   }
   if(act==='src'){
     navPush();
