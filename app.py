@@ -58,6 +58,8 @@ DEFAULT_CFG = {
     "plc_interval": 0.3,
     "drag_scroll": "grab",      # 오른쪽 버튼 끌기 스크롤: grab(종이 잡아끌기) | follow(마우스 방향) | off
     "drag_scroll_speed": 1.5,   #   끈 거리의 몇 배를 스크롤할지
+    "ai_scroll": "follow",      # AI 답변이 나오는 동안: follow(끝을 따라 내려감) | top(답변 첫 부분에 멈춰 둠)
+    "save_backup": "first",     # 원본에 저장할 때 백업: first(처음 저장할 때 .bak 한 번) | off(만들지 않음)
 }
 
 EXT = {".py": "python", ".pyw": "python", ".js": "javascript", ".mjs": "javascript", ".jsx": "javascript",
@@ -1148,7 +1150,7 @@ class Api:
         except UnicodeEncodeError:
             return {"error": f"원본 인코딩({meta.get('enc')})으로 쓸 수 없는 글자가 있습니다 — [파일로 저장]으로 UTF-8 저장하세요"}
         backup = None
-        if p.exists():
+        if p.exists() and load_cfg().get("save_backup", "first") != "off":     # 설정에서 끌 수 있음
             bak = p.with_name(p.name + ".bak")
             if not bak.exists():                      # 처음 저장할 때 한 번만, 손대기 전 원본을 보관
                 shutil.copy2(p, bak)

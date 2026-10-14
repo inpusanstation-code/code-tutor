@@ -179,9 +179,12 @@ body.drag-scrolling,body.drag-scrolling *{cursor:ns-resize!important;user-select
 .findbar{position:absolute;top:34px;right:18px;z-index:30;display:flex;align-items:center;gap:4px;background:var(--panel,#1e2230);border:1px solid var(--line,#3a4058);border-radius:6px;padding:4px 6px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
 .findbar input{width:220px;background:var(--bg,#14161f);color:inherit;border:1px solid var(--line,#3a4058);border-radius:4px;padding:3px 6px;font:13px Consolas,monospace;outline:none}
 .findbar input:focus{border-color:#5a8dee}.findbar input.bad{border-color:#e05a5a}
+.findbar{flex-direction:column;align-items:stretch} .findbar .fdrow{display:flex;align-items:center;gap:4px} .findbar .fdrow[hidden]{display:none}
+.findbar .fdtog{min-width:18px;padding:2px 3px;background:none;border:0;color:var(--m)} .findbar .fdtog-sp{width:18px;flex:none}
 .findbar button{min-width:26px;padding:2px 6px;font-size:12px}.findbar button.opt{font-family:Consolas,monospace}
 .findbar .fc{min-width:64px;text-align:center;font-size:12px;opacity:.8}.findbar .fc.none{color:#e88}
 ::highlight(find){background:rgba(255,200,60,.35)} ::highlight(findcur){background:rgba(255,140,0,.85);color:#000}
+::highlight(samew){background:rgba(110,160,255,.26)} ::highlight(brpair){background:rgba(70,200,130,.45);color:#fff;text-decoration:underline 2px rgba(120,240,170,.9)}   /* 같은 단어 / 괄호 짝 */
 #ladderView g.fd>*:not(text){stroke:#ffc83c!important} #ladderView g.fdc>*:not(text){stroke:#ff8c00!important;stroke-width:3px!important}
 #ladderView g.fdc text{fill:#ff8c00!important}
 
@@ -339,9 +342,10 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
       <button id="bClear">하이라이트 지우기</button>
     </div>
     <div id="panes">
-      <div class="findbar" id="findBar" hidden><input id="fdQ" placeholder="찾기" spellcheck="false" title="Enter: 다음 · Shift+Enter: 이전 · Esc: 닫기"><span class="fc" id="fdN"></span>
+      <div class="findbar" id="findBar" hidden><div class="fdrow"><button class="fdtog" id="fdTog" title="바꾸기 열기·닫기 (Ctrl+H)">▸</button><input id="fdQ" placeholder="찾기" spellcheck="false" title="Enter: 다음 · Shift+Enter: 이전 · Esc: 닫기"><span class="fc" id="fdN"></span>
         <button class="opt" id="fdCase" title="대/소문자 구분">Aa</button><button class="opt" id="fdWord" title="단어 단위로">ab</button><button class="opt" id="fdRe" title="정규식">.*</button>
         <button id="fdPrev" title="이전 (Shift+Enter, Shift+F3)">↑</button><button id="fdNext" title="다음 (Enter, F3)">↓</button><button id="fdX" title="닫기 (Esc)">✕</button></div>
+        <div class="fdrow" id="fdRepRow" hidden><span class="fdtog-sp"></span><input id="fdR" placeholder="바꿀 내용" spellcheck="false" title="Enter: 바꾸기 · Ctrl+Alt+Enter: 모두 바꾸기 · 정규식이면 $1, $2로 묶음을 넣을 수 있음"><button id="fdRep1" title="지금 항목 바꾸고 다음으로 (Enter)">바꾸기</button><button id="fdRepAll" title="모두 바꾸기 (Ctrl+Alt+Enter)">모두</button></div></div>
       <div class="pane" id="paneA"><div class="ph" title="더블클릭: 이 화면만 보기(분할 끄기)"><select class="vsel" id="vsA" data-pane="A"></select><span class="hint" id="paHint"></span></div>
         <div class="pb"><div class="code"></div><textarea class="editor" hidden spellcheck="false"></textarea></div></div>
       <div class="gut" id="gAB" hidden title="드래그해서 높이 조절 · 더블클릭하면 기본값"></div>
@@ -423,6 +427,8 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
   <label>폴링 주기(초) <input name="plc_interval" type="number" step="0.1"></label>
   <hr>
   <label title="오른쪽 버튼을 누른 채 위아래로 움직이면 커서 아래 화면이 스크롤됩니다. 끌지 않고 누르면 원래 우클릭 메뉴가 뜹니다">우클릭 끌기 스크롤 <span class="mrow"><select name="drag_scroll" style="flex:1;min-width:0"><option value="follow">마우스를 내리면 페이지 아래로</option><option value="grab">마우스를 내리면 페이지 위로 (종이 잡아끌기)</option><option value="off">사용 안 함</option></select><select name="drag_scroll_speed"><option value="1">1배</option><option value="1.5">1.5배</option><option value="2">2배</option><option value="3">3배</option></select></span></label>
+  <label title="AI 답변이 나오는 동안 대화 화면을 어떻게 둘지 정합니다">AI 답변이 나오는 동안 <select name="ai_scroll"><option value="follow">나오는 끝부분을 따라 내려가기</option><option value="top">답변 첫 부분에 멈춰 두기</option></select></label>
+  <label title="[원본에 저장]으로 원본 파일을 덮어쓸 때, 손대기 전 원본을 같은 폴더에 '파일이름.bak'으로 남길지 정합니다">원본에 저장할 때 백업 <select name="save_backup"><option value="first">처음 저장할 때 원본을 .bak 파일로 남기기</option><option value="off">.bak 파일 만들지 않기</option></select></label>
 
   <div class="row"><button id="cfgCancel">취소</button><button class="pri" id="cfgOk">저장</button></div>
 </dialog>
@@ -758,7 +764,7 @@ $('#paneA .editor').addEventListener('input',editRender);
 $('#paneA .editor').addEventListener('click',e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();editorDef()}});
 addEventListener('resize',()=>sizeEditor());
 $('#bEdit').onclick=toggleEdit;
-// 원본 파일에 저장 (인코딩·줄바꿈 유지, 첫 저장 시 .bak 백업, 바깥 변경 감지)
+// 원본 파일에 저장 (인코딩·줄바꿈 유지, 첫 저장 시 .bak 백업 — 설정에서 끌 수 있음, 바깥 변경 감지)
 async function refreshSaveBtn(){
   const b=$('#bSaveOrig'); if(!S.doc){b.hidden=true;return}
   const id=S.doc.id, st=await A.doc_status(id); if(!S.doc||S.doc.id!==id) return;
@@ -863,6 +869,10 @@ const PRESETS=[
   ['주석 달아줘','선택한 부분에 이해하기 쉬운 주석을 달아줘'],
   ['더 쉽게 다시','선택한 부분을 처음 배우는 사람도 알 수 있게 비유를 들어 아주 쉽게 설명해줘'],
 ];
+// 우클릭 메뉴 '코드 전체 설명 요청' — 선택 범위 없이 문서 전체에 대해 새 대화로 묻는다
+const WHOLE_Q=()=>isLad()
+  ?'이 래더 프로그램 전체가 어떤 동작을 하는지 자세히 설명해줘.\n1) 한마디로 어떤 설비를 어떻게 제어하는 프로그램인지\n2) 전체 동작 흐름 (시작 조건부터 정지까지 순서대로)\n3) 렁(회로)마다 역할과 위치, 서로 어떻게 이어지는지 (자기유지·인터록·타이머·카운터 등)\n4) 입력(X)과 출력(Y), 주요 내부 릴레이(M)·타이머(T)·카운터(C)가 각각 무엇인지\n5) 처음 보는 사람이 헷갈리거나 주의할 점'
+  :'이 코드 전체가 어떤 작업을 하는 코드인지 자세히 설명해줘.\n1) 한마디로 무엇을 하는 프로그램인지\n2) 전체 흐름 (실행되면 처음부터 끝까지 어떤 순서로 무슨 일이 일어나는지)\n3) 주요 부분(함수·클래스·블록)마다 역할과 위치, 서로 어떻게 이어지는지\n4) 입력과 출력, 바깥과 주고받는 것 (파일·장비·네트워크·화면 등)\n5) 처음 읽는 사람이 헷갈리거나 주의할 점';
 let MENU_SEL=null, MENU_SYM=null;
 const lineOf=n=>{const el=n&&(n.nodeType===1?n:n.parentElement);const ln=el&&el.closest&&el.closest('.ln');return ln?+ln.dataset.n:null};
 function codeLines(a,b){return S.doc.content.split('\n').slice(a-1,b).join('\n')}
@@ -900,14 +910,19 @@ function selFromEvent(e){
 function hideMenu(){$('#ctxMenu').hidden=true;MENU_SEL=null}
 $('#panes').addEventListener('contextmenu',e=>{
   if(!S.doc) return;
-  const sel=selFromEvent(e); if(!sel) return;
-  e.preventDefault(); MENU_SEL=sel; MENU_SYM=e.target.closest('.sym');
-  const m=$('#ctxMenu'), [a,b]=sel.lines, pv=sel.text.split('\n').slice(0,3).join('\n');
-  m.innerHTML=`<div class="mh">L${a}${b!==a?'–'+b:''}  ${esc(pv.length>120?pv.slice(0,120)+'…':pv)}</div>`+
-    (MENU_SYM?`<button data-m="def">${MENU_SYM.dataset.k==='local'?'정의로 이동':'요약 보기'}  <span style="color:var(--m)">F12</span></button><hr>`:'')+
-    `<button data-m="ask"><b>선택한 부분 질문하기…</b></button><hr>`+
-    PRESETS.map((p,i)=>`<button data-m="p${i}">${esc(p[0])}</button>`).join('')+
-    `<hr><button data-m="copy">복사</button>`;
+  const sel=selFromEvent(e);
+  if(!sel&&!e.target.closest('.code,#ladderView')) return;      // 줄이 아닌 빈 곳: 전체 설명·하이라이트 지우기만
+  e.preventDefault(); MENU_SEL=sel||{lines:null,text:''}; MENU_SYM=sel?e.target.closest('.sym'):null;
+  const m=$('#ctxMenu'), whole=`<button data-m="whole">${isLad()?'래더 전체 동작 설명 요청':'코드 전체 설명 요청'}</button><button data-m="clear">하이라이트 지우기</button>`;
+  if(!sel) m.innerHTML=`<div class="mh">${esc(S.doc.title)} 전체</div>`+whole;
+  else{
+    const [a,b]=sel.lines, pv=sel.text.split('\n').slice(0,3).join('\n');
+    m.innerHTML=`<div class="mh">L${a}${b!==a?'–'+b:''}  ${esc(pv.length>120?pv.slice(0,120)+'…':pv)}</div>`+
+      (MENU_SYM?`<button data-m="def">${MENU_SYM.dataset.k==='local'?'정의로 이동':'요약 보기'}  <span style="color:var(--m)">F12</span></button><hr>`:'')+
+      `<button data-m="ask"><b>선택한 부분 질문하기…</b></button><hr>`+
+      PRESETS.map((p,i)=>`<button data-m="p${i}">${esc(p[0])}</button>`).join('')+
+      `<hr>${whole}<hr><button data-m="copy">복사</button>`;
+  }
   m.hidden=false;
   const r=m.getBoundingClientRect();
   m.style.left=Math.min(e.clientX,innerWidth-r.width-8)+'px';
@@ -916,6 +931,12 @@ $('#panes').addEventListener('contextmenu',e=>{
 $('#ctxMenu').addEventListener('click',async e=>{
   const b=e.target.closest('button'); if(!b||!MENU_SEL) return;
   const sel=MENU_SEL, k=b.dataset.m, sym=MENU_SYM; hideMenu();
+  if(k==='clear'){$('#bClear').click();return}
+  if(k==='whole'){      // 선택 범위·답장 대상 없이 문서 전체에 대해 새 대화로
+    S.focus=null; S.anchor=null; S.selText=null; S.replyTo=null; S.sel=null;
+    if(!S.editing) markFocus(); getSelection().removeAllRanges(); renderTree(); renderChat(); renderCtx();
+    setRt('chat'); $('#q').value=WHOLE_Q(); send(); return;
+  }
   if(k==='def'){goDef(sym);return}
   if(k==='copy'){try{await navigator.clipboard.writeText(sel.text);toast('복사했습니다')}catch{toast('복사 실패')}return}
   S.focus=sel.lines; S.anchor=sel.lines[0]; S.selText=sel.text;
@@ -1335,11 +1356,21 @@ function renderChat(){
   } else if(!S.pending&&isPdf()&&!S.doc.content.trim()) h=`<div class="welcome">PDF를 불러왔습니다 (${S.doc.pdf_pages}페이지).<br>1. 위의 <b>AI 래더 변환</b>을 누르면 이미지 인식 AI가 래더를 판독해 니모닉과 래더 그림을 만듭니다.<br>2. 변환 후 줄을 클릭하면 원본 PDF의 해당 렁이 노란 띠로 표시됩니다. 원본과 대조해 틀린 곳은 <b>편집</b>으로 고치세요.<br>3. 그다음 질문을 시작하세요.</div>`;
   else if(!S.pending) h=`<div class="welcome">• 전체 흐름이 궁금하면 "이 코드가 하는 일을 처음부터 설명해줘"<br>• 줄 번호를 클릭(Shift+클릭으로 범위)한 뒤 그 부분만 질문<br>• "주석 달아줘" 라고 하면 적용 가능한 주석 제안이 나옵니다<br>• 래더는 오른쪽 래더 그림과 니모닉이 함께 하이라이트됩니다</div>`;
   if(S.pending){const P=S.pending;h+=`<div class="qa" id="pend"><div class="q"><span class="lv">${esc(P.level)}</span>${focusChip(P.focus)}${esc(P.question)}${P.sel?`<div class="selq">${esc(P.sel)}</div>`:''}</div><div class="a"><span class="spin"></span></div></div>`}
-  $('#msgs').innerHTML=h; if(S.pending)updatePending(); refreshAnnots($('#msgs')); $('#msgs').scrollTop=$('#msgs').scrollHeight;
+  $('#msgs').innerHTML=h; if(S.pending)updatePending(); refreshAnnots($('#msgs')); chatScroll();
+}
+// 설정 'AI 답변이 나오는 동안': follow면 끝을 따라 내려가고, top이면 마지막 질문·답변의 첫 부분을 보여 준 채 멈춰 둔다
+const aiTop=()=>(CFG.ai_scroll||'follow')==='top';
+function chatScroll(){
+  const box=$('#msgs');
+  if(!aiTop()){box.scrollTop=box.scrollHeight;return}
+  const qs=box.querySelectorAll('.qa'), el=qs[qs.length-1];
+  if(el) box.scrollTop+=el.getBoundingClientRect().top-box.getBoundingClientRect().top-6; else box.scrollTop=box.scrollHeight;
 }
 function updatePending(){
   const el=$('#pend .a'); if(!el) return; const box=$('#msgs'), stick=box.scrollHeight-box.scrollTop-box.clientHeight<80;
-  el.innerHTML='<span class="spin"></span>'+md(S.pending.answer); refreshAnnots(el); if(stick) box.scrollTop=box.scrollHeight;
+  el.innerHTML='<span class="spin"></span>'+md(S.pending.answer); refreshAnnots(el);
+  if(stick&&!aiTop()) box.scrollTop=box.scrollHeight;
+  else if(stick){const d=$('#pend').getBoundingClientRect().top-box.getBoundingClientRect().top-6; if(d>0) box.scrollTop+=d}   // top: 답변 첫 부분이 맨 위에 올 때까지만 올리고 멈춤 (직접 위로 올렸으면 그대로)
 }
 function renderCtx(){
   let h='';
@@ -1419,7 +1450,7 @@ window.onError=(qid,m)=>{if(S.pending&&S.pending.id===qid){S.pending=null;$('#bS
 let CFG={}, MODELS=[], mReq=0;
 /* 검색 입력칸 오른쪽의 흐린 ✕ — 글자가 있을 때만 보이고, 누르면 지운 뒤 그 칸의 검색·거르기를 초기화 (input 이벤트를 다시 보냄)
    칸 모양을 건드리지 않으려고 ✕는 배경 그림으로 그리고, 오른쪽 끝을 누른 것을 알아챈다 */
-const CLR_SEL = "#filter, #fdQ, #mFind";
+const CLR_SEL = "#filter, #fdQ, #fdR, #mFind, #ghUrl, #ghFilter";
 const clrSync = el => el.classList.toggle("has-val", !!el.value);
 const clrZone = (el, e) => { const r = el.getBoundingClientRect(); return e.clientX >= r.right - 28 && e.clientX <= r.right; };
 const clrIs = el => el instanceof HTMLInputElement && el.matches(CLR_SEL);
@@ -1641,6 +1672,146 @@ function findClose(){
   if(S.editing){const ta=$('#paneA .editor');ta.focus({preventScroll:true})}
 }
 function findRefresh(){ if(FD.open) findRun(true) }
+/* ---------- 같은 단어 · 괄호 짝 표시 (VS Code처럼) ----------
+   괄호 하나((){}[])를 선택(더블클릭·드래그)하면 그 괄호와 짝을 초록으로, 단어를 선택하면 코드 안의 같은 단어를 모두 연한 파랑으로.
+   편집 중에도 됨 (편집 창이 투명이라 아래 색칠 화면의 표시가 보임) */
+const BR_OPEN='([{', BR_CLOSE=')]}';
+function curSelInfo(){           // 한 줄 안의 선택 → {n: 줄, s, e: 줄 안 글자 위치, text}
+  if(!S.doc||isLad()) return null;
+  if(S.editing){
+    const ta=$('#paneA .editor'), a=ta.selectionStart, b=ta.selectionEnd; if(a===b) return null;
+    const text=ta.value.slice(a,b); if(text.includes('\n')) return null;
+    const before=ta.value.slice(0,a), n=before.split('\n').length, col=a-before.lastIndexOf('\n')-1;
+    return {n,s:col,e:col+text.length,text};
+  }
+  const sel=getSelection(); if(!sel||sel.isCollapsed||!sel.rangeCount) return null;
+  const r=sel.getRangeAt(0), el=x=>x.nodeType===1?x:x.parentElement;
+  const sa=el(r.startContainer)?.closest('.code .src'), sb=el(r.endContainer)?.closest('.code .src'); if(!sa||sa!==sb) return null;
+  const off=(node,o)=>{const q=document.createRange(); q.setStart(sa,0); q.setEnd(node,o); return q.toString().length};
+  const text=r.toString(); if(!text||text.includes('\n')) return null;
+  const st=off(r.startContainer,r.startOffset);
+  return {n:+sa.closest('.ln').dataset.n,s:st,e:st+text.length,text};
+}
+function skipMask(t,lang){         // 문자열·주석 안의 글자 표시 (그 안의 괄호는 짝 맞추기에서 뺌)
+  const m=new Uint8Array(t.length), py=/^(python|py)$/i.test(lang||''), hashC=py||/^(bash|shell|ruby|yaml|ini|r|powershell)$/i.test(lang||'');
+  for(let i=0;i<t.length;){
+    const c=t[i];
+    if(hashC&&c==='#'){while(i<t.length&&t[i]!=='\n')m[i++]=1;continue}
+    if(!py&&c==='/'&&t[i+1]==='/'){while(i<t.length&&t[i]!=='\n')m[i++]=1;continue}
+    if(!py&&c==='/'&&t[i+1]==='*'){const j=t.indexOf('*/',i+2),k=j<0?t.length:j+2;while(i<k)m[i++]=1;continue}
+    if(c==='"'||c==="'"||(!py&&c==='`')){
+      const tri=py&&t.substr(i,3)===c.repeat(3), q=tri?c.repeat(3):c; m.fill(1,i,i+q.length); i+=q.length;
+      while(i<t.length){ if(t[i]==='\\'){m[i]=m[i+1]=1;i+=2;continue} if(t.startsWith(q,i)){m.fill(1,i,i+q.length);i+=q.length;break} if(!tri&&c!=='`'&&t[i]==='\n')break; m[i++]=1 }
+      continue;
+    }
+    i++;
+  }
+  return m;
+}
+function bracketPartner(t,off,lang){
+  const c=t[off], o=BR_OPEN.indexOf(c), cl=BR_CLOSE.indexOf(c); if(o<0&&cl<0) return -1;
+  const mask=skipMask(t,lang), inStr=mask[off]===1, open=o>=0?c:BR_OPEN[cl], close=o>=0?BR_CLOSE[o]:c, dir=o>=0?1:-1;
+  for(let i=off+dir,d=0;i>=0&&i<t.length;i+=dir){
+    if(!inStr&&mask[i]) continue;              // 문자열·주석 안 괄호는 건너뜀 (선택한 괄호가 문자열 안이면 그 안에서 짝 찾기)
+    if(t[i]===(dir>0?open:close)) d++;
+    else if(t[i]===(dir>0?close:open)){ if(d===0) return i; d--; }
+  }
+  return -1;
+}
+let sameTmr=0;
+function markSame(){
+  clearTimeout(sameTmr);
+  sameTmr=setTimeout(()=>{
+    if(!HL_OK) return;
+    CSS.highlights.delete('samew'); CSS.highlights.delete('brpair');
+    const info=curSelInfo(); if(!info) return;
+    const t=S.editing?$('#paneA .editor').value:S.doc.content, ls=t.split('\n'), hits=[];
+    const lineAt=off=>{let n=1,p=0;for(const l of ls){if(off<=p+l.length)return [n,off-p];p+=l.length+1;n++}return [ls.length,0]};
+    let key='samew';
+    if(info.text.length===1&&(BR_OPEN+BR_CLOSE).includes(info.text)){
+      const off=ls.slice(0,info.n-1).reduce((a,l)=>a+l.length+1,0)+info.s, p=bracketPartner(t,off,S.doc.lang); if(p<0) return;
+      const [pn,ps]=lineAt(p); hits.push({n:info.n,s:info.s,e:info.s+1},{n:pn,s:ps,e:ps+1}); key='brpair';
+      if(pn!==info.n) showLineSoft(pn);
+    } else {
+      const q=info.text; if(!q.trim()||q.length>200) return;
+      const word=/^[\p{L}\p{N}_]+$/u.test(q), esc2=q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+      const re=new RegExp(word?`(?<![\\p{L}\\p{N}_])${esc2}(?![\\p{L}\\p{N}_])`:esc2,'gu');
+      for(let n=0;n<ls.length&&hits.length<3000;n++){ re.lastIndex=0; let m; while((m=re.exec(ls[n]))){ if(!(n+1===info.n&&m.index===info.s)) hits.push({n:n+1,s:m.index,e:m.index+q.length}); if(hits.length>=3000)break } }
+      if(!hits.length) return;
+    }
+    const hl=new Highlight();
+    for(const pane of ['#paneA','#paneB']){
+      const code=$(`${pane} .code`); if(code.hidden||$(pane).hidden) continue;
+      hits.forEach(h=>{const src=code.querySelector(`.ln[data-n="${h.n}"] .src`), r=src&&srcRange(src,h.s,h.e); if(r) hl.add(r)});
+    }
+    CSS.highlights.set(key,hl);
+  },60);
+}
+function showLineSoft(n){          // 짝 괄호 줄이 안 보이면 살짝 스크롤해 보이게 (선택은 그대로)
+  const ln=$(`#paneA .code .ln[data-n="${n}"]`), pb=$('#paneA .pb'); if(!ln||!pb) return;
+  const r=ln.getBoundingClientRect(), b=pb.getBoundingClientRect();
+  if(r.top<b.top+10) pb.scrollTop+=r.top-b.top-40; else if(r.bottom>b.bottom-10) pb.scrollTop+=r.bottom-b.bottom+40;
+}
+document.addEventListener('selectionchange',markSame);
+['select','keyup','mouseup'].forEach(ev=>$('#paneA .editor').addEventListener(ev,markSame));
+
+/* ---------- 바꾸기 (Ctrl+H) ----------
+   찾기 결과(대소문자·단어·정규식 옵션 그대로)를 바꾼다. 정규식이면 $1, $2로 묶음 사용.
+   편집 중이면 편집기에 넣어 편집기의 Ctrl+Z로 되돌리고, 보기 중이면 바로 저장하고 Ctrl+Z(보기 화면)로 되돌린다 */
+const REP_UNDO=[];
+function repShow(on){ $('#fdRepRow').hidden=!on; $('#fdTog').textContent=on?'▾':'▸' }
+function repOpen(){ findOpen(); repShow(true); const r=$('#fdR'); r.focus(); r.select() }
+function repText(m,line){          // 바뀐 글자 — 정규식이면 $1 등을 풀어 넣는다
+  const r=$('#fdR').value, hit=line.slice(m.s,m.e);
+  if(!FD.re) return r;
+  try{const re1=findRegex(); return hit.replace(new RegExp(re1.source,re1.flags.replace('g','')),r)}catch{return r}
+}
+async function repApply(next,sel){   // 문서 내용을 next로 바꾸고 저장·다시 그림. sel: 편집기에서 바꿀 범위 [시작, 끝, 넣을 글자]
+  if(S.editing){
+    const ta=$('#paneA .editor'); ta.focus({preventScroll:true});
+    ta.setSelectionRange(sel[0],sel[1]);
+    if(!document.execCommand('insertText',false,sel[2])) ta.setRangeText(sel[2],sel[0],sel[1],'end');   // 편집기 되돌리기(Ctrl+Z)에 남김
+    S.doc.content=ta.value; renderCode(); sizeEditor(); if(isLad()) renderLadderSoon();
+    $('#fdR').focus();
+    return;
+  }
+  REP_UNDO.push({doc:S.doc.id,content:S.doc.content}); if(REP_UNDO.length>20) REP_UNDO.shift();
+  S.doc.content=next; await A.save_doc(S.doc.id,next,null,null);
+  renderCode(); await renderLadder(); await refreshSaveBtn();
+}
+const lineOff=(t,n)=>t.split('\n').slice(0,n-1).reduce((a,l)=>a+l.length+1,0);
+async function repOne(){
+  if(!FD.list.length){findRun();if(!FD.list.length)return}
+  const m=FD.list[FD.i], t=S.doc.content, ls=t.split('\n'), ins=repText(m,ls[m.n-1]);
+  ls[m.n-1]=ls[m.n-1].slice(0,m.s)+ins+ls[m.n-1].slice(m.e);
+  const off=lineOff(t,m.n);
+  await repApply(ls.join('\n'),[off+m.s,off+m.e,ins]);
+  findRun(true);                     // 바꾼 곳 다음 항목으로 (바꾼 글자 안은 건너뜀)
+  const k=FD.list.findIndex(x=>x.n>m.n||(x.n===m.n&&x.s>=m.s+ins.length)); FD.i=FD.list.length?(k<0?0:k):-1;
+  findPaint(); findCount(); findShow();
+}
+async function repAll(){
+  findRun(); const n=FD.list.length; if(!n){toast('바꿀 항목이 없습니다');return}
+  if(n>=5000&&!confirm('일치하는 곳이 5000개가 넘습니다. 앞의 5000개만 바꿀까요?')) return;
+  const t=S.doc.content, ls=t.split('\n');
+  for(let k=FD.list.length-1;k>=0;k--){const m=FD.list[k],L=ls[m.n-1]; ls[m.n-1]=L.slice(0,m.s)+repText(m,L)+L.slice(m.e)}   // 뒤에서부터 바꿔야 위치가 안 밀림
+  const next=ls.join('\n');
+  await repApply(next,[0,t.length,next]);
+  findRun(); toast(`${n}곳을 바꿨습니다`+(S.editing?' — Ctrl+Z로 되돌리기':' (저장됨) — 코드 화면에서 Ctrl+Z로 되돌리기'),4000);
+}
+async function repUndo(){            // 보기 화면에서 바꾸기 되돌리기
+  const u=REP_UNDO.pop(); if(!u) return false;
+  if(!S.doc||S.doc.id!==u.doc){toast('다른 문서의 바꾸기는 되돌릴 수 없습니다');return true}
+  S.doc.content=u.content; await A.save_doc(u.doc,u.content,null,null);
+  renderCode(); await renderLadder(); await refreshSaveBtn(); findRefresh(); toast('바꾸기를 되돌렸습니다');
+  return true;
+}
+$('#fdTog').onclick=()=>{const on=$('#fdRepRow').hidden; repShow(on); (on?$('#fdR'):$('#fdQ')).focus()};
+$('#fdRep1').onclick=repOne; $('#fdRepAll').onclick=repAll;
+$('#fdR').addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&!e.isComposing){e.preventDefault(); (e.ctrlKey&&e.altKey)?repAll():repOne()}
+  else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();findClose()}
+});
 $('#fdQ').addEventListener('input',()=>{findRun();findShow()});
 $('#fdQ').addEventListener('keydown',e=>{
   if(e.key==='Enter'&&!e.isComposing){e.preventDefault();findStep(e.shiftKey?-1:1)}
@@ -1649,7 +1820,9 @@ $('#fdQ').addEventListener('keydown',e=>{
 [['fdCase','cs'],['fdWord','word'],['fdRe','re']].forEach(([id,k])=>$('#'+id).onclick=()=>{FD[k]=!FD[k];$('#'+id).classList.toggle('on',FD[k]);findRun();findShow();$('#fdQ').focus()});
 $('#fdNext').onclick=()=>findStep(1); $('#fdPrev').onclick=()=>findStep(-1); $('#fdX').onclick=findClose;
 document.addEventListener('keydown',e=>{
-  if((e.ctrlKey||e.metaKey)&&!e.altKey&&(e.key==='f'||e.key==='F')&&document.activeElement!==$('#q')&&document.activeElement!==$('#newCode')){e.preventDefault();findOpen();return}
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&(e.key==='f'||e.key==='F')&&document.activeElement!==$('#q')&&document.activeElement!==$('#newCode')){e.preventDefault();findOpen();repShow(false);return}
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&(e.key==='h'||e.key==='H')&&document.activeElement!==$('#q')&&document.activeElement!==$('#newCode')&&S.doc){e.preventDefault();repOpen();return}
+  if((e.ctrlKey||e.metaKey)&&(e.key==='z'||e.key==='Z')&&!S.editing&&REP_UNDO.length&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||'')){e.preventDefault();repUndo();return}
   if(e.key==='F3'&&FD.open){e.preventDefault();findStep(e.shiftKey?-1:1);return}
   if(e.key==='Escape'&&FD.open&&$('#peek').hidden&&document.activeElement!==$('#q')) findClose();
 },true);
@@ -1798,12 +1971,14 @@ async function qzAsk(q,mode,text){
   const R=L.result; await A.quiz_ask(cid,q.id,text,$('#level').value,R?{answer:R.answer,correct:R.correct,feedback:R.feedback}:null);
 }
 function qzCard(q,mode){return document.querySelector(`${mode==='rev'?'#rvBody':'#qzList'} .qz[data-qid="${q.id}"]`)}
-function qzScrollLive(q,mode){const c=qzCard(q,mode),e=c&&c.querySelector('.qz-live'),box=c&&c.closest('#qzList,#rvBody');if(e&&box)box.scrollTop+=e.getBoundingClientRect().bottom-box.getBoundingClientRect().bottom+12}
+function qzScrollLive(q,mode){const c=qzCard(q,mode),e=c&&c.querySelector('.qz-live'),box=c&&c.closest('#qzList,#rvBody');if(!e||!box)return;
+  const q0=aiTop()&&e.previousElementSibling||e;   // top: 질문과 답변 첫 부분이 보이게 / follow: 답변 끝이 보이게
+  box.scrollTop+=aiTop()?q0.getBoundingClientRect().top-box.getBoundingClientRect().top-12:e.getBoundingClientRect().bottom-box.getBoundingClientRect().bottom+12}
 window.onQzChunk=(cid,t)=>{
   const o=QZ_CID[cid]; if(!o) return; const L=qzState(o.q,o.mode); if(!L.live||L.live.cid!==cid) return;
   L.live.a+=t; const c=qzCard(o.q,o.mode), e=c&&c.querySelector('.qz-live'); if(!e) return;
   const box=c.closest('#qzList,#rvBody'), atEnd=box&&box.scrollHeight-box.scrollTop-box.clientHeight<80;
-  e.innerHTML=md(L.live.a); if(atEnd) box.scrollTop=box.scrollHeight;
+  e.innerHTML=md(L.live.a); if(atEnd&&!aiTop()) box.scrollTop=box.scrollHeight;
 };
 window.onQzDone=(cid,chat)=>{
   const o=QZ_CID[cid]; if(!o) return; delete QZ_CID[cid];
