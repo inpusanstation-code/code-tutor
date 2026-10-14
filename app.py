@@ -68,7 +68,7 @@ EXT = {".py": "python", ".pyw": "python", ".js": "javascript", ".mjs": "javascri
        ".cs": "csharp", ".java": "java", ".go": "go", ".rs": "rust", ".kt": "kotlin", ".swift": "swift",
        ".php": "php", ".rb": "ruby", ".sh": "bash", ".ps1": "powershell", ".sql": "sql", ".html": "xml",
        ".xml": "xml", ".css": "css", ".json": "json", ".yaml": "yaml", ".yml": "yaml", ".toml": "ini",
-       ".ini": "ini", ".lua": "lua", ".vb": "vbnet", ".dart": "dart", ".bat": "dos", ".cmd": "dos"}
+       ".ini": "ini", ".cfg": "ini", ".conf": "ini", ".properties": "ini", ".lua": "lua", ".vb": "vbnet", ".dart": "dart", ".bat": "dos", ".cmd": "dos"}
 LINE_COMMENT = {"python": "#", "ruby": "#", "bash": "#", "shell": "#", "yaml": "#", "ini": "#", "r": "#",
                 "perl": "#", "powershell": "#", "makefile": "#", "sql": "--", "lua": "--", "haskell": "--",
                 "vbnet": "'", "vba": "'", "dos": "REM"}
@@ -624,6 +624,138 @@ def _find_in_py(f, names, roots, depth=0):
     return {"file": f, "line": hit.lineno, "kind": kind, "name": names[-1], "sig": sig, "doc": doc or ""}
 
 
+# ---------- 코드가 읽고 쓰는 설정·데이터 파일 (config.ini, data.json …) ----------
+DATA_EXTS = ("ini", "cfg", "conf", "json", "jsonl", "yaml", "yml", "toml", "xml", "csv", "tsv", "txt", "env", "properties", "sql", "log")
+FILE_REF_RE = re.compile(r"""(["'])([^"'\n{}<>|*?]{0,200}\.(?:%s))\1""" % "|".join(DATA_EXTS), re.I)
+SKIP_DIRS = {".git", ".venv", "venv", "env", "node_modules", "__pycache__", ".mypy_cache", ".pytest_cache", "site-packages", ".idea", ".vscode"}
+SECRET_RE = re.compile(r"""(?im)^(\s*["']?[\w.-]*(?:key|secret|token|passw(?:or)?d|pwd|credential)[\w.-]*["']?\s*[:=]\s*)(?!\s*$)(.+?)(,?\s*)$""")
+
+
+def file_refs(code):
+    """코드 속 문자열 중 설정·데이터 파일 이름처럼 생긴 것 → 심볼 목록 형식 [줄, 시작, 끝, 'file', 이름] (따옴표 안쪽만)"""
+    out = []
+    for i, line in enumerate(code.split("\n"), 1):
+        for m in FILE_REF_RE.finditer(line):
+            name = m.group(2).strip()
+            base = name.replace("\\", "/").rsplit("/", 1)[-1]
+            # ".json"만 있는 것(endswith(".json"))·주소는 빼고, ".env"는 이름 자체가 파일
+            if not name.startswith(("http://", "https://")) and (base.lower() == ".env" or base.rfind(".") > 0):
+                out.append([i, m.start(2), m.end(2), "file", name])
+    return out
+
+
+def _walk_files(top, want, limit=6000, depth=5):
+    """top 아래에서 이름이 want(소문자)인 파일들 — 가상환경·.git 같은 폴더는 건너뜀"""
+    hits, seen = [], 0
+    for cur, dirs, files in os.walk(top):
+        rel_depth = len(Path(cur).relative_to(top).parts)
+        dirs[:] = [] if rel_depth >= depth else sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+        for f in files:
+            seen += 1
+            if f.lower() == want:
+                hits.append(Path(cur) / f)
+        if seen > limit or len(hits) >= 20:
+            break
+    return hits
+
+
+def find_data_file(name, here, top):
+    """파일 이름(코드 속 문자열)을 실제 파일로: 그대로(절대 경로) → 코드 파일 폴더 기준 → 프로젝트 맨 위 기준 → 프로젝트 안 같은 이름 (가까운 것부터)"""
+    s = name.replace("\\\\", "\\").replace("\\", "/")
+    out = []
+
+    def add(p):
+        try:
+            p = p.resolve()
+        except OSError:
+            return
+        if p.is_file() and p not in out:
+            out.append(p)
+    p = Path(s)
+    if p.is_absolute():
+        add(p)
+    else:
+        for base in (here, top, *here.parents[:3]):
+            if base:
+                add(base / s)
+        base = top or here.parent
+        for f in _walk_files(base, p.name.lower()):
+            add(f)
+
+    def dist(f):
+        try:
+            return len(Path(os.path.relpath(f, here)).parts)
+        except ValueError:                       # 다른 드라이브
+            return 99
+    exact = out[:1] if p.is_absolute() or (out and out[0] == (here / s).resolve()) else []
+    return exact + sorted((f for f in out if f not in exact), key=dist)[:8]
+
+
+def mask_secrets(text):
+    """AI에게 보낼 때: key·password·token 같은 이름의 값은 ****"""
+    return SECRET_RE.sub(lambda m: m.group(1) + "****" + m.group(3), text)
+
+
+def data_preview(p, max_lines=80):
+    """설정·데이터 파일 미리보기: 앞부분, 전체 줄 수, 구조 요약(섹션·키·열 이름), 키 이름들"""
+    size = p.stat().st_size
+    with open(p, "rb") as f:
+        raw = f.read(2_000_000)
+    text = detect_text(raw)[0] if raw else ""
+    text = text.replace("\r\n", "\n")
+    lines = text.split("\n")
+    ext = (p.suffix or p.name).lower().lstrip(".")
+    summary, keys = "", []
+    try:
+        if ext == "json" and size <= 2_000_000:
+            v = json.loads(text)
+            tn = lambda x: {dict: "객체", list: "목록", str: "문자열", bool: "참/거짓", int: "숫자", float: "숫자"}.get(type(x), "null")
+            if isinstance(v, dict):
+                keys = list(v)[:200]
+                summary = "빈 객체 {}" if not v else "객체 — 키 " + str(len(v)) + "개: " + ", ".join(f"{k}({tn(x)})" for k, x in list(v.items())[:30])
+                for k, x in list(v.items())[:30]:      # 한 단계 아래 키도 (코드에서 cfg["db"]["host"]처럼 씀)
+                    if isinstance(x, dict):
+                        keys += [k2 for k2 in list(x)[:50] if k2 not in keys]
+            elif isinstance(v, list):
+                summary = f"목록 — {len(v)}개 항목" + (f", 항목 키: {', '.join(list(v[0])[:20])}" if v and isinstance(v[0], dict) else "")
+                if v and isinstance(v[0], dict):
+                    keys = list(v[0])[:50]
+        elif ext in ("ini", "cfg", "conf", "properties", "env"):
+            import configparser
+            cp = configparser.ConfigParser(interpolation=None, strict=False)
+            try:
+                cp.read_string(text)
+                secs = cp.sections()
+            except configparser.MissingSectionHeaderError:
+                secs = []
+            if secs:
+                summary = "섹션 " + str(len(secs)) + "개: " + "; ".join(f"[{s}] " + ", ".join(list(cp[s])[:12]) for s in secs[:12])
+                keys = secs + [k for s in secs for k in cp[s]]
+            else:
+                keys = [m.group(1) for m in re.finditer(r"(?m)^\s*(?:export\s+)?([\w.-]+)\s*[=:]", text)][:200]
+                summary = "키 " + str(len(keys)) + "개: " + ", ".join(keys[:30])
+        elif ext == "toml":
+            import tomllib
+            v = tomllib.loads(text)
+            keys = list(v)[:200]
+            summary = "키·표 " + str(len(v)) + "개: " + ", ".join(f"[{k}]" if isinstance(x, dict) else k for k, x in list(v.items())[:30])
+            keys += [k2 for x in v.values() if isinstance(x, dict) for k2 in list(x)[:50]]
+        elif ext in ("yaml", "yml"):
+            keys = re.findall(r"(?m)^([A-Za-z_][\w.-]*)\s*:", text)[:200]
+            summary = "맨 위 키 " + str(len(keys)) + "개: " + ", ".join(keys[:30])
+        elif ext in ("csv", "tsv"):
+            import csv
+            head = next(csv.reader([lines[0]], delimiter="\t" if ext == "tsv" else ","), []) if lines else []
+            n = len([l for l in lines if l.strip()])
+            keys = [h.strip() for h in head if h.strip()][:100]
+            summary = f"{max(n - 1, 0)}행 (첫 줄 제외) · 열 {len(head)}개: " + ", ".join(keys[:30])
+    except Exception as e:
+        summary = f"구조를 읽지 못했습니다 — {type(e).__name__}: {str(e)[:120]}"
+    keys = [k for k in dict.fromkeys(str(k) for k in keys) if len(k) >= 2]
+    return {"size": size, "ext": ext, "total": len(lines) if size <= 2_000_000 else None, "preview": "\n".join(lines[:max_lines]),
+            "truncated": len(lines) > max_lines or size > 2_000_000, "summary": summary[:1500], "keys": keys[:300]}
+
+
 def file_meta(p):
     raw = Path(p).read_bytes()
     _, enc, nl = detect_text(raw)
@@ -1170,13 +1302,49 @@ class Api:
                 "summary": doc.split("\n\n")[0][:400], "doc": doc[:4000], "open": op, "github": bool(gh),
                 "where": "github" if gh else "project", "root": root.name}
 
+    def file_lookup(self, doc_id, name):
+        """코드 속 파일 이름(config.ini 등)을 코드 파일 둘레·프로젝트 안에서 찾아 미리보기.
+        {found:[{rel, path, open}], first:{미리보기·구조 요약·키}, writes: 코드가 이 파일을 쓰는지}"""
+        d = self._doc(doc_id)
+        if not d or not d["path"]:
+            return {"error": "파일로 열지 않은 코드라 둘레 폴더를 찾을 수 없습니다. (붙여넣은 코드)"}
+        meta = json.loads(d["meta"] or "{}")
+        gh = meta.get("github")
+        here = Path(d["path"]).parent
+        top = (GH_DIR / gh["key"]).resolve() if gh else _project_roots(here)[1]
+        try:
+            found = find_data_file(name, here, top)
+        except Exception as e:
+            return {"error": f"찾는 중 오류 — {type(e).__name__}: {e}"}
+        root = (top or here).resolve()
+        items = []
+        for f in found:
+            rel = f.relative_to(root).as_posix() if root in f.parents else os.path.relpath(f, here)
+            op = {"key": gh["key"], "path": f.relative_to(root).as_posix()} if gh and root in f.parents else {"path": str(f)}
+            items.append({"rel": rel, "path": str(f), "open": op})
+        return {"name": name, "found": items, "root": root.name, "github": bool(gh),
+                "first": self.file_preview(items[0]["path"]) if items else None}
+
+    def file_preview(self, path):
+        p = Path(path)
+        if not p.is_file():
+            return {"error": "파일이 없습니다."}
+        try:
+            r = data_preview(p)
+        except Exception as e:
+            return {"error": f"읽지 못했습니다 — {type(e).__name__}: {e}"}
+        return {**r, "path": str(p), "preview_ai": mask_secrets(r["preview"])}
+
     def open_found(self, op):
-        """source_lookup이 돌려준 위치의 파일을 연다"""
+        """source_lookup·file_lookup이 돌려준 위치의 파일을 연다"""
         if op.get("key"):
             return self.gh_open(op["key"], op["path"])
         p = Path(op.get("path") or "")
-        if p.suffix.lower() not in (".py", ".pyi") or not p.is_file():
+        ok = p.suffix.lower() in (".py", ".pyi") or p.suffix.lower().lstrip(".") in DATA_EXTS or p.name.lower() == ".env"
+        if not ok or not p.is_file():
             return {"error": "열 수 없는 파일입니다."}
+        if p.stat().st_size > 5_000_000:
+            return {"error": f"파일이 너무 큽니다 ({p.stat().st_size // 1048576}MB) — 미리보기로 앞부분만 확인하세요."}
         with db() as c:
             r = c.execute("SELECT id FROM docs WHERE path=?", (str(p),)).fetchone()
         return {"id": r[0]} if r else self._open_path(p)
@@ -1244,9 +1412,12 @@ class Api:
 
     def analyze_symbols(self, content, lang):
         try:
-            return symbols.analyze(content or "", lang)
+            r = symbols.analyze(content or "", lang)
         except Exception as e:
-            return {"syms": [], "defs": {}, "imports": {}, "error": f"{type(e).__name__}: {e}"}
+            r = {"syms": [], "defs": {}, "imports": {}, "error": f"{type(e).__name__}: {e}"}
+        if (lang or "").lower() not in ("ladder-il", "json", "ini", "yaml", "xml"):      # 설정 파일 자체 안은 빼고
+            r["syms"] = r["syms"] + file_refs(content or "")
+        return r
 
     def _probe(self, env):
         """대체 탐색용 작업 프로세스 (환경마다 하나, 목록 읽기 없이 바로 조회)."""

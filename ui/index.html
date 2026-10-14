@@ -160,7 +160,11 @@ body.ctrl .sym{cursor:pointer;text-decoration:underline;text-underline-offset:3p
 .symcur{background:rgba(90,169,255,.2)}
 .legend{font-size:11px;color:var(--m);display:flex;gap:4px;align-items:center;white-space:nowrap;cursor:help}
 .legend[hidden]{display:none} .legend i{font-style:normal;margin-left:6px}
-.lg-local{color:#ffd866} .lg-lib{color:#4fd6be} .lg-bi{color:#c792ea}
+.lg-local{color:#ffd866} .lg-lib{color:#4fd6be} .lg-bi{color:#c792ea} .lg-file{color:#f4a261}
+.sym-file{text-decoration:underline dotted 1px #f4a261;text-underline-offset:3px} .pk-h .tag.file{color:#f4a261;border-color:#7a5232}
+.pk-pre{white-space:pre;font:11.5px/1.45 Consolas,monospace;max-height:220px;overflow:auto;background:#0f1115;border:1px solid var(--b);padding:6px;border-radius:4px;margin:6px 0 0}
+.pk-cand a{color:#f4a261;cursor:pointer;margin-right:10px;font-family:Consolas,monospace;font-size:11.5px} .pk-cand a.on{text-decoration:underline}
+.pk-keys code{color:#f4a261} .pk-keys a{color:#ffd866;cursor:pointer;margin-left:3px;font-family:Consolas,monospace}
 #peek{position:fixed;z-index:15;width:460px;max-width:calc(100vw - 20px);max-height:62vh;display:flex;flex-direction:column;background:var(--p);border:1px solid var(--b);border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 #peek[hidden]{display:none}
 .pk-h{display:flex;gap:8px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--b)}
@@ -343,7 +347,7 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
       <span class="ti2" id="docTitle">코드를 붙여넣거나 파일을 여세요</span>
       <select id="lang"></select>
       <span style="flex:1"></span>
-      <span class="legend" id="legend" hidden title="Ctrl+클릭 또는 F12: 정의로 이동 / 요약 보기 · Alt+←: 돌아가기"><i class="lg-local">●</i>직접 정의 <i class="lg-lib">●</i>라이브러리 <i class="lg-bi">●</i>내장</span>
+      <span class="legend" id="legend" hidden title="Ctrl+클릭 또는 F12: 정의로 이동 / 요약 보기 · Alt+←: 돌아가기"><i class="lg-local">●</i>직접 정의 <i class="lg-lib">●</i>라이브러리 <i class="lg-bi">●</i>내장 <i class="lg-file">●</i>파일</span>
       <button id="bWrap" title="창이 좁으면 긴 줄을 접어서 보여줌">줄바꿈</button>
       <button id="bTrace" hidden title="코드를 한 줄씩 실행하며 변수 값과 출력이 어떻게 바뀌는지 보기">실행 추적</button>
       <button id="bEdit">편집</button>
@@ -1024,7 +1028,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')hideMenu()});
 $('#paneA .pb').addEventListener('scroll',hideMenu); $('#paneB .pb').addEventListener('scroll',hideMenu);
 
 /* ---------- 심볼: 직접 정의 / 라이브러리 / 내장 구분, Ctrl+클릭·F12 ---------- */
-const SYM_CLS={def:'sym-def',local:'sym-local',lib:'sym-lib',builtin:'sym-bi'};
+const SYM_CLS={def:'sym-def',local:'sym-local',lib:'sym-lib',builtin:'sym-bi',file:'sym-file'};
 let symTok=0;
 let symDeb=0;
 async function applySymbols(force){
@@ -1062,6 +1066,7 @@ function symTitle(kind,t){
   if(kind==='def') return `정의: ${t}${d?d.sig:''} — F12: 사용된 곳 보기`;
   if(kind==='local') return `직접 정의: ${t}${d?d.sig:''} (L${d?d.line:'?'}) — Ctrl+클릭/F12: 정의로 이동`;
   if(kind==='lib') return `라이브러리: ${t} — Ctrl+클릭/F12: 요약·소스`;
+  if(kind==='file') return `파일: ${t} — Ctrl+클릭/F12: 주변 폴더에서 찾아 내용 보기`;
   return `내장: ${t.replace(/^builtins\./,'')} — Ctrl+클릭/F12: 요약`;
 }
 function wrapRange(el,start,end,kind,target){
@@ -1100,6 +1105,7 @@ async function goDef(el){
     return;
   }
   if(k==='def'){peekLocal(el,t);return}
+  if(k==='file'){peekFile(el,t,line);return}
   peekLib(el,k,t,line);
 }
 function placePeek(anchor){
@@ -1132,6 +1138,39 @@ function peekSrc(el,s){
     ${s.doc&&s.doc!==s.summary?`<details><summary>설명 전체</summary><pre>${esc(s.doc)}</pre></details>`:''}
     <div class="pk-env">설치하지 않고 소스 파일을 읽어서 찾았습니다</div>`;
   $('#peek').insertAdjacentHTML('beforeend',`<div class="pk-f"><button class="pri" data-pk="srcopen">파일 열기</button><button data-pk="ai">AI에게 묻기</button></div>`);
+  placePeek(el);
+}
+// 코드가 읽고 쓰는 설정·데이터 파일 (config.ini, data.json …) — 코드 파일 둘레·프로젝트 안에서 찾아 미리보기
+const fsize=n=>n<1024?n+'B':n<1048576?(n/1024).toFixed(1)+'KB':(n/1048576).toFixed(1)+'MB';
+async function peekFile(el,t,line){
+  S.peek={kind:'file',target:t,line};
+  $('#peek').innerHTML=`<div class="pk-h"><b>${esc(t)}</b><span class="tag file">파일</span><button class="pk-x">✕</button></div><div class="pk-b"><span class="spin"></span>주변 폴더에서 찾는 중…</div>`;
+  placePeek(el);
+  const r=await A.file_lookup(S.doc.id,t); if(!S.peek||S.peek.target!==t) return;
+  const lines=S.doc.content.split('\n'), uses=[...new Set(lines.map((l,i)=>l.includes(t)?i+1:0).filter(Boolean))];
+  const usesHtml=`<div class="pk-refs">코드에서 이 파일이 나오는 곳: ${uses.map(n=>`<a data-go="${n}">L${n}</a>`).join('')}</div>`;
+  if(r.error||!r.found.length){
+    const writes=/['"][wax]b?\+?['"]|mode\s*=\s*['"][wax]|dump\(|to_csv|to_json|to_excel|write_text|write_bytes|\.write\(|savetxt|\.save\(/.test(lines[line-1]||'');
+    $('#peek .pk-b').innerHTML=`<div class="pk-err">${esc(r.error||`'${t}' 파일을 코드 파일 둘레와 프로젝트(${r.root}) 폴더에서 찾지 못했습니다.`)}</div>
+      ${writes?'<div class="pk-note">이 줄은 파일을 <b>만들거나 쓰는</b> 코드로 보여요 — 실행하기 전에는 없을 수 있습니다.</div>':'<div class="pk-meta" style="margin-top:6px">실행할 때의 현재 폴더(작업 폴더) 기준 경로라면 다른 곳에 있을 수 있어요.</div>'}${usesHtml}`;
+    placePeek(el); return;
+  }
+  S.peek.file=r; showFile(el,r.found[0],r.first);
+}
+function showFile(el,f,p){
+  const r=S.peek.file; S.peek.cur={...f,prev:p};
+  const content=S.doc.content, lines=content.split('\n');
+  // 이 파일의 키(섹션·열 이름) 중 코드에서 문자열로 쓰는 것과 그 줄
+  const used=(p&&p.keys||[]).map(k=>{const re=new RegExp(`['"]${k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}['"]`);return [k,lines.map((l,i)=>re.test(l)?i+1:0).filter(Boolean)]}).filter(x=>x[1].length).slice(0,25);
+  const uses=[...new Set(lines.map((l,i)=>l.includes(S.peek.target)?i+1:0).filter(Boolean))];
+  $('#peek .pk-b').innerHTML=`<div class="pk-meta">${r.github?'GitHub 저장소':`프로젝트(${esc(r.root)})`}의 <b>${esc(f.rel)}</b>${p&&!p.error?` · ${fsize(p.size)}${p.total!=null?` · ${p.total}줄`:''}`:''}</div>
+    ${r.found.length>1?`<div class="pk-cand pk-meta">같은 이름 ${r.found.length}개 (가까운 것부터): ${r.found.map((x,i)=>`<a data-fi="${i}" class="${x.path===f.path?'on':''}" title="${esc(x.path)}">${esc(x.rel)}</a>`).join('')}</div>`:''}
+    ${p&&p.error?`<div class="pk-err">${esc(p.error)}</div>`:''}
+    ${p&&p.summary?`<div class="pk-sum">${esc(p.summary)}</div>`:''}
+    ${used.length?`<div class="pk-keys pk-meta">코드에서 쓰는 키: ${used.map(([k,ns])=>`<code>${esc(k)}</code>${ns.slice(0,6).map(n=>`<a data-go="${n}">L${n}</a>`).join('')}`).join(' · ')}</div>`:''}
+    <div class="pk-refs">코드에서 이 파일이 나오는 곳: ${uses.map(n=>`<a data-go="${n}">L${n}</a>`).join('')}</div>
+    ${p&&!p.error?`<pre class="pk-pre">${esc(p.preview)}${p.truncated?'\n…':''}</pre>`:''}`;
+  if(!$('#peek .pk-f')) $('#peek').insertAdjacentHTML('beforeend',`<div class="pk-f"><button class="pri" data-pk="fopen">파일 열기</button><button data-pk="fai">AI에게 이 파일과 코드의 관계 묻기</button></div>`);
   placePeek(el);
 }
 async function peekLib(el,k,t,line){
@@ -1171,6 +1210,7 @@ async function peekLib(el,k,t,line){
 $('#peek').addEventListener('click',async e=>{
   if(e.target.closest('.pk-x')){hidePeek();return}
   const go=e.target.dataset.go; if(go){navPush();jumpLine(+go);return}
+  const fi=e.target.dataset.fi; if(fi!=null&&S.peek&&S.peek.file){const f=S.peek.file.found[+fi], t=S.peek.target; const p=await A.file_preview(f.path); if(S.peek&&S.peek.target===t) showFile(S.lastSym||$('#peek'),f,p); return}
   const b=e.target.closest('[data-pk]'); if(!b||!S.peek) return;
   const P=S.peek, act=b.dataset.pk; hidePeek();
   if(act==='env'){openCfg();return}
@@ -1182,6 +1222,18 @@ $('#peek').addEventListener('click',async e=>{
     toast(`탐색 환경을 ${P.info.env.name}(으)로 바꾸는 중…`,3000);
     const r=await A.env_select(P.info.env.id);
     toast(r.ok?`코드 탐색 환경: ${P.info.env.name}`:`환경 변경 실패 — ${r.error}`,3500); return;
+  }
+  if(act==='fopen'){
+    navPush();
+    const o=await A.open_found(P.cur.open); if(o.error){toast(o.error);return}
+    await loadDocs(o.id);
+    toast(`${P.cur.rel} — Alt+← 로 원래 코드로 돌아가기`,3500); return;
+  }
+  if(act==='fai'){
+    const f=P.cur, p=f.prev||{}; S.anchor=P.line; setFocus([P.line,P.line]);
+    $('#q').value=`이 코드(L${P.line})가 \`${P.target}\` 파일을 어떻게 쓰는지, 그 파일의 어떤 값이 코드의 어디에서 어떤 역할을 하는지 설명해줘`;
+    S.hint={label:`${f.rel} 내용`,text:`파일 ${f.rel}${p.total!=null?` (${p.total}줄)`:''}${p.summary?'\n구조: '+p.summary:''}\n앞부분${p.truncated?' (잘림)':''}:\n${(p.preview_ai||'').slice(0,3000)}\n(비밀번호·키 같은 값은 ****로 가렸음)`};
+    send(); return;
   }
   if(act==='srcopen'){
     navPush();
