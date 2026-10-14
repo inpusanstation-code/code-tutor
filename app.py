@@ -1003,6 +1003,15 @@ class Api:
         r["error"] += f"\n\n등록된 모든 환경에서 찾지 못했습니다: {', '.join(tried)}\n설치된 파이썬이나 가상환경이 목록에 없다면 설정 → 코드 탐색 환경 → ＋ 폴더로 추가하세요."
         return r
 
+    def _focus_main(self):
+        """Code Tutor 창을 앞으로 (ModViz 창의 전환 버튼용)"""
+        w = self._window
+        if w is None:
+            raise ValueError("Code Tutor 창을 찾을 수 없습니다.")
+        w.restore()
+        w.on_top = True
+        w.on_top = False
+
     def open_modviz(self, module, member=None, env_id=None):
         """ModViz 창에서 module을 열고 member를 선택. 이미 열린 ModViz 창이 있으면 그 창을 재사용한다."""
         want = env_id or self._mv.env_list()["data"]["active"]
@@ -1037,6 +1046,7 @@ class Api:
                 self._mv_win = self._mv_app = None    # 창이 이미 닫혔으면 새로 연다
         mv = modviz.App()
         mv._pending_env = None if want == "local" else want
+        mv._host = {"name": "Code Tutor", "focus": self._focus_main}   # ModViz 왼쪽 위 'Code Tutor' 버튼 → 이 창을 앞으로
         self._extra_apps.append(mv)
         w = webview.create_window(f"ModViz — {module}" if module else "ModViz", html=modviz.page_html(module or None, member or None), js_api=mv,
                                   width=1480, height=940, min_size=(1100, 700), background_color="#0f1218",

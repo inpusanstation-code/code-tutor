@@ -2611,6 +2611,7 @@ class App:
         if migrate_keys(self._cfg):
             save_config(self._cfg)
         self._jobs = {}
+        self._host = None       # Code Tutor 안에서 열면 {"name": "Code Tutor", "focus": 그 창을 앞으로 가져오는 함수}
         self._window = None
         self._env_id = "local"
         self._backend = LocalBackend()
@@ -2791,6 +2792,18 @@ class App:
                     break
         return {"base": c.get("base") or p["base"], "key": key, "key_source": src,
                 "model": c.get("model", "")}
+
+    @_wrap
+    def host_info(self):
+        """이 ModViz 창을 연 앱(Code Tutor) — 없으면(단독 실행) None. 왼쪽 위 전환 버튼용"""
+        return {"name": self._host["name"]} if self._host else None
+
+    @_wrap
+    def host_focus(self):
+        if not self._host:
+            raise ValueError("이 ModViz는 단독으로 실행되어 전환할 창이 없습니다.")
+        self._host["focus"]()
+        return True
 
     @_wrap
     def ui_prefs(self):
@@ -3073,7 +3086,9 @@ code{font-family:var(--font-mono);font-size:.88em;background:var(--raised);borde
 #side{display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line);min-height:0}
 .brand{display:flex;align-items:center;gap:10px;padding:18px 18px 14px;font-weight:700;font-size:17px;letter-spacing:-.01em}
 .brand svg{flex:none}
-.brand small{font-weight:500;color:var(--faint);font-size:12px;margin-left:auto}
+.brand small{font-weight:500;color:var(--faint);font-size:12px;margin-left:auto;white-space:nowrap}
+.hostbtn{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--muted);font:600 11px var(--font-ui);letter-spacing:0;cursor:pointer;white-space:nowrap}
+.hostbtn:hover{color:var(--text);border-color:var(--accent)} .hostbtn[hidden]{display:none}
 .envwrap{position:relative;margin:0 14px 10px}
 .envbtn{display:flex;align-items:center;gap:9px;width:100%;padding:8px 10px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--sunk);text-align:left}
 .envbtn:hover{border-color:var(--faint)}
@@ -3360,6 +3375,9 @@ table.pt{width:100%;border-collapse:collapse;font-size:13.5px}
 .svgwrap.drag,.svgwrap.drag *{cursor:grabbing!important}
 .cfind{position:absolute;top:10px;right:14px;z-index:6;display:flex;align-items:center;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 6px;box-shadow:0 6px 18px rgba(0,0,0,.28)}
 .cfind[hidden]{display:none}
+.chf-wrap{position:sticky;top:0;height:0;z-index:6}    /* 치트시트 찾기 창 — 스크롤해도 오른쪽 위에 */
+::highlight(cheat-hits){background-color:var(--hl-soft)}
+::highlight(cheat-cur){background-color:var(--hl);color:#1a1300}
 .cfind input{width:210px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:13px var(--font-mono);outline:none}
 .cfind input:focus{border-color:var(--hl)}
 .cfind .cf-n{min-width:58px;text-align:center;font-size:12px;color:var(--muted)}.cfind .cf-n.none{color:var(--err)}
@@ -3542,7 +3560,7 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
   <aside id="side">
     <div class="brand">
       <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="var(--accent)"/><circle cx="8.5" cy="13" r="2.6" fill="var(--accent-ink)"/><circle cx="17.5" cy="8" r="2.2" fill="var(--hl)"/><circle cx="17.5" cy="18" r="2.2" fill="var(--accent-ink)"/><path d="M10.6 11.9 15.6 8.9M10.6 14.1l5 3" stroke="var(--accent-ink)" stroke-width="1.6" stroke-linecap="round"/></svg>
-      ModViz <small id="pyver"></small>
+      ModViz <button class="hostbtn" id="host-btn" hidden><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span></span></button> <small id="pyver"></small>
     </div>
     <div class="envwrap">
       <button class="envbtn" id="envbtn" title="분석할 파이썬 환경 선택"><span class="ei"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 12l9 4 9-4"/><path d="M3 17l9 4 9-4"/></svg></span><span class="et"><b id="env-name">기본 파이썬</b><span id="env-sub"></span></span><svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -4638,9 +4656,68 @@ async function loadCheat() {
   try {
     const secs = await busy(call("cheatsheet")); S.cheat = secs;
     const all = secs.map(s => `# ── ${s.title} ──\n${s.code}`).join("\n\n");
-    $("#pane-cheat").innerHTML = `<div class="sheet"><div class="row" style="justify-content:space-between;margin-bottom:6px"><p class="hint" style="margin:0">실제 시그니처로 만든 호출 예시입니다. 인자 이름이 곧 매개변수 이름이니, 값만 바꿔 쓰면 됩니다.</p><button class="btn sm" id="cheat-all">전체 복사</button></div>${secs.map(s => `<h3>${esc(s.title)}</h3>${codeBlock(s.code, "python")}`).join("")}</div>`;
+    $("#pane-cheat").innerHTML = `<div class="chf-wrap"><div class="cfind" id="cheat-find" hidden><input placeholder="치트시트에서 찾기" spellcheck="false" autocomplete="off" title="Enter: 다음 · Shift+Enter: 이전 · Esc: 닫기"><span class="cf-n"></span><button class="cf-p" title="이전 (Shift+Enter)">↑</button><button class="cf-nx" title="다음 (Enter)">↓</button><button class="cf-x" title="닫기 (Esc)">✕</button></div></div><div class="sheet"><div class="row" style="justify-content:space-between;margin-bottom:6px"><p class="hint" style="margin:0">실제 시그니처로 만든 호출 예시입니다. 인자 이름이 곧 매개변수 이름이니, 값만 바꿔 쓰면 됩니다.</p><button class="btn sm" id="cheat-all">전체 복사</button></div>${secs.map(s => `<h3>${esc(s.title)}</h3>${codeBlock(s.code, "python")}`).join("")}</div>`;
     $("#cheat-all").onclick = () => copyText(all, "치트시트 전체를 복사했습니다");
   } catch (e) { $("#pane-cheat").innerHTML = `<div class="sheet"><div class="errbox">${esc(e.message)}</div></div>`; }
+}
+// 치트시트 찾기 — 제목·코드 안의 글자를 찾아 강조 (색칠된 코드를 건드리지 않게 CSS Highlight로 그림)
+const CHF = {ranges: [], i: -1};
+const chfBar = () => $("#cheat-find");
+const chfOpenNow = () => { const b = chfBar(); return !!b && !b.hidden; };
+function chfPaint() {
+  if (!window.CSS || !CSS.highlights) return;
+  CSS.highlights.delete("cheat-hits"); CSS.highlights.delete("cheat-cur");
+  if (!chfOpenNow() || !CHF.ranges.length) return;
+  CSS.highlights.set("cheat-hits", new Highlight(...CHF.ranges.filter((_, k) => k !== CHF.i)));
+  if (CHF.ranges[CHF.i]) CSS.highlights.set("cheat-cur", new Highlight(CHF.ranges[CHF.i]));
+}
+function chfRun() {
+  const q = chfBar().querySelector("input").value.toLowerCase(), n = chfBar().querySelector(".cf-n");
+  CHF.ranges = []; CHF.i = -1;
+  if (q) $$("#pane-cheat .sheet h3, #pane-cheat .sheet pre").forEach(block => {   // 블록마다 글자를 이어 붙여 찾고, 글자 위치를 Range로
+    const nodes = [], w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT); let t = "", nd;
+    while ((nd = w.nextNode())) { nodes.push([nd, t.length]); t += nd.data; }
+    const at = off => { let lo = 0, hi = nodes.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (nodes[m][1] <= off) lo = m; else hi = m - 1; } return [nodes[lo][0], off - nodes[lo][1]]; };
+    const lt = t.toLowerCase();
+    for (let p = lt.indexOf(q); p >= 0 && CHF.ranges.length < 3000; p = lt.indexOf(q, p + q.length)) {
+      const r = document.createRange(), [a, ao] = at(p), [b, bo] = at(p + q.length - 1);
+      r.setStart(a, ao); r.setEnd(b, bo + 1); CHF.ranges.push(r);
+    }
+  });
+  if (CHF.ranges.length) CHF.i = 0;
+  n.textContent = !q ? "" : CHF.ranges.length ? `1/${CHF.ranges.length}` : "결과 없음"; n.classList.toggle("none", !!q && !CHF.ranges.length);
+  chfPaint(); chfCenter();
+}
+function chfCenter() {
+  const r = CHF.ranges[CHF.i]; if (!r) return;
+  const pane = $("#pane-cheat"), pre = r.startContainer.parentElement.closest("pre");
+  if (pre) { const a = r.getBoundingClientRect(), pr = pre.getBoundingClientRect(); if (a.left < pr.left || a.right > pr.right) pre.scrollLeft += a.left - pr.left - pr.width / 2; }
+  const a = r.getBoundingClientRect(), pr = pane.getBoundingClientRect();
+  if (a.top < pr.top + 60 || a.bottom > pr.bottom - 20) pane.scrollTop += a.top - pr.top - pr.height / 2;
+}
+function chfStep(d) {
+  if (!CHF.ranges.length) { chfRun(); return; }
+  CHF.i = (CHF.i + d + CHF.ranges.length) % CHF.ranges.length;
+  chfBar().querySelector(".cf-n").textContent = `${CHF.i + 1}/${CHF.ranges.length}`; chfPaint(); chfCenter();
+}
+function chfOpen() {
+  const b = chfBar(); if (!b) return;
+  const inp = b.querySelector("input"); b.hidden = false; inp.focus(); inp.select(); chfRun();
+}
+function chfClose() { const b = chfBar(); if (b) b.hidden = true; CHF.ranges = []; CHF.i = -1; chfPaint(); }
+function chfWire() {      // 치트시트를 다시 그려도 동작하도록 탭 칸에 한 번만 걸어 둔다
+  const pane = $("#pane-cheat");
+  pane.addEventListener("input", e => { if (e.target.closest("#cheat-find")) chfRun(); });
+  pane.addEventListener("keydown", e => {
+    if (!e.target.closest("#cheat-find")) return;
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); chfStep(e.shiftKey ? -1 : 1); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); chfClose(); }
+  });
+  pane.addEventListener("click", e => {
+    if (e.target.closest("#cheat-find .cf-nx")) chfStep(1);
+    else if (e.target.closest("#cheat-find .cf-p")) chfStep(-1);
+    else if (e.target.closest("#cheat-find .cf-x")) chfClose();
+  });
 }
 async function loadPydoc() {
   S.pydoc = "";
@@ -4705,6 +4782,15 @@ addEventListener("mousedown", e => {
    구조 맵·상속도 그림 위에서는 원래대로 오른쪽 끌기 = 그림 이동.
    방향 drag_scroll: grab(마우스를 내리면 페이지 위로 — 종이 잡아끌기) | follow(마우스를 내리면 페이지 아래로) | off, drag_scroll_speed: 배수 */
 let PREF = {drag_scroll: "grab", drag_scroll_speed: 1.5};
+// Code Tutor에서 연 창이면 왼쪽 위에 'Code Tutor' 전환 버튼 (단독 실행이면 숨김)
+async function loadHost() {
+  try {
+    const h = await call("host_info"); if (!h) return;
+    const b = $("#host-btn"); b.querySelector("span").textContent = h.name; b.title = `${h.name} 창으로 전환 (ModViz 창은 그대로 둠)`; b.hidden = false;
+    $("#pyver").textContent = $("#pyver").textContent.replace(/^Python /, "");   // 자리가 좁아 번호만 (전체는 아래 환경 버튼에)
+    b.onclick = () => call("host_focus").catch(e => toast(e.message, true));
+  } catch (e) { /* 숨긴 채로 */ }
+}
 async function loadPrefs() { try { PREF = await call("ui_prefs"); } catch (e) { /* 기본값 */ } }
 window.addEventListener("focus", loadPrefs);     // Code Tutor 설정에서 바꿨을 수 있음
 const DS = {el: null, y: 0, lastY: 0, acc: 0, moved: false, eatMenu: false};
@@ -5264,7 +5350,7 @@ function wire() {
   $("#ai-copy").onclick = () => copyText(aiMarkdown(), "Markdown을 복사했습니다");
 
   S.map.pz = new PanZoom($("#mapwrap"), $("#mapsvg"), $("#mapvp"), $("#map-zoom"));
-  cfWire();
+  cfWire(); chfWire();
   S.inh.pz = new PanZoom($("#inhwrap"), $("#inhsvg"), $("#inhvp"), $("#inh-zoom"));
   const zoomTo1 = pz => { const r = pz.svg.getBoundingClientRect(); pz.zoomAt(1 / pz.k, r.width / 2, r.height / 2); };
   $("#map-zoom").onclick = () => zoomTo1(S.map.pz);
@@ -5303,6 +5389,8 @@ function wire() {
     if (e.key === "/" && !typing) { e.preventDefault(); $("#q").focus(); $("#q").select(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") { e.preventDefault(); $("#openinput").focus(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && S.tab === "docs") { e.preventDefault(); $("#find").focus(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && S.tab === "cheat") { e.preventDefault(); chfOpen(); }
+    else if (e.key === "F3" && S.tab === "cheat") { e.preventDefault(); if (!chfOpenNow()) chfOpen(); else chfStep(e.shiftKey ? -1 : 1); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && (S.tab === "map" || S.tab === "inherit")) { e.preventDefault(); cfOpen(S.tab === "map" ? "map" : "inh"); }
     else if (e.key === "F3" && (S.tab === "map" || S.tab === "inherit")) { e.preventDefault(); const w = S.tab === "map" ? "map" : "inh"; if (!cfOpenFor(w)) cfOpen(w); else cfStep(w, e.shiftKey ? -1 : 1); }
     else if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
@@ -5332,7 +5420,7 @@ async function scan(refresh = false) {
     const r = await busy(call("scan", refresh));
     S.rows = r.rows; S.py = r.python; S.builtins = r.builtins || [];
     if (r.warning) { toast(r.warning, true); await loadEnvs(); }
-    $("#pyver").textContent = "Python " + r.python;
+    $("#pyver").textContent = ($("#host-btn").hidden ? "Python " : "") + r.python; $("#pyver").title = "Python " + r.python;   // 전환 버튼이 있으면 자리가 좁아 번호만
     $("#pyinfo").textContent = r.executable; $("#pyinfo").title = r.executable;
     if (curEnv() && curEnv().version !== r.python) { curEnv().version = r.python; renderEnv(); }
     renderList();
@@ -5379,7 +5467,7 @@ async function boot() {
   $$(".tab").forEach(b => b.disabled = true);
   setTab("welcome");
   $("#pane-welcome").innerHTML = `<div class="welcome"><h1>설치된 모듈을 읽는 중…</h1></div>`;
-  loadAiConfig(); loadTabs(); loadPrefs();
+  loadAiConfig(); loadTabs(); loadPrefs(); loadHost();
   await loadEnvs();
   await scan();
   if (INITIAL) await openModuleMember(INITIAL, INITIAL_MEMBER);
