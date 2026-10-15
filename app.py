@@ -302,8 +302,8 @@ def _overlay_shared(cfg):
         return
     if all(k in mc for k in modviz.UI_KEYS):
         cfg.update(modviz.ui_prefs_norm(mc))
-    else:                                    # 아직 공유 위치에 없으면 처음 한 번 Code Tutor 값을 넘긴다
-        p = modviz.ui_prefs_norm(cfg)
+    else:                                    # 아직 공유 위치에 없는 것만 처음 한 번 Code Tutor 값을 넘긴다 (있는 것은 공유 값)
+        p = modviz.ui_prefs_norm({**cfg, **{k: mc[k] for k in modviz.UI_KEYS if k in mc}})
         cfg.update(p)
         try:
             modviz.update_config(lambda c: [c.setdefault(k, p[k]) for k in modviz.UI_KEYS])
@@ -756,6 +756,11 @@ def data_preview(p, max_lines=80):
             "truncated": len(lines) > max_lines or size > 2_000_000, "summary": summary[:1500], "keys": keys[:300]}
 
 
+def text_hash(t):
+    """문서 내용(읽거나 저장했을 때)의 지문 — 앱에서 고친 게 원본에 안 들어갔는지 알아보는 용도"""
+    return hashlib.sha1(t.replace("\r\n", "\n").encode("utf-8")).hexdigest()
+
+
 def file_meta(p):
     raw = Path(p).read_bytes()
     _, enc, nl = detect_text(raw)
@@ -950,7 +955,67 @@ def _post(url, body, headers=None):
     try:
         return urllib.request.urlopen(req, timeout=600)
     except urllib.error.HTTPError as e:
-        raise RuntimeError(f"HTTP {e.code}: {e.read().decode('utf-8', 'ignore')[:500]}") from None
+        msg = f"HTTP {e.code}: {e.read().decode('utf-8', 'ignore')[:500]}"
+        if e.code in BUSY_CODES:
+            raise Busy(e.code, msg) from None
+        raise RuntimeError(msg) from None
+
+
+# ---------- 서버 붐빔(503 등) → 기다렸다가 다시 연결 ----------
+# 토큰·요금 한도(429, 401 …)가 아니라 서버가 잠깐 몰려서 받지 못하는 경우만. 화면에 안내 + [취소]
+BUSY_CODES = (502, 503, 504, 529)
+BUSY_DELAYS = (3, 5, 8, 12, 20, 30)      # 재시도 간격(초) — 이후로는 30초마다
+WAITS = {}                               # key → {"cancel": bool}
+WAIT_NOTIFY = [None]                     # Api가 화면 알림 함수(onAiWait)를 넣는다
+
+
+class Busy(RuntimeError):
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code = code
+
+
+def _wait_busy(key, err, attempt):
+    """재시도 전까지 기다린다. 취소하면 RuntimeError"""
+    delay = BUSY_DELAYS[min(attempt, len(BUSY_DELAYS)) - 1]
+    w = WAITS.setdefault(key, {"cancel": False})
+    note = WAIT_NOTIFY[0] or (lambda *a: None)
+    note({"key": key, "attempt": attempt, "delay": delay, "code": err.code, "msg": str(err)[:300]})
+    end = time.time() + delay
+    while time.time() < end:
+        if w["cancel"]:
+            WAITS.pop(key, None)
+            note({"key": key, "done": True, "cancelled": True})
+            raise RuntimeError(f"AI 서버 연결이 불안정해(HTTP {err.code}) 다시 연결을 기다리다가 취소했습니다.")
+        time.sleep(0.25)
+
+
+def stream_ai(*args, **kw):
+    return retry_stream(_stream_once, *args, **kw)
+
+
+def retry_stream(fn, *args, **kw):
+    """스트리밍 함수 fn을 부르되, 첫 조각을 받기 전에 서버 붐빔(503 등)이면 기다렸다가 다시 연결한다 (취소할 때까지)"""
+    key, attempt = None, 0
+    while True:
+        gen = fn(*args, **kw)
+        try:
+            first = next(gen)
+        except StopIteration:
+            first = None
+        except Busy as e:
+            key = key or uuid.uuid4().hex[:10]
+            attempt += 1
+            _wait_busy(key, e, attempt)
+            continue
+        if key:
+            WAITS.pop(key, None)
+            (WAIT_NOTIFY[0] or (lambda *a: None))({"key": key, "done": True})
+        if first is None:
+            return
+        yield first
+        yield from gen
+        return
 
 
 def _get(url, headers=None):
@@ -977,7 +1042,7 @@ def _sse(resp):
                 yield json.loads(data)
 
 
-def stream_ai(cfg, system, msgs, provider=None, model=None, json_mode=False, temperature=None):
+def _stream_once(cfg, system, msgs, provider=None, model=None, json_mode=False, temperature=None):
     """msgs: [{"role","content","images":[base64 png ...]}]. temperature: None이면 모델 기본값"""
     p = provider or cfg["provider"]
     model = model or cfg[f"{p}_model"]
@@ -1097,6 +1162,7 @@ class Api:
         self._extra_apps = []    # ModViz 창에서 쓰는 엔진
         self._mv_win = None      # 열려 있는 ModViz 창 (하나만 유지)
         self._mv_app = None
+        WAIT_NOTIFY[0] = lambda info: self._js("onAiWait", info)     # 서버 붐빔 재시도 안내
         threading.Thread(target=self._init_envs, daemon=True).start()
 
     def _js(self, fn, *args):
@@ -1115,6 +1181,8 @@ class Api:
 
     def _create(self, title, content, lang, kind, path, meta):
         did, now = uuid.uuid4().hex, time.time()
+        if path:
+            meta = {**meta, "text_hash": text_hash(content)}
         with db() as c:
             c.execute("INSERT INTO docs VALUES(?,?,?,?,?,?,?,?,?)",
                       (did, title, kind, lang, content.replace("\r\n", "\n"), path, json.dumps(meta, ensure_ascii=False), now, now))
@@ -1585,7 +1653,69 @@ class Api:
             return {"can": True, "path": str(p), "dirty": True, "encode_error": str(e), "library": bool(meta.get("library"))}
         h = meta.get("orig_hash")
         return {"can": True, "path": str(p), "dirty": new != disk, "library": bool(meta.get("library")),
-                "external": bool(h) and hashlib.sha1(disk).hexdigest() != h and new != disk}
+                "external": bool(h) and hashlib.sha1(disk).hexdigest() != h and new != disk,
+                "disk_changed": bool(h) and hashlib.sha1(disk).hexdigest() != h}     # 새로고침 버튼 표시용
+
+    def reload_from_disk(self, doc_id, force=False):
+        """원본 파일을 다시 읽어 문서 내용을 바꾼다 (다른 에디터에서 고친 것 반영).
+        앱에서 고치고 원본에 저장하지 않은 내용이 있으면 force 없이는 {local: True}로 확인을 받는다."""
+        d = self._doc(doc_id)
+        if not d:
+            return {"error": "문서가 없습니다."}
+        meta = json.loads(d["meta"] or "{}")
+        if meta.get("pdf"):
+            return {"error": "PDF에서 가져온 래더는 다시 읽을 원본 코드 파일이 없습니다."}
+        if meta.get("github"):
+            return {"error": "GitHub에서 받은 파일입니다 — 최신 내용은 [GitHub]에서 저장소를 다시 받으세요."}
+        if not d["path"]:
+            return {"error": "붙여넣은 코드라 원본 파일이 없습니다."}
+        p = Path(d["path"])
+        if not p.is_file():
+            return {"error": f"원본 파일이 없습니다 (옮기거나 지웠을 수 있음)\n{p}"}
+        raw = p.read_bytes()
+        try:
+            if meta.get("ipynb"):
+                text, upd = ipynb_to_text(raw), {"orig_hash": hashlib.sha1(raw).hexdigest()}
+            elif d["kind"] == "ladder" and meta.get("csv"):
+                text, cm = ladder.read_gx_csv(p)
+                upd = {"csv": cm, "orig_hash": hashlib.sha1(raw).hexdigest()}
+            else:
+                text, upd = read_text(p), file_meta(p)
+        except Exception as e:
+            return {"error": f"원본을 읽지 못했습니다 — {type(e).__name__}: {e}"}
+        text = text.replace("\r\n", "\n")
+        h, th = meta.get("orig_hash"), meta.get("text_hash")
+        if not force and d["content"] != text:
+            # 앱에서 고친 게 원본에 안 들어갔으면(마지막으로 읽거나 저장한 내용과 다름) 다시 읽을 때 사라지므로 확인
+            if th:
+                local = text_hash(d["content"]) != th
+            elif h:                                  # 예전에 연 문서: 원본 형식으로 만들어 비교
+                mine = self._render_for_disk_safe(d, meta)
+                local = mine is None or (hashlib.sha1(mine).hexdigest() != h and mine != raw)
+            else:
+                local = False
+            if local:
+                return {"local": True, "path": str(p), "disk_changed": bool(h) and hashlib.sha1(raw).hexdigest() != h}
+        upd["text_hash"] = text_hash(text)
+        old = d["content"].split("\n")
+        new = text.split("\n")
+        added = removed = 0
+        first = None
+        for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+            if tag != "equal":
+                removed += i2 - i1
+                added += j2 - j1
+                first = first or j1 + 1
+        meta.update(upd)
+        with db() as c:
+            c.execute("UPDATE docs SET content=?, meta=?, updated=? WHERE id=?", (text, json.dumps(meta, ensure_ascii=False), time.time(), doc_id))
+        return {"ok": True, "path": str(p), "same": first is None, "added": added, "removed": removed, "first": min(first or 1, len(new))}
+
+    def _render_for_disk_safe(self, d, meta):
+        try:
+            return self._render_for_disk(d, meta)
+        except Exception:                 # 원본 인코딩으로 못 쓰는 글자 등
+            return None
 
     def save_to_original(self, doc_id, force=False):
         d = self._doc(doc_id)
@@ -1610,6 +1740,7 @@ class Api:
         tmp.write_bytes(data)
         tmp.replace(p)
         meta["orig_hash"] = hashlib.sha1(data).hexdigest()
+        meta["text_hash"] = text_hash(d["content"])
         with db() as c:
             c.execute("UPDATE docs SET meta=?, updated=? WHERE id=?", (json.dumps(meta, ensure_ascii=False), time.time(), doc_id))
         return {"ok": True, "path": str(p), "backup": backup}
@@ -1638,8 +1769,12 @@ class Api:
         if not from_pdf:
             if meta.get("ipynb") != out.lower().endswith(".ipynb"):   # .ipynb ↔ .py로 바꿔 저장했으면 형식도 따라감
                 meta["ipynb"] = out.lower().endswith(".ipynb")
-                meta["orig_hash"] = hashlib.sha1(Path(out).read_bytes()).hexdigest()
                 meta.update(enc="utf-8", nl="\n")
+            elif not meta.get("ipynb") and not (is_lad and out.lower().endswith(".csv")):
+                meta.update(enc="utf-8", nl="\n")             # 위에서 UTF-8·LF로 썼음
+            # 이제 이 파일이 원본 — 새로고침·원본에 저장이 새 파일 기준으로 비교하도록
+            meta["orig_hash"] = hashlib.sha1(Path(out).read_bytes()).hexdigest()
+            meta["text_hash"] = text_hash(d["content"])
             with db() as c:
                 c.execute("UPDATE docs SET path=?, meta=?, updated=? WHERE id=?", (out, json.dumps(meta, ensure_ascii=False), time.time(), doc_id))
         return out
@@ -1733,6 +1868,14 @@ class Api:
 
     def stop(self, qid):
         self._stops[qid] = True
+        self.ai_wait_cancel()          # 서버 붐빔으로 기다리는 중이었으면 그것도 그만
+        return True
+
+    def ai_wait_cancel(self, key=None):
+        """서버 붐빔 재시도 그만두기 (key 없으면 기다리는 것 모두)"""
+        for k, w in list(WAITS.items()):
+            if key in (None, k):
+                w["cancel"] = True
         return True
 
     def _run_ask(self, qid, doc_id, question, level, parent_id, focus, plc, page=None, sel=None, hint=None, sim=None):

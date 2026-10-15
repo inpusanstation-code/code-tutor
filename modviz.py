@@ -22,6 +22,7 @@ import collections
 import contextlib
 import doctest
 import importlib
+import importlib.machinery
 import importlib.metadata as md
 import inspect
 import io
@@ -168,6 +169,7 @@ class Member:
     import_from: str = ""
     access: str = ""
     id: str = ""
+    src: object = None          # import하지 않고 소스에서 읽은 항목: {file, line, end, doc, note}
 
 
 @dataclass
@@ -315,6 +317,55 @@ def module_members(mod, private=False, reexport=True):
         fill_meta(m)
         members.append(m)
     return members, sorted(set(imports))
+
+
+def find_module_file(qualname):
+    """import하지 않고 서브모듈 파일 찾기 (상위 패키지의 __path__에서). (파일, 컴파일된 확장 모듈인지)"""
+    parent, _, short = qualname.rpartition(".")
+    pm = sys.modules.get(parent)
+    for d in getattr(pm, "__path__", None) or []:
+        d = Path(d)
+        for f in (d / (short + ".py"), d / short / "__init__.py"):
+            if f.is_file():
+                return f, False
+        for suf in importlib.machinery.EXTENSION_SUFFIXES:
+            if (d / (short + suf)).is_file():
+                return d / (short + suf), True
+    return None, False
+
+
+def static_members(f, modname, private=False):
+    """소스 파일을 실행하지 않고 ast로 읽은 맨 위 함수·클래스·값. (멤버 목록, 모듈 docstring)"""
+    try:
+        tree = ast.parse(Path(f).read_text(encoding="utf-8", errors="replace"))
+    except (SyntaxError, ValueError):
+        return [], ""
+    out = []
+
+    def add(name, kind, node, sig="", doc=""):
+        if name.startswith("_") and not private:
+            return
+        out.append(Member(name, f"{modname}.{name}", kind, None, module=modname, sig=sig, summary=first_line(doc),
+                          import_from=modname, access=name,
+                          src={"file": str(f), "line": node.lineno, "end": getattr(node, "end_lineno", node.lineno), "doc": doc}))
+    for node in tree.body:
+        try:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                ret = f" -> {ast.unparse(node.returns)}" if node.returns else ""
+                add(node.name, "function", node, f"({ast.unparse(node.args)}){ret}", ast.get_docstring(node) or "")
+            elif isinstance(node, ast.ClassDef):
+                bases = [ast.unparse(b) for b in node.bases]
+                kind = "exception" if any(b.endswith(("Error", "Exception", "Warning")) for b in bases) else "class"
+                add(node.name, kind, node, f"({', '.join(bases)})" if bases else "", ast.get_docstring(node) or "")
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                val = ast.unparse(node.value)
+                for t in targets:
+                    if isinstance(t, ast.Name):
+                        add(t.id, "data", node, "= " + (val if len(val) <= 90 else val[:87] + "…"))
+        except Exception:
+            continue
+    return out, ast.get_docstring(tree) or ""
 
 
 def list_submodules(mod, private=False):
@@ -482,7 +533,7 @@ def example_for(m: Member) -> str:
             args, notes = call_args(m.obj)
             lines += param_comments(notes)
             if args is None:
-                lines.append(f"result = {access}{m.sig if m.sig.startswith('(') else '()'}")
+                lines.append(f"result = {access}{m.sig.split(' -> ')[0] if m.sig.startswith('(') else '()'}")   # 반환 타입 표시는 빼고
             else:
                 lines.append(f"result = {access}({args})")
             lines.append("print(result)")
@@ -1210,6 +1261,17 @@ class AIError(Exception):
     pass
 
 
+class AIBusy(AIError):
+    """서버가 잠깐 몰려 받지 못함(503 등) — 토큰·요금 한도와 달리 기다리면 풀린다"""
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code = code
+
+
+BUSY_CODES = (502, 503, 504, 529)
+BUSY_DELAYS = (3, 5, 8, 12, 20, 30)      # 재시도 간격(초) — 이후로는 30초마다
+
+
 try:                                   # API 키는 설정 파일 대신 OS 자격 증명 저장소에
     import keyring as _keyring
 except ImportError:
@@ -1276,18 +1338,19 @@ def save_config(cfg):
 
 
 _CFG_LOCK = threading.RLock()
-UI_KEYS = ("drag_scroll", "drag_scroll_speed")      # 화면 설정 — Code Tutor와 같은 값을 쓴다 (이 설정 파일을 같이 읽고 씀)
+UI_KEYS = ("drag_scroll", "drag_scroll_speed", "ai_scroll")      # 화면 설정 — Code Tutor와 같은 값을 쓴다 (이 설정 파일을 같이 읽고 씀)
 
 
 def ui_prefs_norm(p):
-    """우클릭 끌기 스크롤 설정을 올바른 값으로 — drag_scroll: grab | follow | off, drag_scroll_speed: 0.5~3배"""
+    """화면 설정을 올바른 값으로 — drag_scroll: grab | follow | off, drag_scroll_speed: 0.5~3배,
+    ai_scroll: follow(AI 답변이 나오는 끝을 따라감) | top(답변 첫 부분에 멈춰 둠)"""
     p = p or {}
     ds = p.get("drag_scroll") if p.get("drag_scroll") in ("grab", "follow", "off") else "grab"
     try:
         sp = min(3.0, max(0.5, float(p.get("drag_scroll_speed") or 1.5)))
     except (TypeError, ValueError):
         sp = 1.5
-    return {"drag_scroll": ds, "drag_scroll_speed": sp}
+    return {"drag_scroll": ds, "drag_scroll_speed": sp, "ai_scroll": "top" if p.get("ai_scroll") == "top" else "follow"}
 HIST_MAX = 150                  # 이력에 남길 해설 수 (열린 탭은 넘어도 남김)
 HIST_CTX = 16000                # 해설마다 저장하는 소스 맥락 (나중에 그 탭에서 이어서 물을 때 씀)
 _HIST_LOCK = threading.RLock()
@@ -1381,6 +1444,8 @@ def _http(url, data=None, headers=None, timeout=30, method=None):
                 429: (f"요청 한도를 잠시 초과했습니다. {float(retry.group(1)):.0f}초 뒤 다시 시도하세요." if retry
                       else "요청 한도 또는 잔액을 초과했습니다. 잠시 후 다시 시도하세요."),
                 529: "서버가 과부하 상태입니다. 잠시 후 다시 시도하세요."}.get(e.code, "")
+        if e.code in BUSY_CODES:
+            raise AIBusy(e.code, f"HTTP {e.code}: {msg}") from None
         raise AIError(f"HTTP {e.code}: {msg}" + (f"\n{hint}" if hint else "")) from None
     except urllib.error.URLError as e:
         raise AIError(f"서버에 연결할 수 없습니다 ({url.split('?')[0]}): {e.reason}") from None
@@ -1837,15 +1902,39 @@ class Core:
         if m.kind in ("class", "exception"):
             return [self._node(x) for x in class_members(m.obj, priv, inh, parent=m)]
         if m.kind == "module":
-            with quiet():
-                mod = importlib.import_module(m.qualname)
-                mem, _ = module_members(mod, priv, rex)
-                subs = list_submodules(mod, priv)
+            try:
+                with quiet():
+                    mod = importlib.import_module(m.qualname)
+                    mem, _ = module_members(mod, priv, rex)
+                    subs = list_submodules(mod, priv)
+            except BaseException as e:               # 직접 import하면 안 되는 모듈 (설정 스크립트, 상위 패키지가 불러 주는 확장 모듈 등)
+                if isinstance(e, KeyboardInterrupt):
+                    raise
+                return self._static_children(m, priv, e)
             m.obj = mod
             m.summary = first_line(safe_doc(mod))
             mem.sort(key=lambda x: (GROUP_ORDER.index(x.kind), x.external, x.name.lower()))
             return [self._node(x) for x in subs + mem]
         return []
+
+    def _static_children(self, m, priv, err):
+        """import에 실패한 서브모듈 → 소스 파일을 읽어 멤버를 보여 주거나(.py), 안내만 (컴파일된 모듈)"""
+        reason = f"{type(err).__name__}: {str(err).strip().splitlines()[0] if str(err).strip() else ''}"[:300]
+        f, binary = find_module_file(m.qualname)
+        parent = m.qualname.rpartition(".")[0]
+        if f and not binary:
+            mem, doc = static_members(f, m.qualname, priv)
+            note = (f"이 모듈은 직접 import하면 오류가 납니다 ({reason}). 실행하지 않고 소스 파일을 읽어 보여 줍니다 — "
+                    f"보통 {parent} 패키지가 내부에서 쓰는 파일입니다.")
+            m.src = {"file": str(f), "line": 1, "end": None, "doc": doc, "note": note}
+            m.summary = first_line(doc)
+            mem.sort(key=lambda x: (GROUP_ORDER.index(x.kind), x.name.lower()))
+            return [{"note": note, "kind": "src"}] + [self._node(x) for x in mem]
+        note = (f"이 모듈은 직접 import할 수 없습니다 ({reason}). "
+                + (f"컴파일된 확장 모듈이라 읽을 소스가 없습니다. " if binary else "")
+                + f"보통 상위 패키지 {parent}를 통해 쓰므로 {parent}의 멤버를 보세요.")
+        m.src = {"file": str(f) if f else "", "line": 1, "end": None, "doc": "", "note": note, "binary": True}
+        return [{"note": note, "kind": "none"}]
 
     def search(self, query, opts=None):
         """구조 탭 거르기: 클래스·예외 안쪽 멤버(중첩 클래스는 한 단계 더)까지 이름으로 찾기.
@@ -1897,6 +1986,20 @@ class Core:
         d = self._node(m)
         d["example"] = example_for(m)
         o = m.obj
+        if m.src is not None:                        # import하지 않고 소스에서 읽은 항목
+            sc = m.src
+            d["static_note"] = sc.get("note") or "직접 import할 수 없는 모듈이라 소스 파일을 읽어 보여 줍니다 (실행하지 않음)."
+            d["no_open"] = m.kind == "module"
+            d["loaded"] = True
+            d["doc"] = parse_docstring(sc.get("doc") or "")
+            d["has_source"] = bool(sc.get("file")) and not sc.get("binary")
+            d["location"] = {"file": sc["file"], "line": sc.get("line") or 1} if sc.get("file") else None
+            d["defined_in"] = m.module
+            if m.kind in ("function", "class", "exception"):
+                d["signature"] = f"{m.name}{m.sig or ''}"
+            elif m.kind == "data":
+                d["value"] = {"type": "소스에 적힌 값", "repr": m.sig[2:] if m.sig.startswith("= ") else m.sig}
+            return d
         if m.kind == "module":
             d["loaded"] = o is not None
             d["doc"] = parse_docstring(safe_doc(o)) if o is not None else None
@@ -2062,6 +2165,15 @@ class Core:
         m = self._get(mid)
         o = m.obj
         target = getattr(o, "fget", o) if m.kind == "property" else o
+        if m.src is not None and m.src.get("file") and not m.src.get("binary"):     # 소스에서 읽은 항목
+            path = m.src["file"]
+            all_lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+            start = m.src.get("line") or 1
+            end = m.src.get("end") or len(all_lines)
+            code = "".join(all_lines[start - 1:end]) if m.kind != "module" else "".join(all_lines)
+            if m.kind == "module":
+                start = 1
+            return {"path": path, "start": start, "code": code[:600_000], "title": m.qualname}
         if m.kind == "module":
             path = inspect.getsourcefile(o)
             code = Path(path).read_text(encoding="utf-8", errors="replace")
@@ -2669,7 +2781,8 @@ class App:
         envs = [{"id": "local", "name": "기본 파이썬", "python": sys.executable,
                  "version": platform.python_version(), "root": "", "uv": False, "builtin": True}]
         for e in self._envs():
-            envs.append(dict(e, builtin=False))
+            # 폴더를 지우거나 옮겨 파이썬이 없어진 환경 → 화면에 '찾을 수 없음' 표시
+            envs.append(dict(e, builtin=False, missing=not Path(e["python"]).is_file()))
         active = self._pending_env or self._env_id
         return {"active": active if any(e["id"] == active for e in envs) else "local", "envs": envs}
 
@@ -2812,7 +2925,7 @@ class App:
 
     @_wrap
     def ui_save(self, prefs):
-        p = ui_prefs_norm(prefs)
+        p = ui_prefs_norm({**self._fresh(), **(prefs or {})})     # 보낸 것만 바꾸고 나머지는 그대로
         with self._lock:
             self._edit(lambda c: c.update(p))
         return p
@@ -2989,11 +3102,26 @@ class App:
 
         def run():
             try:
-                for chunk in STREAMERS[pid](r["base"], r["key"], model, system, prompt, opts):
-                    if job["stop"].is_set():
+                attempt = 0
+                while True:
+                    try:
+                        for chunk in STREAMERS[pid](r["base"], r["key"], model, system, prompt, opts):
+                            if job["stop"].is_set():
+                                break
+                            if job.get("wait"):
+                                job["wait"] = None
+                            with job["lock"]:
+                                job["text"] += chunk
                         break
-                    with job["lock"]:
-                        job["text"] += chunk
+                    except AIBusy as e:      # 서버 붐빔: 아직 받은 글이 없으면 기다렸다가 다시 연결 ([중지]로 그만)
+                        if job["text"]:
+                            raise
+                        attempt += 1
+                        delay = BUSY_DELAYS[min(attempt, len(BUSY_DELAYS)) - 1]
+                        job["wait"] = {"attempt": attempt, "code": e.code, "until": time.time() + delay, "msg": str(e)[:300]}
+                        if job["stop"].wait(delay):
+                            raise AIError(f"AI 서버 연결이 불안정해(HTTP {e.code}) 다시 연결을 기다리다가 취소했습니다.") from None
+                job["wait"] = None
             except BaseException as e:  # noqa: BLE001
                 job["error"] = str(e) if isinstance(e, AIError) else f"{type(e).__name__}: {e}"
             finally:
@@ -3010,8 +3138,10 @@ class App:
             raise KeyError("작업이 없습니다.")
         with job["lock"]:
             text = job["text"]
+        w = job.get("wait")
         return {"chunk": text[offset:], "offset": len(text), "done": job["done"],
-                "error": job["error"], "elapsed": round(time.time() - job["started"], 1)}
+                "error": job["error"], "elapsed": round(time.time() - job["started"], 1),
+                "wait": {"attempt": w["attempt"], "code": w["code"], "left": max(0, round(w["until"] - time.time()))} if w and not job["done"] else None}
 
     @_wrap
     def ai_stop(self, jid):
@@ -3065,6 +3195,7 @@ HTML = r'''<!doctype html>
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--font-ui);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
 body.drag-scrolling,body.drag-scrolling *{cursor:ns-resize!important;user-select:none!important}
+body.drag-scrolling.drag-xy,body.drag-scrolling.drag-xy *{cursor:move!important}
 input.clr.has-val{padding-right:28px!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='%23626a7c' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:right 9px center!important;background-size:11px 11px!important} input.clr.has-val.clr-hot{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='%23c8cfdc' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E")!important}
 :root[data-theme="light"] input.clr.has-val{padding-right:28px!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='%23a2a9b8' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:right 9px center!important;background-size:11px 11px!important} :root[data-theme="light"] input.clr.has-val.clr-hot{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='%23353c4d' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E")!important}
 button,input,textarea,select{font:inherit;color:inherit}
@@ -3074,7 +3205,7 @@ button{cursor:pointer}
 ::-webkit-scrollbar{width:10px;height:10px}
 ::-webkit-scrollbar-thumb{background:var(--line);border-radius:10px;border:2px solid transparent;background-clip:padding-box}
 ::-webkit-scrollbar-thumb:hover{background:var(--faint);background-clip:padding-box;border:2px solid transparent}
-::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
 ::selection{background:var(--accent-soft)}
 a{color:var(--accent);text-decoration:none}
 a:hover{text-decoration:underline}
@@ -3098,6 +3229,8 @@ code{font-family:var(--font-mono);font-size:.88em;background:var(--raised);borde
 .envbtn .et span{font-size:11.5px;color:var(--faint);font-family:var(--font-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .envbtn .chev{color:var(--faint);flex:none}
 .uvtag{font-family:var(--font-mono);font-size:10.5px;font-weight:600;color:var(--hl);border:1px solid color-mix(in srgb,var(--hl) 45%,transparent);border-radius:4px;padding:0 4px;margin-left:5px;vertical-align:1px}
+.misstag{font-size:10.5px;font-weight:650;color:var(--err);background:color-mix(in srgb,var(--err) 14%,transparent);border:1px solid color-mix(in srgb,var(--err) 45%,transparent);border-radius:4px;padding:0 5px;margin-left:5px;vertical-align:1px}
+.envitem.missing .en,.envitem.missing .ev{opacity:.6} .envitem.missing .ep{color:var(--err);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--err) 50%,transparent)}
 .envmenu{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:30;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow);padding:6px;display:none;max-height:60vh;overflow:auto}
 .envmenu.on{display:block}
 .envitem{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:2px 9px;align-items:center;padding:8px 8px;border-radius:var(--r-sm);cursor:pointer}
@@ -3279,6 +3412,15 @@ button.mchip:hover{border-color:var(--accent);color:var(--accent)}
 .code pre{margin:0;padding:12px 14px;overflow:auto;font-family:var(--font-mono);font-size:13px;line-height:1.62;tab-size:4}
 .code pre code{background:none;border:0;padding:0;font-size:inherit}
 .code.bare .code-bar{display:none}
+#ai-wait{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:70;display:flex;gap:12px;align-items:center;max-width:min(680px,calc(100vw - 24px));padding:9px 12px 9px 14px;border-radius:var(--r-md);background:color-mix(in srgb,var(--warn) 16%,var(--panel));border:1px solid color-mix(in srgb,var(--warn) 60%,transparent);color:var(--text);box-shadow:var(--shadow);font-size:13px;line-height:1.45}
+#ai-wait[hidden]{display:none} #ai-wait b{color:var(--warn)} #ai-wait small{color:var(--muted)} #ai-wait button{flex:none;white-space:nowrap}
+.tn-note{color:var(--muted);font-size:12px;line-height:1.5;padding-top:3px;padding-bottom:5px;padding-right:10px} .tn-note.none{color:var(--faint)}
+.static-note{margin:0 0 14px;padding:8px 12px;border-radius:var(--r-md);background:color-mix(in srgb,var(--accent) 8%,transparent);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);font-size:12.5px;color:var(--muted);line-height:1.55}
+/* 치트시트: 긴 줄은 접어서 세로 스크롤만. 줄마다 블록, 이어진 부분은 4칸 더 들여 쓰고 ↪ 표시 + 왼쪽 막대 */
+.code.wrap pre{white-space:pre-wrap;overflow-x:hidden;overflow-wrap:anywhere}
+.code.wrap .cl{display:block;text-indent:calc((var(--i) + 4) * -1ch);margin-left:-6px;border-left:2px solid transparent;padding-right:2px}
+.code.wrap .cl{padding-left:calc((var(--i) + 4) * 1ch + 4px)}
+.code.wrap .cl.wr{border-left-color:color-mix(in srgb,var(--accent) 45%,transparent);background:linear-gradient(var(--sunk),var(--sunk)) 0 0/100% 1lh no-repeat,url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 3v5.5h9M9 5.5l3 3-3 3' fill='none' stroke='%238a95a8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") calc((var(--i) + 1.3) * 1ch + 4px) 0.22lh/1.5ch 1lh repeat-y}
 .t-k{color:var(--t-k)} .t-s{color:var(--t-s)} .t-n{color:var(--t-n)} .t-c{color:var(--t-c);font-style:italic} .t-f{color:var(--t-f);font-weight:600} .t-b{color:var(--t-b)} .t-d{color:var(--t-d)} .t-pr{color:var(--t-pr);user-select:none} .t-call{color:var(--t-call)}
 
 /* ── structure tree ── */
@@ -3476,7 +3618,8 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
 .ai-head .st{color:var(--faint);font-size:12.5px;white-space:nowrap;display:flex;align-items:center;gap:6px}
 .ai-head .st.run::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--hl);animation:pulse 1s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.25}}
-.atabs{display:flex;gap:4px;padding:8px 14px 0;border-bottom:1px solid var(--line);overflow-x:auto;align-items:flex-end;flex:none;min-height:42px;scrollbar-width:thin}
+.atabs{display:flex;gap:4px;padding:8px 14px 0;border-bottom:1px solid var(--line);overflow-x:auto;align-items:flex-end;flex:none;min-height:42px}
+.atabs::-webkit-scrollbar{height:7px}
 .atab{display:flex;align-items:center;gap:6px;max-width:230px;padding:5px 5px 6px 11px;border:1px solid var(--line);border-bottom:0;border-radius:8px 8px 0 0;background:var(--sunk);color:var(--muted);font-size:12.5px;cursor:pointer;white-space:nowrap;flex:none}
 .atab:hover{color:var(--text)}
 .atab .an{font-family:var(--font-mono);overflow:hidden;text-overflow:ellipsis}
@@ -3780,6 +3923,29 @@ function hl(code, lang) {
   if (["", "python", "py", "pycon", "python3", "ipython", "pytb"].includes(lang)) return hlPy(code);
   return esc(code);
 }
+// 강조한 HTML을 줄마다 나눈다 (여러 줄에 걸친 span은 줄 끝에서 닫고 다음 줄에서 다시 연다)
+function hlLines(html) {
+  const out = [], open = []; let cur = "";
+  for (const tok of html.split(/(<span[^>]*>|<\/span>|\n)/)) {
+    if (tok === "\n") { out.push(cur + "</span>".repeat(open.length)); cur = open.join(""); }
+    else if (tok.startsWith("<span")) { open.push(tok); cur += tok; }
+    else if (tok === "</span>") { open.pop(); cur += tok; }
+    else cur += tok;
+  }
+  out.push(cur + "</span>".repeat(open.length));
+  return out;
+}
+// 줄바꿈되는 코드 블록 (치트시트) — 화면이 좁으면 긴 줄을 접고, 접힌 줄은 wrapMark()가 표시
+function wrapBlock(code, lang = "python") {
+  const raw = code.split("\n"), hs = hlLines(hl(code, lang));
+  const body = hs.map((h, k) => `<span class="cl" style="--i:${(raw[k] || "").match(/^ */)[0].length}">${h}${k < hs.length - 1 ? "\n" : ""}</span>`).join("");
+  return `<div class="code wrap"><div class="code-bar"><span>${esc(lang)}</span><button data-copy>복사</button></div><pre><code>${body}</code></pre></div>`;
+}
+function wrapMark(root) {      // 실제로 두 줄 이상으로 접힌 줄에만 .wr (창 너비가 바뀌면 다시)
+  const pre = root.querySelector(".code.wrap pre"); if (!pre) return;
+  const lh = parseFloat(getComputedStyle(pre).lineHeight) || 21;
+  root.querySelectorAll(".code.wrap .cl").forEach(el => el.classList.toggle("wr", el.offsetHeight > lh * 1.4));
+}
 function codeBlock(code, lang = "python", bare = false) {
   const label = {pycon: "python 대화형", python: "python", py: "python", text: "text"}[lang] || lang || "code";
   return `<div class="code${bare ? " bare" : ""}"><div class="code-bar"><span>${esc(label)}</span><button data-copy>복사</button></div><pre><code>${hl(code, lang)}</code></pre></div>`;
@@ -4078,7 +4244,10 @@ async function toggleNode(tn, open) {
   try {
     const items = await busy(call("children", id, S.opts));
     kids.innerHTML = "";
-    items.forEach(c => { S.nodes.set(c.id, c); S.parent.set(c.id, id); kids.appendChild(treeRow(c, depth)); });
+    items.forEach(c => {
+      if (c.note) { kids.insertAdjacentHTML("beforeend", `<div class="tn-msg tn-note${c.kind === "none" ? " none" : ""}" style="padding-left:${22 + depth * 16}px">${c.kind === "src" ? "📄 " : "ⓘ "}${esc(c.note)}</div>`); return; }   // 직접 import할 수 없는 모듈 안내
+      S.nodes.set(c.id, c); S.parent.set(c.id, id); kids.appendChild(treeRow(c, depth));
+    });
     if (!items.length) kids.innerHTML = `<div class="tn-msg" style="padding-left:${22 + depth * 16}px">공개 멤버가 없습니다</div>`;
   } catch (e) {
     delete tn.dataset.loaded;
@@ -4238,7 +4407,7 @@ function renderDetail(d) {
     <div class="det-sub"><span class="ktag k-${d.kind}">${d.label}</span>${flags.map(f => `<span class="flag">${esc(f)}</span>`).join("")}</div>
     <div class="qual">${esc(d.qualname)}${d.location ? ` · ${esc(shortPath(d.location.file))}:${d.location.line}` : ""}</div></div></header>
   <div class="det-actions">
-    ${d.kind === "module" ? `<button class="btn primary sm" data-open="${esc(d.qualname)}">이 모듈 열기</button>` : ""}
+    ${d.kind === "module" && !d.no_open ? `<button class="btn primary sm" data-open="${esc(d.qualname)}">이 모듈 열기</button>` : ""}
     ${d.has_source ? `<button class="btn sm" data-source="${d.id}">소스 보기</button>` : ""}
     ${isCls ? `<button class="btn sm" data-classmap="${d.id}">클래스 맵</button><button class="btn sm" data-inherit="${d.id}">상속도</button>` : ""}
     ${d.owner ? `<button class="btn sm" data-inherit="${d.owner.id}">${esc(d.owner.name)} 상속도</button>` : ""}
@@ -4246,6 +4415,7 @@ function renderDetail(d) {
     <button class="btn sm ghost" data-copytext="${esc(d.qualname)}">경로 복사</button>
   </div>`;
   const doc = d.doc || {summary: "", blocks: [], attrs: []};
+  if (d.static_note) h += `<div class="static-note">📄 ${esc(d.static_note)}</div>`;
   if (d.kind === "module" && !d.loaded) {
     h += `<p class="lede empty">아직 불러오지 않은 서브모듈입니다. 트리에서 펼치거나 [이 모듈 열기]를 누르면 내용을 분석합니다.</p>`;
   } else {
@@ -4656,8 +4826,10 @@ async function loadCheat() {
   try {
     const secs = await busy(call("cheatsheet")); S.cheat = secs;
     const all = secs.map(s => `# ── ${s.title} ──\n${s.code}`).join("\n\n");
-    $("#pane-cheat").innerHTML = `<div class="chf-wrap"><div class="cfind" id="cheat-find" hidden><input placeholder="치트시트에서 찾기" spellcheck="false" autocomplete="off" title="Enter: 다음 · Shift+Enter: 이전 · Esc: 닫기"><span class="cf-n"></span><button class="cf-p" title="이전 (Shift+Enter)">↑</button><button class="cf-nx" title="다음 (Enter)">↓</button><button class="cf-x" title="닫기 (Esc)">✕</button></div></div><div class="sheet"><div class="row" style="justify-content:space-between;margin-bottom:6px"><p class="hint" style="margin:0">실제 시그니처로 만든 호출 예시입니다. 인자 이름이 곧 매개변수 이름이니, 값만 바꿔 쓰면 됩니다.</p><button class="btn sm" id="cheat-all">전체 복사</button></div>${secs.map(s => `<h3>${esc(s.title)}</h3>${codeBlock(s.code, "python")}`).join("")}</div>`;
+    $("#pane-cheat").innerHTML = `<div class="chf-wrap"><div class="cfind" id="cheat-find" hidden><input placeholder="치트시트에서 찾기" spellcheck="false" autocomplete="off" title="Enter: 다음 · Shift+Enter: 이전 · Esc: 닫기"><span class="cf-n"></span><button class="cf-p" title="이전 (Shift+Enter)">↑</button><button class="cf-nx" title="다음 (Enter)">↓</button><button class="cf-x" title="닫기 (Esc)">✕</button></div></div><div class="sheet"><div class="row" style="justify-content:space-between;margin-bottom:6px"><p class="hint" style="margin:0">실제 시그니처로 만든 호출 예시입니다. 인자 이름이 곧 매개변수 이름이니, 값만 바꿔 쓰면 됩니다.</p><button class="btn sm" id="cheat-all">전체 복사</button></div>${secs.map(s => `<h3>${esc(s.title)}</h3>${wrapBlock(s.code, "python")}`).join("")}</div>`;
     $("#cheat-all").onclick = () => copyText(all, "치트시트 전체를 복사했습니다");
+    const pane = $("#pane-cheat"); wrapMark(pane);
+    if (!pane._ro) { pane._ro = new ResizeObserver(() => wrapMark(pane)); pane._ro.observe(pane); }
   } catch (e) { $("#pane-cheat").innerHTML = `<div class="sheet"><div class="errbox">${esc(e.message)}</div></div>`; }
 }
 // 치트시트 찾기 — 제목·코드 안의 글자를 찾아 강조 (색칠된 코드를 건드리지 않게 CSS Highlight로 그림)
@@ -4778,10 +4950,11 @@ addEventListener("mousedown", e => {
   el.classList.remove("clr-hot"); el.style.cursor = ""; el.focus();
 }, true);
 /* ── 오른쪽 버튼 끌기 스크롤 (Code Tutor·Five Ways와 같은 방식) ──
-   오른쪽 버튼을 누른 채 위아래로 움직이면 커서 아래의 스크롤 영역이 움직인다. 끌지 않고 누르면 원래 우클릭.
+   오른쪽 버튼을 누른 채 위아래(가로로 넘치는 곳은 좌우)로 움직이면 커서 아래의 스크롤 영역이 움직인다. 끌지 않고 누르면 원래 우클릭.
    구조 맵·상속도 그림 위에서는 원래대로 오른쪽 끌기 = 그림 이동.
    방향 drag_scroll: grab(마우스를 내리면 페이지 위로 — 종이 잡아끌기) | follow(마우스를 내리면 페이지 아래로) | off, drag_scroll_speed: 배수 */
-let PREF = {drag_scroll: "grab", drag_scroll_speed: 1.5};
+let PREF = {drag_scroll: "grab", drag_scroll_speed: 1.5, ai_scroll: "follow"};
+const aiTop = () => PREF.ai_scroll === "top";      // AI 답변이 나오는 동안 첫 부분에 멈춰 둘지 (Code Tutor 설정과 공유)
 // Code Tutor에서 연 창이면 왼쪽 위에 'Code Tutor' 전환 버튼 (단독 실행이면 숨김)
 async function loadHost() {
   try {
@@ -4793,29 +4966,34 @@ async function loadHost() {
 }
 async function loadPrefs() { try { PREF = await call("ui_prefs"); } catch (e) { /* 기본값 */ } }
 window.addEventListener("focus", loadPrefs);     // Code Tutor 설정에서 바꿨을 수 있음
-const DS = {el: null, y: 0, lastY: 0, acc: 0, moved: false, eatMenu: false};
-function scrollableAt(node) {
+// 가로로 넘치는 곳(AI 해설 탭 줄 등)은 좌우로 움직이면 가로로 스크롤
+const DS = {on: false, el: null, ex: null, x: 0, y: 0, lastX: 0, lastY: 0, acc: 0, accX: 0, moved: false, eatMenu: false};
+function scrollableAt(node, ax = "y") {
   for (let el = node instanceof Element ? node : node?.parentElement; el && el !== document.body; el = el.parentElement) {
-    const oy = getComputedStyle(el).overflowY;
-    if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight + 1) return el;
+    const cs = getComputedStyle(el), o = ax === "x" ? cs.overflowX : cs.overflowY;
+    if ((o === "auto" || o === "scroll") && (ax === "x" ? el.scrollWidth > el.clientWidth + 1 : el.scrollHeight > el.clientHeight + 1)) return el;
   }
   return null;
 }
-function scrollChain(start, dy) { for (let el = start; el; el = scrollableAt(el.parentElement)) { const b = el.scrollTop; el.scrollTop = b + dy; if (Math.abs(el.scrollTop - b) >= 0.5) return; } }   // 휠처럼 안쪽이 끝나면 바깥으로
+function scrollChain(start, d, ax = "y") { const k = ax === "x" ? "scrollLeft" : "scrollTop"; for (let el = start; el; el = scrollableAt(el.parentElement, ax)) { const b = el[k]; el[k] = b + d; if (Math.abs(el[k] - b) >= 0.5) return; } }   // 휠처럼 안쪽이 끝나면 바깥으로
+const dsEnd = () => { DS.on = false; document.body.classList.remove("drag-scrolling", "drag-xy"); };
 addEventListener("mousedown", e => {
   if (e.button !== 2 || PREF.drag_scroll === "off" || e.target.closest(".svgwrap")) return;
   if ($("#modal-root").childElementCount && !e.target.closest(".modal")) return;
-  const el = scrollableAt(e.target); if (el) Object.assign(DS, {el, y: e.clientY, lastY: e.clientY, acc: 0, moved: false});
+  const el = scrollableAt(e.target, "y"), ex = scrollableAt(e.target, "x");
+  if (el || ex) Object.assign(DS, {on: true, el, ex, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, acc: 0, accX: 0, moved: false});
 }, true);
 addEventListener("mousemove", e => {
-  if (!DS.el) return;
-  if (!(e.buttons & 2)) { DS.el = null; document.body.classList.remove("drag-scrolling"); return; }
-  if (!DS.moved && Math.abs(e.clientY - DS.y) < 4) return;   // 살짝 떨린 건 그냥 우클릭으로 본다
-  if (!DS.moved) { DS.moved = true; DS.lastY = DS.y; document.body.classList.add("drag-scrolling"); }
-  DS.acc += (PREF.drag_scroll === "follow" ? 1 : -1) * (e.clientY - DS.lastY) * (+PREF.drag_scroll_speed || 1.5); DS.lastY = e.clientY;
-  const step = Math.trunc(DS.acc); if (step) { DS.acc -= step; scrollChain(DS.el, step); }
+  if (!DS.on) return;
+  if (!(e.buttons & 2)) { dsEnd(); return; }
+  if (!DS.moved && Math.max(Math.abs(e.clientY - DS.y), Math.abs(e.clientX - DS.x)) < 4) return;   // 살짝 떨린 건 그냥 우클릭으로 본다
+  if (!DS.moved) { DS.moved = true; DS.lastX = DS.x; DS.lastY = DS.y; document.body.classList.add("drag-scrolling"); document.body.classList.toggle("drag-xy", !!DS.ex); }
+  const dir = (PREF.drag_scroll === "follow" ? 1 : -1) * (+PREF.drag_scroll_speed || 1.5);
+  DS.acc += dir * (e.clientY - DS.lastY); DS.accX += dir * (e.clientX - DS.lastX); DS.lastY = e.clientY; DS.lastX = e.clientX;
+  const step = Math.trunc(DS.acc); if (step) { DS.acc -= step; if (DS.el) scrollChain(DS.el, step); }
+  const sx = Math.trunc(DS.accX); if (sx) { DS.accX -= sx; if (DS.ex) scrollChain(DS.ex, sx, "x"); }
 }, true);
-addEventListener("mouseup", e => { if (e.button !== 2 || !DS.el) return; DS.eatMenu = DS.moved; DS.el = null; document.body.classList.remove("drag-scrolling"); }, true);
+addEventListener("mouseup", e => { if (e.button !== 2 || !DS.on) return; DS.eatMenu = DS.moved; dsEnd(); }, true);
 addEventListener("contextmenu", e => { if (DS.eatMenu) { e.preventDefault(); e.stopImmediatePropagation(); DS.eatMenu = false; } }, true);   // 끌었으면 이어서 뜨는 우클릭 메뉴는 막는다
 function provReady(p) { return p.has_key || !p.needs_key; }
 function renderProviders() {
@@ -4984,7 +5162,10 @@ function aiHtml() {
   if (S.ai.active === "live") return md(S.ai.gen ? S.ai.gen.text : "");
   const live = S.ai.live && S.ai.live.hid === S.ai.active ? S.ai.live : null;
   const qa = (x, i) => `<div class="qa"><div class="qa-q"><b>질문</b><span class="t">${esc(x.q)}</span>${i >= 0 ? `<button class="icon" data-qadel="${i}" title="이 질문과 답변 지우기">✕</button>` : ""}</div>${x.err ? `<div class="errbox">${esc(x.err)}</div>` : ""}${md(x.a || "")}${x.stopped ? `<p class="hint">중지됨</p>` : ""}</div>`;
-  return md(S.ai.text) + (S.ai.qa || []).map(qa).join("") + (live ? qa(live, -1) : "");
+  let h = md(S.ai.text) + (S.ai.qa || []).map(qa).join("") + (live ? qa(live, -1) : "");
+  // top: 마지막 질문·답변이 화면 높이만큼 차지하게 → 새 질문을 맨 위에 붙여 둘 수 있고, 답변이 끝나도 화면이 튀지 않음
+  if (aiTop() && (live || (S.ai.qa || []).length)) { const i = h.lastIndexOf('<div class="qa">'); h = h.slice(0, i) + `<div class="qa" style="min-height:${Math.max(0, $("#ai-body").clientHeight - 20)}px">` + h.slice(i + 16); }
+  return h;
 }
 function aiMarkdown() { return S.ai.text + (S.ai.qa || []).map(x => `\n\n## 질문: ${x.q}\n\n${x.a}`).join(""); }
 function syncAi() {
@@ -5003,9 +5184,11 @@ function renderAi(top = false) {
     aiRenderPending = false;
     if (!S.ai.active) return;
     const body = $("#ai-body"); const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
+    const st = body.scrollTop;
     body.innerHTML = aiHtml();
     if (aiRenderTop) body.scrollTop = 0;
-    else if (S.ai.job && atBottom) body.scrollTop = body.scrollHeight;
+    else if (S.ai.job && atBottom && !aiTop()) body.scrollTop = body.scrollHeight;
+    else body.scrollTop = st;            // top: 글이 늘어나도 제자리
     aiRenderTop = false;
   });
 }
@@ -5022,11 +5205,26 @@ async function pollAi(job, label, onChunk, mine) {
     const st = await call("ai_poll", job, off);
     if (S.ai.job !== job) return null;
     if (st.chunk) { off = st.offset; onChunk(st.chunk); }
+    aiWaitShow(st.done ? null : st.wait, job);
     if (st.done) { S.ai.job = null; if (mine()) { $("#ai-status").className = "st"; $("#ai-status").textContent = st.error ? `실패 · ${st.elapsed}초` : `${label} · ${st.elapsed}초`; } return st; }
-    if (mine()) { $("#ai-status").className = "st run"; $("#ai-status").textContent = `${label} · ${st.elapsed}초`; }
+    if (mine()) { $("#ai-status").className = "st run"; $("#ai-status").textContent = st.wait ? `서버 붐빔 — 재시도 대기 · ${st.elapsed}초` : `${label} · ${st.elapsed}초`; }
     await new Promise(res => setTimeout(res, 140));
   }
+  aiWaitShow(null);
   return null;
+}
+// AI 서버가 붐벼(503 등) 연결이 끊기면: 다시 연결될 때까지 재시도한다는 안내 + [취소] (= 이 작업 중지)
+function aiWaitShow(w, job) {
+  let box = $("#ai-wait");
+  if (!w) { if (box && !box.hidden) { box.hidden = true; if (box._was && box.dataset.cancel !== "1") toast("AI 서버에 다시 연결됐습니다 — 답변을 이어서 받습니다"); box._was = false; } return; }
+  if (!box) {
+    box = document.createElement("div"); box.id = "ai-wait"; box.hidden = true; document.body.appendChild(box);
+    box.addEventListener("click", e => { const b = e.target.closest("[data-awx]"); if (b) { box.dataset.cancel = "1"; b.disabled = true; b.textContent = "취소하는 중…"; call("ai_stop", b.dataset.awx); } });
+  }
+  if (box.hidden) box.dataset.cancel = "";
+  box._was = true;
+  box.innerHTML = `<span>⚠ <b>AI 서버가 붐벼 연결이 잠깐 끊겼습니다</b> (HTTP ${w.code})<br>다시 연결될 때까지 기다리며 재시도합니다 — <b>${w.attempt}번째</b> 재시도 ${w.left ? w.left + "초 후" : "중…"}<br><small>토큰·요금 한도 문제가 아니라 서버 쪽이 잠시 몰린 경우입니다.</small></span><button class="btn sm" data-awx="${job}" ${box.dataset.cancel === "1" ? "disabled" : ""} title="재시도를 그만두고 끊긴 상태로 둡니다">${box.dataset.cancel === "1" ? "취소하는 중…" : "취소 (끊긴 채로 두기)"}</button>`;
+  box.hidden = false;
 }
 function aiBusy(on) { $("#ai-go").disabled = on; $("#ai-stop").disabled = !on; syncAi(); }
 async function startAi(id) {
@@ -5075,7 +5273,11 @@ async function askAi() {
     S.ai.job = r.job; live = S.ai.live = {q, a: "", hid};
     $("#ai-status").className = "st run"; $("#ai-status").textContent = `${p.label} · ${model} · 답변 중`;
     aiBusy(true);
-    renderAi(); requestAnimationFrame(() => { const b = $("#ai-body"); b.scrollTop = b.scrollHeight; });
+    renderAi(); requestAnimationFrame(() => requestAnimationFrame(() => {
+      const b = $("#ai-body"), qs = $$("#ai-body .qa"), el = qs[qs.length - 1];
+      if (!aiTop() || !el) { b.scrollTop = b.scrollHeight; return; }
+      b.scrollTop += el.getBoundingClientRect().top - b.getBoundingClientRect().top - 8;     // top: 새 질문이 맨 위에 오게 두고 멈춤
+    }));
     const st = await pollAi(r.job, `${p.label} · ${model}`, c => { live.a += c; if (S.ai.active === hid) renderAi(); }, () => S.ai.active === hid);
     S.ai.live = null;
     if (st && st.error && !live.a.trim()) { toast("답변을 받지 못했습니다 — " + st.error, true); if (!$("#ai-askq").value) $("#ai-askq").value = q; }
@@ -5104,15 +5306,22 @@ function openSettings(focusPid) {
         <label>서버 주소<input class="field mono" data-k="base" value="${esc(p.base)}" spellcheck="false"></label>
         <div class="acts"><button class="btn sm primary" data-save="${id}">저장</button><button class="btn sm" data-test="${id}">연결 확인</button>${p.key_source === "저장된 키" ? `<button class="btn sm ghost" data-clear="${id}">저장된 키 삭제</button>` : ""}<span class="res" data-res></span></div>
       </div></div>`).join("")}
-    <div class="provcard"><div class="pl"><b>우클릭 끌기 스크롤</b><span>오른쪽 버튼을 누른 채 위아래로 움직이면 화면이 스크롤됩니다. 끌지 않고 누르면 원래 우클릭. Code Tutor와 같은 설정을 씁니다.</span></div>
+    <div class="provcard"><div class="pl"><b>우클릭 끌기 스크롤</b><span>오른쪽 버튼을 누른 채 위아래(가로로 넘치는 곳은 좌우)로 움직이면 화면이 스크롤됩니다. 끌지 않고 누르면 원래 우클릭. Code Tutor와 같은 설정을 씁니다.</span></div>
       <div class="pr"><div class="row"><select class="field" id="ds-dir" style="flex:1">${[["follow", "마우스를 내리면 페이지 아래로"], ["grab", "마우스를 내리면 페이지 위로 (종이 잡아끌기)"], ["off", "사용 안 함"]].map(([v, t]) => `<option value="${v}"${PREF.drag_scroll === v ? " selected" : ""}>${t}</option>`).join("")}</select>
         <select class="field" id="ds-speed" style="width:96px">${[1, 1.5, 2, 3].map(v => `<option value="${v}"${+PREF.drag_scroll_speed === v ? " selected" : ""}>${v}배</option>`).join("")}</select></div><span class="res" id="ds-res"></span></div></div>
+    <div class="provcard"><div class="pl"><b>AI 답변이 나오는 동안</b><span>AI 해설·추가 질문의 답변이 나오는 동안 화면을 어떻게 둘지. Code Tutor와 같은 설정을 씁니다.</span></div>
+      <div class="pr"><select class="field" id="as-mode">${[["follow", "나오는 끝부분을 따라 내려가기"], ["top", "답변 첫 부분에 멈춰 두기"]].map(([v, t]) => `<option value="${v}"${PREF.ai_scroll === v ? " selected" : ""}>${t}</option>`).join("")}</select><span class="res" id="as-res"></span></div></div>
   </div>`);
   $$("#ds-dir,#ds-speed", $("#modal-root")).forEach(el => el.onchange = async () => {
     const res = $("#ds-res");
     try { PREF = await call("ui_save", {drag_scroll: $("#ds-dir").value, drag_scroll_speed: +$("#ds-speed").value}); res.className = "res ok"; res.textContent = "저장했습니다 — Code Tutor에도 같이 적용됩니다"; }
     catch (e) { res.className = "res err"; res.textContent = e.message; }
   });
+  $("#as-mode", $("#modal-root")).onchange = async () => {
+    const res = $("#as-res");
+    try { PREF = await call("ui_save", {ai_scroll: $("#as-mode").value}); res.className = "res ok"; res.textContent = "저장했습니다 — Code Tutor에도 같이 적용됩니다"; }
+    catch (e) { res.className = "res err"; res.textContent = e.message; }
+  };
   if (focusPid) { const c = $(`[data-pcard="${focusPid}"] input`); c && setTimeout(() => c.focus(), 30); }
   $$("[data-save],[data-test],[data-clear]", $("#modal-root")).forEach(b => b.onclick = async () => {
     const id = b.dataset.save || b.dataset.test || b.dataset.clear; const card = $(`[data-pcard="${id}"]`); const res = $("[data-res]", card);
@@ -5134,19 +5343,20 @@ function openSettings(focusPid) {
 
 /* ── environments ── */
 const curEnv = () => S.envs.find(e => e.id === S.env) || S.envs[0];
+const MISS_TAG = `<span class="misstag" title="이 경로의 파이썬을 찾을 수 없습니다 — 폴더를 지웠거나 옮겼을 수 있습니다">찾을 수 없음</span>`;
 const envPath = e => e.builtin ? e.python : (e.root || e.python);
 async function loadEnvs() {
   try { const r = await call("env_list"); S.envs = r.envs; S.env = r.active; renderEnv(); } catch (e) { toast(e.message, true); }
 }
 function renderEnv() {
   const e = curEnv(); if (!e) return;
-  $("#env-name").innerHTML = esc(e.name) + (e.uv ? '<span class="uvtag">uv</span>' : "");
+  $("#env-name").innerHTML = esc(e.name) + (e.uv ? '<span class="uvtag">uv</span>' : "") + (e.missing ? MISS_TAG : "");
   $("#env-sub").textContent = `Python ${e.version} · ${envPath(e)}`;
-  $("#envbtn").title = e.python;
-  $("#envmenu").innerHTML = S.envs.map(x => `<div class="envitem" data-env="${x.id}" title="${esc(x.python)}"><span class="ck">${x.id === S.env ? "✓" : ""}</span><span class="en">${esc(x.name)}${x.uv ? '<span class="uvtag">uv</span>' : ""}</span><span class="ev">${esc(x.version)}</span>${x.builtin ? "" : `<button class="rm" data-envrm="${x.id}" title="목록에서 제거 (폴더는 지우지 않음)">✕</button>`}<span class="ep">${esc(x.builtin ? "ModViz를 실행한 파이썬 · " + x.python : envPath(x))}</span></div>`).join("") +
+  $("#envbtn").title = e.missing ? `찾을 수 없는 경로입니다 — ${e.python}` : e.python;
+  $("#envmenu").innerHTML = S.envs.map(x => `<div class="envitem${x.missing ? " missing" : ""}" data-env="${x.id}" title="${esc(x.missing ? "찾을 수 없는 경로입니다 (폴더를 지웠거나 옮겼을 수 있음) — ✕로 목록에서 지우거나, 옮긴 위치를 다시 추가하세요\n" + x.python : x.python)}"><span class="ck">${x.id === S.env ? "✓" : ""}</span><span class="en">${esc(x.name)}${x.uv ? '<span class="uvtag">uv</span>' : ""}${x.missing ? MISS_TAG : ""}</span><span class="ev">${esc(x.version)}</span>${x.builtin ? "" : `<button class="rm" data-envrm="${x.id}" title="목록에서 제거 (폴더는 지우지 않음)">✕</button>`}<span class="ep">${esc(x.builtin ? "ModViz를 실행한 파이썬 · " + x.python : envPath(x))}</span></div>`).join("") +
     `<hr><button class="envadd" id="env-add-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>가상환경 추가</button>`;
 }
-function toggleEnvMenu(force) { $("#envmenu").classList.toggle("on", force); }
+function toggleEnvMenu(force) { const on = $("#envmenu").classList.toggle("on", force); if (on) loadEnvs(); }   // 열 때마다 경로가 아직 있는지 다시 확인
 function resetModule() {
   S.mod = null; S.sel = null; S.selNode = null; S.history = []; S.nodes.clear(); S.detailCache.clear();
   S.parent = new Map(); S.detHist = ["@module"]; S.detPos = 0; $("#detail").innerHTML = "";
@@ -5159,6 +5369,7 @@ async function switchEnv(id) {
   toggleEnvMenu(false);
   if (id === S.env) return;
   const prev = S.mod && S.mod.name; const target = S.envs.find(e => e.id === id);
+  if (target && target.missing) { toast(`'${target.name}' 경로를 찾을 수 없습니다 — 폴더를 지웠거나 옮겼을 수 있습니다. 목록에서 ✕로 지우거나 옮긴 위치를 다시 추가하세요.\n${target.python}`, true); return; }
   $("#count").textContent = "환경을 준비하는 중…";
   $("#pane-welcome").innerHTML = `<div class="welcome"><h1>${esc(target ? target.name : "")} 환경을 준비하는 중…</h1><p>이 환경의 파이썬으로 설치된 모듈 목록을 읽고 있습니다.</p></div>`;
   resetModule();
@@ -5439,7 +5650,7 @@ async function openModuleMember(name, member) {
   for (const p of parts.slice(1)) {          // 'str.join'처럼 클래스 안쪽 멤버까지 찾아 들어간다
     if (!n) break;
     let kids = [];
-    try { kids = await call("children", n.id, S.opts); } catch (e) { break; }
+    try { kids = (await call("children", n.id, S.opts)).filter(c => !c.note); } catch (e) { break; }
     kids.forEach(c => { S.nodes.set(c.id, c); S.parent.set(c.id, n.id); });
     const k = kids.find(c => c.name === p); if (!k) break; n = k;
   }

@@ -189,7 +189,14 @@ body.ctrl .sym{cursor:pointer;text-decoration:underline;text-underline-offset:3p
 #hlPrev{font:12px/1.6 Consolas,monospace;border:1px solid var(--b);border-radius:5px;overflow:hidden;margin:4px 0 2px}
 #hlPrev .ln .no{width:34px;padding-right:8px}
 body.drag-scrolling,body.drag-scrolling *{cursor:ns-resize!important;user-select:none!important}
+body.drag-scrolling.drag-xy,body.drag-scrolling.drag-xy *{cursor:move!important}
+/* 스크롤바: 기본 흰·회색 대신 앱 색 (가로 막대 포함) */
+::-webkit-scrollbar{width:10px;height:10px} ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{background:#2e3440;border-radius:10px;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:#4c566a;border:2px solid transparent;background-clip:padding-box}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#2b3a4f;border:1px solid var(--ac);padding:7px 16px;border-radius:6px;display:none;z-index:9;white-space:pre-line;max-width:70vw}
+#aiWait{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:60;display:flex;gap:12px;align-items:center;max-width:min(680px,calc(100vw - 24px));padding:9px 12px 9px 14px;border-radius:8px;background:#3a3122;border:1px solid var(--gold,#ebcb8b);color:var(--t);box-shadow:0 8px 24px rgba(0,0,0,.45);font-size:13px;line-height:1.45}
+#aiWait[hidden]{display:none} #aiWait b{color:var(--gold,#ebcb8b)} #aiWait small{color:var(--m)} #aiWait button{flex:none;white-space:nowrap}
 .findbar[hidden]{display:none!important}
 .findbar{position:absolute;top:34px;right:18px;z-index:30;display:flex;align-items:center;gap:4px;background:var(--panel,#1e2230);border:1px solid var(--line,#3a4058);border-radius:6px;padding:4px 6px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
 .findbar input{width:220px;background:var(--bg,#14161f);color:inherit;border:1px solid var(--line,#3a4058);border-radius:4px;padding:3px 6px;font:13px Consolas,monospace;outline:none}
@@ -351,6 +358,7 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
       <button id="bWrap" title="창이 좁으면 긴 줄을 접어서 보여줌">줄바꿈</button>
       <button id="bTrace" hidden title="코드를 한 줄씩 실행하며 변수 값과 출력이 어떻게 바뀌는지 보기">실행 추적</button>
       <button id="bEdit">편집</button>
+      <button id="bReload" hidden title="원본 파일을 다시 읽어 옵니다 — 다른 에디터(VS Code 등)에서 고친 내용 반영 (F5)">⟳ 새로고침</button>
       <button id="bSaveOrig" hidden>원본에 저장</button>
       <button id="bSplit">분할</button>
       <span class="badge" id="convStat"></span>
@@ -449,7 +457,7 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
   <label>PLC 타입 <select name="plc_type"><option>Q</option><option>L</option><option>QnA</option><option>iQ-L</option><option>iQ-R</option></select></label>
   <label>폴링 주기(초) <input name="plc_interval" type="number" step="0.1"></label>
   <hr>
-  <label title="오른쪽 버튼을 누른 채 위아래로 움직이면 커서 아래 화면이 스크롤됩니다. 끌지 않고 누르면 원래 우클릭 메뉴가 뜹니다">우클릭 끌기 스크롤 <span class="mrow"><select name="drag_scroll" style="flex:1;min-width:0"><option value="follow">마우스를 내리면 페이지 아래로</option><option value="grab">마우스를 내리면 페이지 위로 (종이 잡아끌기)</option><option value="off">사용 안 함</option></select><select name="drag_scroll_speed"><option value="1">1배</option><option value="1.5">1.5배</option><option value="2">2배</option><option value="3">3배</option></select></span></label>
+  <label title="오른쪽 버튼을 누른 채 위아래(가로로 넘치는 곳은 좌우)로 움직이면 커서 아래 화면이 스크롤됩니다. 끌지 않고 누르면 원래 우클릭 메뉴가 뜹니다">우클릭 끌기 스크롤 <span class="mrow"><select name="drag_scroll" style="flex:1;min-width:0"><option value="follow">마우스를 내리면 페이지 아래로</option><option value="grab">마우스를 내리면 페이지 위로 (종이 잡아끌기)</option><option value="off">사용 안 함</option></select><select name="drag_scroll_speed"><option value="1">1배</option><option value="1.5">1.5배</option><option value="2">2배</option><option value="3">3배</option></select></span></label>
   <label title="AI 답변이 나오는 동안 대화 화면을 어떻게 둘지 정합니다">AI 답변이 나오는 동안 <select name="ai_scroll"><option value="follow">나오는 끝부분을 따라 내려가기</option><option value="top">답변 첫 부분에 멈춰 두기</option></select></label>
   <label title="[원본에 저장]으로 원본 파일을 덮어쓸 때, 손대기 전 원본을 같은 폴더에 '파일이름.bak'으로 남길지 정합니다">원본에 저장할 때 백업 <select name="save_backup"><option value="first">처음 저장할 때 원본을 .bak 파일로 남기기</option><option value="off">.bak 파일 만들지 않기</option></select></label>
 
@@ -471,6 +479,23 @@ const S={docs:[],doc:null,qa:[],view:'time',filter:'',sel:null,replyTo:null,focu
   symbols:null,nav:[],hoverSym:null,lastSym:null,rt:'chat',quizzes:[],qzBusy:false,revQa:new Set(),sim:null,simRun:false,simSpeed:1,trace:null};
 
 function toast(m,ms=3200){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',ms)}
+/* AI 서버가 붐벼(503 등) 연결이 끊기면: 다시 연결될 때까지 기다리며 재시도한다는 안내 + [취소] (백엔드 WAITS) */
+const AW={};
+window.onAiWait=info=>{
+  if(info.done){const was=AW[info.key]; delete AW[info.key]; if(was&&!info.cancelled) toast('AI 서버에 다시 연결됐습니다 — 답변을 이어서 받습니다',3000)}
+  else AW[info.key]={...info,until:Date.now()+info.delay*1000};
+  awRender();
+};
+function awRender(){
+  let box=$('#aiWait');
+  if(!box){box=document.createElement('div'); box.id='aiWait'; box.hidden=true; document.body.appendChild(box);
+    box.addEventListener('click',e=>{const k=e.target.dataset.awx; if(k){A.ai_wait_cancel(k); e.target.disabled=true; e.target.textContent='취소하는 중…'}})}
+  const ks=Object.keys(AW); clearTimeout(box._t);
+  if(!ks.length){box.hidden=true; return}
+  const w=AW[ks[0]], left=Math.max(0,Math.ceil((w.until-Date.now())/1000));
+  box.innerHTML=`<span>⚠ <b>AI 서버가 붐벼 연결이 잠깐 끊겼습니다</b> (HTTP ${w.code})<br>다시 연결될 때까지 기다리며 재시도합니다 — <b>${w.attempt}번째</b> 재시도 ${left?left+'초 후':'중…'}${ks.length>1?` <small>(기다리는 요청 ${ks.length}개)</small>`:''}<br><small>토큰·요금 한도 문제가 아니라 서버 쪽이 잠시 몰린 경우입니다.</small></span><button data-awx="${w.key}" title="재시도를 그만두고 끊긴 상태로 둡니다">취소 (끊긴 채로 두기)</button>`;
+  box.hidden=false; box._t=setTimeout(awRender,500);
+}
 function fmt(ts){const d=new Date(ts*1000),p=n=>String(n).padStart(2,'0');return `${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`}
 const isLad=()=>S.doc&&S.doc.kind==='ladder';
 const isPdf=()=>S.doc&&S.doc.lang==='ladder-pdf';
@@ -482,7 +507,7 @@ window.addEventListener('pywebviewready',async()=>{
   try{CFG=await A.get_config(); Object.assign(LAY,CFG.layout||{})}catch{}   // 시작할 때 설정을 읽어 둔다 (우클릭 끌기 스크롤 등)
   applyLayout(); await showModel(); await loadDocs(); refreshRevCount();
 });
-async function showModel(){const c=await A.get_config();CFG.drag_scroll=c.drag_scroll;CFG.drag_scroll_speed=c.drag_scroll_speed;$('#model').textContent=(c.provider==='ollama'?`Ollama · ${c.ollama_model}`:c.provider==='gemini'?`Gemini · ${c.gemini_model}`:`OpenAI 호환 · ${c.openai_model}`)+(c.ai_local?' · 로컬':' · 클라우드');$('#aiScope').hidden=true}
+async function showModel(){const c=await A.get_config();CFG.drag_scroll=c.drag_scroll;CFG.drag_scroll_speed=c.drag_scroll_speed;CFG.ai_scroll=c.ai_scroll;$('#model').textContent=(c.provider==='ollama'?`Ollama · ${c.ollama_model}`:c.provider==='gemini'?`Gemini · ${c.gemini_model}`:`OpenAI 호환 · ${c.openai_model}`)+(c.ai_local?' · 로컬':' · 클라우드');$('#aiScope').hidden=true}
 window.addEventListener('focus',()=>{if(A&&!$('#dlgCfg').open)showModel()});   // ModViz에서 모델·우클릭 끌기 스크롤을 바꿨을 수 있음
 window.onAiScope=t=>{const e=$('#aiScope');e.textContent=t;e.hidden=!t};
 
@@ -626,6 +651,11 @@ $('#ghGo').onclick=()=>ghFetch(false);
 $('#ghUrl').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();ghFetch(false)}});
 $('#ghFilter').addEventListener('input',ghTree);
 $('#ghClose').onclick=()=>$('#dlgGh').close();
+// 팝업(설정·새 코드·GitHub) 바깥 어두운 곳을 클릭하면 닫기 (Esc와 같음). 안에서 누른 채 바깥으로 끌어 놓은 건 닫지 않음
+const dlgOut=(d,e)=>{const r=d.getBoundingClientRect(); return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom};
+let DLG_DOWN=null;
+document.addEventListener('mousedown',e=>{const d=e.target; DLG_DOWN=d.tagName==='DIALOG'&&d.open&&dlgOut(d,e)?d:null},true);
+document.addEventListener('click',e=>{const d=e.target; if(d===DLG_DOWN&&d.open&&dlgOut(d,e)&&d.dispatchEvent(new Event('cancel',{cancelable:true}))) d.close(); DLG_DOWN=null},true);
 $('#ghRepos').addEventListener('click',async e=>{
   const del=e.target.closest('[data-ghdel]'); if(del){e.stopPropagation(); if(!confirm('받아 둔 이 저장소 파일을 지울까요? (이미 연 문서와 질문 기록은 남습니다)'))return;
     await A.gh_delete(del.dataset.ghdel); if(GH.key===del.dataset.ghdel){GH.key=null;GH.list=[];ghTree();$('#ghMsg').textContent=''} ghRepos(); return}
@@ -843,9 +873,12 @@ addEventListener('resize',()=>sizeEditor());
 $('#bEdit').onclick=toggleEdit;
 // 원본 파일에 저장 (인코딩·줄바꿈 유지, 첫 저장 시 .bak 백업 — 설정에서 끌 수 있음, 바깥 변경 감지)
 async function refreshSaveBtn(){
-  const b=$('#bSaveOrig'); if(!S.doc){b.hidden=true;return}
+  const b=$('#bSaveOrig'), rb=$('#bReload'); if(!S.doc){b.hidden=rb.hidden=true;return}
   const id=S.doc.id, st=await A.doc_status(id); if(!S.doc||S.doc.id!==id) return;
-  b.hidden=!st.can; if(!st.can) return;
+  b.hidden=rb.hidden=!st.can; if(!st.can) return;
+  // 원본이 다른 곳에서 바뀌었으면 새로고침 버튼을 눈에 띄게
+  rb.classList.toggle('pri',!!st.disk_changed); rb.textContent=st.disk_changed?'⟳ 새로고침 ●':'⟳ 새로고침';
+  rb.title=st.missing?`원본 파일이 없습니다\n${st.path}`:st.disk_changed?'원본 파일이 다른 곳에서 바뀌었습니다 — 눌러서 다시 읽어 오기 (F5)':'원본 파일을 다시 읽어 옵니다 — 다른 에디터(VS Code 등)에서 고친 내용 반영 (F5)';
   b.disabled=!st.dirty; b.classList.toggle('pri',!!st.dirty);
   b.textContent=st.dirty?'원본에 저장 ●':'원본과 같음';
   b.title=`${st.path}${st.external?'\n⚠ 앱에서 연 뒤 원본 파일이 다른 곳에서 바뀌었습니다':''}${st.encode_error?'\n⚠ 원본 인코딩으로 쓸 수 없는 글자가 있습니다':''}`;
@@ -863,6 +896,25 @@ $('#bSaveOrig').onclick=async()=>{
   toast(`원본에 저장했습니다: ${r.path}`+(r.backup?`\n처음 저장이라 수정 전 원본을 백업했습니다: ${r.backup}`:''),5500);
   refreshSaveBtn();
 };
+// 원본 파일 다시 읽기 — 앱에서 고치고 원본에 저장 안 한 게 있으면 확인
+async function reloadDoc(){
+  if(!S.doc||$('#bReload').hidden) return;
+  if(S.editing) await toggleEdit();
+  const id=S.doc.id, top=topLine();
+  let r=await A.reload_from_disk(id,false);
+  if(r.local){
+    if(!confirm(`앱에서 고친 내용이 원본 파일에 저장되지 않았습니다.\n다시 읽어 오면 그 수정이 사라집니다. 원본 파일 내용으로 바꿀까요?\n\n${r.path}`)) return;
+    r=await A.reload_from_disk(id,true);
+  }
+  if(r.error){alert(r.error);return}
+  if(r.same){toast('원본 파일과 같습니다 — 바뀐 내용 없음',2500); refreshSaveBtn(); return}
+  await openDoc(id);
+  const n=Math.min(top,S.doc.content.split('\n').length), ln=$(`#paneA .ln[data-n="${n}"]`); if(ln) ln.scrollIntoView({block:'start'});   // 보던 자리 유지
+  toast(`원본 파일을 다시 읽었습니다 — ${r.added}줄 추가·${r.removed}줄 삭제 (처음 바뀐 곳 L${r.first})`,4000);
+}
+$('#bReload').onclick=reloadDoc;
+addEventListener('keydown',e=>{if(e.key==='F5'){e.preventDefault(); reloadDoc()}},true);   // 창 전체 새로고침 대신 원본 다시 읽기
+window.addEventListener('focus',()=>{if(S.doc)refreshSaveBtn()});   // 다른 에디터에서 고치고 돌아오면 새로고침 버튼에 ● 표시
 $('#paneA .editor').addEventListener('keydown',e=>{
   if(e.key==='Tab'){e.preventDefault();const t=e.target,s=t.selectionStart;t.setRangeText('    ',s,t.selectionEnd,'end')}
   if(e.key==='s'&&e.ctrlKey){e.preventDefault();toggleEdit()}
@@ -1522,13 +1574,15 @@ function chatScroll(){
   const box=$('#msgs');
   if(!aiTop()){box.scrollTop=box.scrollHeight;return}
   const qs=box.querySelectorAll('.qa'), el=qs[qs.length-1];
-  if(el) box.scrollTop+=el.getBoundingClientRect().top-box.getBoundingClientRect().top-6; else box.scrollTop=box.scrollHeight;
+  if(!el){box.scrollTop=box.scrollHeight;return}
+  // 마지막 질문·답변을 화면 높이만큼은 차지하게 → 질문이 처음부터 맨 위에 붙고, 답변이 길어져도 화면이 따라 움직이지 않음
+  el.style.minHeight=Math.max(0,box.clientHeight-16)+'px';
+  box.scrollTop+=el.getBoundingClientRect().top-box.getBoundingClientRect().top-6;
 }
 function updatePending(){
   const el=$('#pend .a'); if(!el) return; const box=$('#msgs'), stick=box.scrollHeight-box.scrollTop-box.clientHeight<80;
   el.innerHTML='<span class="spin"></span>'+md(S.pending.answer); refreshAnnots(el);
-  if(stick&&!aiTop()) box.scrollTop=box.scrollHeight;
-  else if(stick){const d=$('#pend').getBoundingClientRect().top-box.getBoundingClientRect().top-6; if(d>0) box.scrollTop+=d}   // top: 답변 첫 부분이 맨 위에 올 때까지만 올리고 멈춤 (직접 위로 올렸으면 그대로)
+  if(stick&&!aiTop()) box.scrollTop=box.scrollHeight;   // top: 그대로 둠 (질문·답변 첫 부분이 맨 위)
 }
 function renderCtx(){
   let h='';
@@ -1626,19 +1680,23 @@ addEventListener("mousedown", e => {
   el.classList.remove("clr-hot"); el.style.cursor = ""; el.focus();
 }, true);
 /* ---------- 오른쪽 버튼 끌기 스크롤 (Five Ways와 같은 방식) ----------
-   오른쪽 버튼을 누른 채 위아래로 움직이면 커서 아래의 스크롤 영역이 움직인다. 끌지 않고 누르면 원래 우클릭 메뉴.
+   오른쪽 버튼을 누른 채 위아래(가로로 넘치는 곳은 좌우)로 움직이면 커서 아래의 스크롤 영역이 움직인다. 끌지 않고 누르면 원래 우클릭 메뉴.
    설정 drag_scroll: grab(마우스를 내리면 페이지 위로 — 종이 잡아끌기) | follow(마우스를 내리면 페이지 아래로) | off, drag_scroll_speed: 배수 */
-const DS={el:null,y:0,lastY:0,acc:0,moved:false,eatMenu:false};
-function scrollableAt(node){for(let el=node instanceof Element?node:node?.parentElement;el&&el!==document.body;el=el.parentElement){const oy=getComputedStyle(el).overflowY; if((oy==='auto'||oy==='scroll')&&el.scrollHeight>el.clientHeight+1) return el} return null}
-function scrollChain(start,dy){for(let el=start;el;el=scrollableAt(el.parentElement)){const b=el.scrollTop; el.scrollTop=b+dy; if(Math.abs(el.scrollTop-b)>=0.5) return}}   // 휠처럼 안쪽이 끝나면 바깥으로
+// 가로로 넘치는 곳(탭 줄, 긴 코드 줄 등)은 좌우로 움직이면 가로로 스크롤
+const DS={on:false,el:null,ex:null,x:0,y:0,lastX:0,lastY:0,acc:0,accX:0,moved:false,eatMenu:false};
+function scrollableAt(node,ax='y'){for(let el=node instanceof Element?node:node?.parentElement;el&&el!==document.body;el=el.parentElement){const cs=getComputedStyle(el),o=ax==='x'?cs.overflowX:cs.overflowY; if((o==='auto'||o==='scroll')&&(ax==='x'?el.scrollWidth>el.clientWidth+1:el.scrollHeight>el.clientHeight+1)) return el} return null}
+function scrollChain(start,d,ax='y'){const k=ax==='x'?'scrollLeft':'scrollTop'; for(let el=start;el;el=scrollableAt(el.parentElement,ax)){const b=el[k]; el[k]=b+d; if(Math.abs(el[k]-b)>=0.5) return}}   // 휠처럼 안쪽이 끝나면 바깥으로
+const dsEnd=()=>{DS.on=false; document.body.classList.remove('drag-scrolling','drag-xy')};
 addEventListener('mousedown',e=>{if(e.button!==2||(CFG.drag_scroll||'grab')==='off') return; if(document.querySelector('dialog[open]')&&!e.target.closest('dialog')) return;
-  const el=scrollableAt(e.target); if(el) Object.assign(DS,{el,y:e.clientY,lastY:e.clientY,acc:0,moved:false})},true);
-addEventListener('mousemove',e=>{if(!DS.el) return; if(!(e.buttons&2)){DS.el=null; document.body.classList.remove('drag-scrolling'); return}
-  if(!DS.moved&&Math.abs(e.clientY-DS.y)<4) return;   // 살짝 떨린 건 그냥 우클릭으로 본다
-  if(!DS.moved){DS.moved=true; DS.lastY=DS.y; document.body.classList.add('drag-scrolling')}
-  DS.acc+=(CFG.drag_scroll==='follow'?1:-1)*(e.clientY-DS.lastY)*(+CFG.drag_scroll_speed||1.5); DS.lastY=e.clientY;
-  const step=Math.trunc(DS.acc); if(step){DS.acc-=step; scrollChain(DS.el,step)}},true);
-addEventListener('mouseup',e=>{if(e.button!==2||!DS.el) return; DS.eatMenu=DS.moved; DS.el=null; document.body.classList.remove('drag-scrolling')},true);
+  const el=scrollableAt(e.target,'y'), ex=scrollableAt(e.target,'x'); if(el||ex) Object.assign(DS,{on:true,el,ex,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,acc:0,accX:0,moved:false})},true);
+addEventListener('mousemove',e=>{if(!DS.on) return; if(!(e.buttons&2)){dsEnd(); return}
+  if(!DS.moved&&Math.max(Math.abs(e.clientY-DS.y),Math.abs(e.clientX-DS.x))<4) return;   // 살짝 떨린 건 그냥 우클릭으로 본다
+  if(!DS.moved){DS.moved=true; DS.lastX=DS.x; DS.lastY=DS.y; document.body.classList.add('drag-scrolling'); document.body.classList.toggle('drag-xy',!!DS.ex)}
+  const dir=(CFG.drag_scroll==='follow'?1:-1)*(+CFG.drag_scroll_speed||1.5);
+  DS.acc+=dir*(e.clientY-DS.lastY); DS.accX+=dir*(e.clientX-DS.lastX); DS.lastY=e.clientY; DS.lastX=e.clientX;
+  const step=Math.trunc(DS.acc); if(step){DS.acc-=step; if(DS.el) scrollChain(DS.el,step)}
+  const sx=Math.trunc(DS.accX); if(sx){DS.accX-=sx; if(DS.ex) scrollChain(DS.ex,sx,'x')}},true);
+addEventListener('mouseup',e=>{if(e.button!==2||!DS.on) return; DS.eatMenu=DS.moved; dsEnd()},true);
 addEventListener('contextmenu',e=>{if(DS.eatMenu){e.preventDefault(); e.stopImmediatePropagation(); DS.eatMenu=false}},true);   // 끌었으면 이어서 뜨는 우클릭 메뉴는 막는다
 
 const prov=()=>$('#dlgCfg [name=provider]').value;
@@ -1683,7 +1741,7 @@ $('#dlgCfg [name=provider]').onchange=()=>{provUI();$('#mFind').value='';loadMod
 async function loadEnvs(selectId){
   const r=await A.env_list(); if(!r.ok){$('#envMsg').textContent=r.error;return}
   const sel=$('#envSel');
-  sel.innerHTML=r.data.envs.map(e=>`<option value="${esc(e.id)}">${esc(e.name)} · Python ${esc(e.version||'')}${e.builtin?' (앱 기본)':''}</option>`).join('');
+  sel.innerHTML=r.data.envs.map(e=>`<option value="${esc(e.id)}"${e.missing?' style="color:#e06c75"':''} title="${esc(e.python||'')}">${e.missing?'⚠ 찾을 수 없음 · ':''}${esc(e.name)} · Python ${esc(e.version||'')}${e.builtin?' (앱 기본)':''}</option>`).join('');   // 지웠거나 옮긴 환경은 빨간 표시
   sel.value=selectId||r.data.active; sel.dataset.active=r.data.active;
 }
 $('#envAdd').onclick=async e=>{
