@@ -1491,7 +1491,7 @@ class Api:
         """대체 탐색용 작업 프로세스 (환경마다 하나, 목록 읽기 없이 바로 조회)."""
         b = self._probes.get(env["id"])
         if b is None:
-            b = modviz.LocalBackend() if env.get("builtin") else modviz.WorkerBackend(env["python"], env.get("root"))
+            b = modviz.local_backend() if env.get("builtin") else modviz.WorkerBackend(env["python"], env.get("root"))
             self._probes[env["id"]] = b
         return b
 

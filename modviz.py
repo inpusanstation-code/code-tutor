@@ -189,9 +189,21 @@ class ModInfo:
     captured: str = ""
 
 
+_QUIET_LOCK = threading.RLock()
+
+
 @contextlib.contextmanager
 def quiet(buf=None):
-    """모듈을 가져오는 동안 출력은 buf로 모으고, 브라우저 열기(antigravity 등)는 막고 기록만 한다."""
+    """모듈을 가져오는 동안 출력은 buf로 모으고, 브라우저 열기(antigravity 등)는 막고 기록만 한다.
+    sys.stdout·webbrowser는 프로세스 전체에 하나뿐이라, 여러 요청이 겹치면 서로의 '원래 값'을 덮어써
+    출력이 영영 버퍼로 새고 브라우저 열기가 막힌 채로 남는다 → 한 번에 하나씩만"""
+    with _QUIET_LOCK:
+        with _quiet(buf) as b:
+            yield b
+
+
+@contextlib.contextmanager
+def _quiet(buf=None):
     buf = buf if buf is not None else io.StringIO()
     saved = {f: getattr(webbrowser, f) for f in ("open", "open_new", "open_new_tab")}
 
@@ -2608,6 +2620,21 @@ class LocalBackend:
         pass
 
 
+def self_python():
+    """ModViz(또는 Code Tutor)를 실행한 파이썬 — pythonw.exe면 옆의 python.exe"""
+    p = Path(sys.executable)
+    if p.name.lower() == "pythonw.exe" and (p.parent / "python.exe").is_file():
+        p = p.parent / "python.exe"
+    return str(p)
+
+
+def local_backend():
+    """'기본 파이썬' 분석기. 창이 있는 이 프로세스 안에서 모듈을 import하면, import가 멈추거나 오래 붙잡는 모듈
+    (GUI·하드웨어·무거운 확장 모듈)에 창까지 '응답 없음'이 되고 import한 것이 계속 쌓인다 → 같은 파이썬을 별도
+    작업 프로세스로 띄워 맡긴다 (멈추면 시간 제한 뒤 다시 시작). 작업 프로세스를 못 띄우면 예전처럼 이 프로세스에서."""
+    return SelfWorker(self_python(), "")
+
+
 class WorkerBackend:
     """가상환경의 python으로 띄운 작업 프로세스에 분석을 맡긴다"""
 
@@ -2699,6 +2726,30 @@ class WorkerBackend:
                 pass
 
 
+class SelfWorker(WorkerBackend):
+    """같은 파이썬의 작업 프로세스. 시작부터 안 되면(권한·백신 등) 이 프로세스 안 분석(LocalBackend)으로 넘어간다"""
+
+    def __init__(self, python, root):
+        super().__init__(python, root)
+        self._fallback = None
+        self._started = False       # 한 번이라도 떴으면, 그 뒤의 오류는 넘기지 않고 그대로 (모듈 오류·시간 초과 등)
+        self.info = {"python": platform.python_version(), "executable": sys.executable, "prefix": sys.prefix}
+
+    def _start(self):
+        super()._start()
+        self._started = True
+
+    def call(self, method, args):
+        if self._fallback is None:
+            try:
+                return super().call(method, args)
+            except (BackendError, OSError):
+                if self._started:
+                    raise
+                self._fallback = LocalBackend()
+        return self._fallback.call(method, args)
+
+
 # ════════════════════════════════════════════════════════════════════
 #  pywebview JS API  (공개 메서드 = JS에서 window.pywebview.api.<이름>)
 #  상태 속성은 모두 _ 로 시작해야 pywebview가 탐색하지 않는다.
@@ -2726,7 +2777,7 @@ class App:
         self._host = None       # Code Tutor 안에서 열면 {"name": "Code Tutor", "focus": 그 창을 앞으로 가져오는 함수}
         self._window = None
         self._env_id = "local"
-        self._backend = LocalBackend()
+        self._backend = local_backend()
         self._pending_env = self._cfg.get("active_env") or None
         atexit.register(lambda: self._backend.close())
 
@@ -2748,7 +2799,7 @@ class App:
 
     def _activate(self, eid):
         if eid in (None, "", "local"):
-            new, eid = LocalBackend(), "local"
+            new, eid = local_backend(), "local"
         else:
             env = self._env_by_id(eid)
             if env is None:
