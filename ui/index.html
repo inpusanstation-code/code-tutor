@@ -418,6 +418,8 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
 .tr-out pre{margin:0;background:#0f1115;border:1px solid var(--b);border-radius:4px;padding:6px;min-height:40px;font:12px/1.5 Consolas,monospace;white-space:pre-wrap;word-break:break-all}
 .tr-out pre mark{background:rgba(var(--hlc),.35);color:inherit}
 .tr-out textarea{width:100%;height:60px;font:12px Consolas,monospace}
+.tr-figs{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px} .tr-figs img{max-width:100%;max-height:260px;background:#fff;border:1px solid var(--b);border-radius:4px;cursor:zoom-in}
+.tr-figs img.big{max-height:none;cursor:zoom-out}
 .tr-err{padding:6px 10px;background:#3a1d20;color:#ffb3b3;border-top:1px solid #a04848;font:12px Consolas,monospace;white-space:pre-wrap;display:flex;gap:8px;align-items:flex-start}
 .tr-err span{flex:1} .tr-err button{flex:none;font-family:inherit;border-color:#a04848;color:#ffd0d0}
 .tr-msg{padding:20px;color:var(--m);text-align:center;line-height:1.8}
@@ -730,6 +732,7 @@ async function openDoc(id){
   Object.assign(S,{doc:r.doc,qa:r.qa,annots:new Set(r.doc.annots||[]),sel:null,replyTo:null,focus:null,anchor:null,lastRef:null,plc:{},pdfPage:1,selText:null,chipOn:null,hoverSym:null,lastSym:null,
     va:r.doc.kind==='ladder'?'ladder':'code', vb:'off'});   // 래더 문서는 래더 그림 하나만 보이는 게 기본
   $('#docTitle').textContent=r.doc.title;
+  const eb=$('#bEdit'); eb.disabled=!!r.doc.office; eb.title=r.doc.office?'엑셀·워드에서 읽은 내용이라 읽기 전용입니다':'';
   const ls=$('#lang'); ls.hidden=isLad(); if(!isLad()) ls.value=LANGS.includes(r.doc.lang)?r.doc.lang:'plaintext';
   $('#bPlc').disabled=!isLad(); $('#bSim').disabled=!isLad(); traceBtn();
   $('#bConv').hidden=$('#attWrap').hidden=!isPdf(); $('#convStat').textContent='';
@@ -818,7 +821,7 @@ $('#bOpen').onclick=async()=>{
   else if(r.source==='vision') toast('선 정보가 없는 이미지 PDF입니다. [AI 래더 변환]으로 판독하세요',6000);
 };
 $('#bSample').onclick=async()=>{const r=await A.sample_ladder(); await loadDocs(r.id)};
-$('#bExport').onclick=async()=>{if(!S.doc)return; if(S.editing) await toggleEdit(); const p=await A.export_doc(S.doc.id); if(p){toast('저장됨: '+p);refreshSaveBtn()}};
+$('#bExport').onclick=async()=>{if(!S.doc)return; if(S.editing) await toggleEdit(); const p=await A.export_doc(S.doc.id); if(p&&p.error){toast(p.error,4000);return} if(p){toast('저장됨: '+p);refreshSaveBtn()}};
 $('#lang').onchange=async e=>{S.doc.lang=e.target.value; await A.save_doc(S.doc.id,null,S.doc.lang,null); renderCode(); traceBtn()};
 
 /* ---------- 코드 뷰 ---------- */
@@ -993,6 +996,7 @@ async function toggleEdit(){
   const ta=$('#paneA .editor');
   if(!S.editing){
     if(!S.doc) return;
+    if(S.doc.office){toast(`${S.doc.office==='xlsx'?'엑셀':'워드'} 파일은 읽기 전용입니다 — 내용을 고치려면 엑셀·워드에서 여세요`,3500); return}
     if(!await exGuard('편집')) return;
     if(S.va!=='code'){ S.vb=S.va; S.va='code'; renderPanes(); }   // 위: 니모닉 편집, 아래: 보던 화면(래더 등)이 바로 갱신됨
     S.editing=true; S.editOrig=S.doc.content; document.body.classList.add('editing');
@@ -1021,10 +1025,11 @@ $('#bEdit').onclick=toggleEdit;
 async function refreshSaveBtn(){
   const b=$('#bSaveOrig'), rb=$('#bReload'); if(!S.doc){b.hidden=rb.hidden=true;return}
   const id=S.doc.id, st=await A.doc_status(id); if(!S.doc||S.doc.id!==id) return;
-  b.hidden=rb.hidden=!st.can; if(!st.can) return;
+  b.hidden=!st.can; rb.hidden=!(st.can||st.reload); if(!st.can&&!st.reload) return;   // reload: 읽기 전용(엑셀·워드)이라도 다시 읽기는 됨
   // 원본이 다른 곳에서 바뀌었으면 새로고침 버튼을 눈에 띄게
   rb.classList.toggle('pri',!!st.disk_changed); rb.textContent=st.disk_changed?'⟳ 새로고침 ●':'⟳ 새로고침';
   rb.title=st.missing?`원본 파일이 없습니다\n${st.path}`:st.disk_changed?'원본 파일이 다른 곳에서 바뀌었습니다 — 눌러서 다시 읽어 오기 (F5)':'원본 파일을 다시 읽어 옵니다 — 다른 에디터(VS Code 등)에서 고친 내용 반영 (F5)';
+  if(!st.can) return;
   const wk=!!(S.wk&&S.wk.doc===id&&S.wk.hist.dirty);   // 저장 안 된 해설 작업본(주석 등)도 이 버튼으로 저장
   b.disabled=!st.dirty&&!wk; b.classList.toggle('pri',!!st.dirty||wk);
   b.textContent=st.dirty||wk?'원본에 저장 ●':'원본과 같음';
@@ -2672,7 +2677,7 @@ function renderTrace(need){
   if(T.busy) body='<div class="tr-msg"><span class="spin"></span>실행 중…</div>';
   else if(need==='needInput') body=`<div class="tr-msg">이 코드에는 <b>input()</b>이 있습니다. 입력할 값을 적고 <b>실행</b>을 누르세요.</div><div style="padding:0 16px">${inBox}</div>`;
   else if(res) body=`<div class="tr-what" id="trWhat"></div><div class="tr-body">${T.own?`<div class="tr-src" id="trSrc">${codeHtml(T.code,'python').map((l,i)=>`<div class="tl" data-n="${i+1}"><span class="tn">${i+1}</span><span>${l||' '}</span></div>`).join('')}</div>`:''}`+
-    `<div class="tr-vars" id="trVars"></div><div class="tr-out"><div class="tr-h">출력</div><pre id="trOut"></pre>${!T.own||/\binput\s*\(/.test(T.code)?inBox:''}</div></div>`+
+    `<div class="tr-vars" id="trVars"></div><div class="tr-out"><div class="tr-h">출력</div><pre id="trOut"></pre>${res.figures&&res.figures.length?`<div class="tr-h">그림 ${res.figures.length}개 <span style="color:var(--m)">— matplotlib 그림 (실행이 끝났을 때 모습, 누르면 크게)</span></div><div class="tr-figs">${res.figures.map((b,i)=>`<img src="data:image/png;base64,${b}" alt="그림 ${i+1}" data-trfig="${i}">`).join('')}</div>`:''}${!T.own||/\binput\s*\(/.test(T.code)?inBox:''}</div></div>`+
     (res.error?`<div class="tr-err"><span>⚠ ${esc(res.error)}${res.error_line?` — L${res.error_line}`:''}</span><button data-tr="errx" title="이 오류가 무엇인지, 왜 났는지, 어떻게 고치는지 AI가 [대화] 탭에서 자세히 설명합니다">🔍 오류 해설</button></div>`:'')+
     (res.hint?`<div class="tr-hint"><span>💡 ${esc(res.hint)}</span><button data-tr="env">실행 환경 바꾸기</button></div>`:'');
   v.innerHTML=`<div class="tr-bar"><b>실행 추적</b>${T.own?'<span class="badge">예측 문제 프로그램</span>':(res&&res.env?`<button class="trenv${res.env.source==='app'?' app':''}" data-tr="env" title="실행 환경: ${esc(res.env.name)}\n${esc(res.env.why)}\n누르면 다른 환경을 고릅니다">🐍 ${esc(res.env.name)} ▾</button>`:'')}`+
@@ -2722,6 +2727,7 @@ function traceAsk(){
   renderCtx(); $('#q').focus();
 }
 $('#traceView').addEventListener('click',e=>{
+  const fg=e.target.closest('[data-trfig]'); if(fg){fg.classList.toggle('big'); return}   // 그림 크게/작게
   const b=e.target.closest('[data-tr]'), T=S.trace; if(!b||!T) return;
   const a=b.dataset.tr, n=T.res?T.res.steps.length:0;
   if(a==='close'){traceClose();return}
@@ -3407,7 +3413,7 @@ $('#ctxMenu').addEventListener('click',async e=>{
   if(k==='copy'){const d=S.docs.find(x=>x.id===id); try{await navigator.clipboard.writeText(path||d?.title||''); toast('복사했습니다')}catch{toast('복사 실패')} return}
   if(k==='export'){
     if(S.doc&&S.doc.id===id){$('#bExport').click(); return}          // 지금 연 문서면 [파일로 저장] 버튼과 똑같이
-    const out=await A.export_doc(id); if(out) toast('저장됨: '+out);
+    const out=await A.export_doc(id); if(out&&out.error) toast(out.error,4000); else if(out) toast('저장됨: '+out);
   }
 });
 /* ---------- 실행 추적 환경 고르기 (문서마다 기억; 자동 = 파일 근처 가상환경 → ModViz 탐색 환경 → 앱 환경) ---------- */

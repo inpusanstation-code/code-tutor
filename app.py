@@ -25,6 +25,7 @@ import webview
 
 import keystore
 import ladder
+import office_read
 import ladder_pdf
 import modviz
 import symbols
@@ -679,7 +680,8 @@ def _find_in_py(f, names, roots, depth=0):
 
 # ---------- 코드가 읽고 쓰는 설정·데이터 파일 (config.ini, data.json …) ----------
 DATA_EXTS = ("ini", "cfg", "conf", "json", "jsonl", "yaml", "yml", "toml", "xml", "csv", "tsv", "txt", "env", "properties", "sql", "log")
-FILE_REF_RE = re.compile(r"""(["'])([^"'\n{}<>|*?]{0,200}\.(?:%s))\1""" % "|".join(DATA_EXTS), re.I)
+OFFICE_EXTS = ("xlsx", "xlsm", "docx", "docm")   # 엑셀·워드 — 읽기 전용 (office_read)
+FILE_REF_RE = re.compile(r"""(["'])([^"'\n{}<>|*?]{0,200}\.(?:%s))\1""" % "|".join(DATA_EXTS + OFFICE_EXTS), re.I)
 SKIP_DIRS = {".git", ".venv", "venv", "env", "node_modules", "__pycache__", ".mypy_cache", ".pytest_cache", "site-packages", ".idea", ".vscode"}
 SECRET_RE = re.compile(r"""(?im)^(\s*["']?[\w.-]*(?:key|secret|token|passw(?:or)?d|pwd|credential)[\w.-]*["']?\s*[:=]\s*)(?!\s*$)(.+?)(,?\s*)$""")
 
@@ -751,6 +753,8 @@ def mask_secrets(text):
 
 def data_preview(p, max_lines=80):
     """설정·데이터 파일 미리보기: 앞부분, 전체 줄 수, 구조 요약(섹션·키·열 이름), 키 이름들"""
+    if office_read.kind(p):                               # 엑셀·워드는 zip 안의 XML을 풀어 표·문단으로
+        return office_read.office_preview(p, max_lines)
     size = p.stat().st_size
     with open(p, "rb") as f:
         raw = f.read(2_000_000)
@@ -1291,6 +1295,7 @@ class Api:
         d["pdf_pages"] = meta.get("pdf", {}).get("pages", 0)
         d["pdf_source"] = meta.get("pdf", {}).get("source", "")
         d["github"] = meta.get("github")      # GitHub에서 받은 파일이면 {key, owner, repo, ref, path}
+        d["office"] = meta.get("office")      # 엑셀·워드에서 읽은 문서면 "xlsx" | "docx" (읽기 전용)
         d["annots"] = list(meta.get("annots", {}))
         with db() as c:
             qa = [dict(r) for r in c.execute("SELECT * FROM qa WHERE doc_id=? ORDER BY created", (doc_id,))]
@@ -1332,6 +1337,18 @@ class Api:
             return {"error": GXW_MSG}
         if ext == ".pdf":
             return self._import_pdf(p)
+        if office_read.kind(p) or ext in office_read.OLD:      # 엑셀·워드: 표·문단을 텍스트로 (읽기 전용)
+            if ext in office_read.OLD:
+                return {"error": office_read.old_format_msg(p)}
+            try:
+                text = office_read.office_text(p)
+            except office_read.OfficeError as e:
+                return {"error": str(e)}
+            except Exception as e:  # noqa: BLE001
+                return {"error": f"엑셀·워드 파일을 읽지 못했습니다 — {type(e).__name__}: {e}"}
+            return self._create(title or p.name, text, "plaintext", "code", str(p),
+                                {"office": office_read.kind(p), "orig_hash": hashlib.sha1(p.read_bytes()).hexdigest(),
+                                 "text_hash": text_hash(text), **(extra or {})})
         if ext == ".ipynb":
             raw = p.read_bytes()
             try:
@@ -1493,10 +1510,10 @@ class Api:
         if op.get("key"):
             return self.gh_open(op["key"], op["path"])
         p = Path(op.get("path") or "")
-        ok = p.suffix.lower() in (".py", ".pyi") or p.suffix.lower().lstrip(".") in DATA_EXTS or p.name.lower() == ".env"
+        ok = p.suffix.lower() in (".py", ".pyi") or p.suffix.lower().lstrip(".") in DATA_EXTS + OFFICE_EXTS or p.name.lower() == ".env"
         if not ok or not p.is_file():
             return {"error": "열 수 없는 파일입니다."}
-        if p.stat().st_size > 5_000_000:
+        if p.stat().st_size > (50_000_000 if office_read.kind(p) else 5_000_000):
             return {"error": f"파일이 너무 큽니다 ({p.stat().st_size // 1048576}MB) — 미리보기로 앞부분만 확인하세요."}
         with db() as c:
             r = c.execute("SELECT id FROM docs WHERE path=?", (str(p),)).fetchone()
@@ -1723,6 +1740,11 @@ class Api:
         meta = json.loads(d["meta"] or "{}")
         if meta.get("pdf"):
             return {"can": False, "reason": "PDF에서 가져온 래더는 원본(PDF)에 쓸 수 없습니다 — [파일로 저장]으로 .txt 저장"}
+        if meta.get("office"):
+            p = Path(d["path"]) if d["path"] else None
+            changed = bool(p and p.is_file() and hashlib.sha1(p.read_bytes()).hexdigest() != meta.get("orig_hash"))
+            return {"can": False, "reload": bool(p and not meta.get("github")), "disk_changed": changed, "missing": bool(p and not p.is_file()),
+                    "path": str(p or ""), "reason": "엑셀·워드 파일은 읽기 전용입니다 — 원본을 고치려면 엑셀·워드에서 여세요"}
         if meta.get("github"):
             g = meta["github"]
             return {"can": False, "reason": f"GitHub({g['owner']}/{g['repo']})에서 받아 온 파일이라 원본에 저장하지 않습니다 — [파일로 저장]으로 내 컴퓨터에 저장"}
@@ -2225,6 +2247,9 @@ class Api:
         try:
             if meta.get("ipynb"):
                 text, upd = ipynb_to_text(raw), {"orig_hash": hashlib.sha1(raw).hexdigest()}
+            elif meta.get("office"):                          # 엑셀·워드는 다시 풀어 읽기만 (앱 안에서 고칠 수 없음)
+                text, upd = office_read.office_text(p), {"orig_hash": hashlib.sha1(raw).hexdigest()}
+                force = True
             elif d["kind"] == "ladder" and meta.get("csv"):
                 text, cm = ladder.read_gx_csv(p)
                 upd = {"csv": cm, "orig_hash": hashlib.sha1(raw).hexdigest()}
@@ -2314,10 +2339,19 @@ class Api:
         if from_pdf:
             src = None
         name = src.name if src else d["title"] + (".csv" if is_lad and not from_pdf else ".txt")
+        office = meta.get("office")
+        if office and src:                                 # 엑셀·워드: 읽어 낸 텍스트를 따로 저장 (원본 형식으로는 쓰지 않음)
+            name = src.stem + (".md" if office == "docx" else ".txt")
         res = self._window.create_file_dialog(SAVE, directory=str(src.parent) if src else "", save_filename=name)
         if not res:
             return None
         out = res if isinstance(res, str) else res[0]
+        if office:
+            if office_read.kind(out) or Path(out).suffix.lower() in office_read.OLD:
+                return {"error": "엑셀·워드 형식으로는 저장할 수 없습니다 — 읽어 낸 내용은 .txt·.md 같은 텍스트로 저장됩니다."}
+            with open(out, "w", encoding="utf-8", newline="") as f:
+                f.write(d["content"])
+            return out                                     # 원본(엑셀·워드)과의 연결은 그대로
         if is_lad and out.lower().endswith(".csv"):
             ladder.write_gx_csv(d["content"], out, meta.get("csv"))
         elif out.lower().endswith(".ipynb"):
@@ -2767,6 +2801,10 @@ class Api:
         return (f"이 환경({name})에 '{mod}' 모듈이 없습니다 — [실행 환경]에서 이 프로젝트의 가상환경을 고르거나, "
                 f"프로젝트 폴더에서 'uv sync'(또는 'uv pip install {mod}')로 설치하세요.")
 
+    # 불러오는 데만 몇 초씩 걸리는 라이브러리 — 이걸 쓰는 코드는 실행 추적 시간 제한을 늘림
+    HEAVY_RE = re.compile(r"^\s*(?:import|from)\s+(tensorflow|torch|torchvision|keras|sklearn|cv2|pandas|matplotlib|scipy|seaborn|"
+                          r"transformers|ultralytics|statsmodels|plotly|openvino|onnxruntime|jax)\b", re.M)
+
     def _run_tracer(self, py, code, stdin="", max_steps=3000, cwd=None, timeout=10, isolated=False):
         flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if platform.system() == "Windows" else {}
         env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"}
@@ -2778,7 +2816,9 @@ class Api:
         try:
             r = subprocess.run(cmd, input=req, capture_output=True, timeout=timeout, cwd=str(cwd), env=env, **flags)
         except subprocess.TimeoutExpired:
-            return {"steps": [], "stdout": "", "error": f"{timeout}초 안에 끝나지 않아 멈췄습니다 (무한 반복, 긴 대기, 장비 응답 대기일 수 있음)"}
+            heavy = sorted(set(self.HEAVY_RE.findall(code)))
+            return {"steps": [], "stdout": "", "error": f"{timeout}초 안에 끝나지 않아 멈췄습니다 (무한 반복, 긴 대기, 장비 응답 대기일 수 있음"
+                    + (f" — {', '.join(heavy)} 불러오기·데이터 내려받기가 오래 걸렸을 수도 있습니다" if heavy else "") + ")"}
         except OSError as e:
             return {"steps": [], "stdout": "", "error": f"파이썬을 실행하지 못했습니다: {py} — {e}"}
         try:
@@ -2801,7 +2841,7 @@ class Api:
             compile(code, "<code>", "exec")
         except SyntaxError:                      # Jupyter 노트북의 %·! 줄은 건너뛰고 실행 (줄 번호는 그대로)
             code = symbols._notebook_safe(code)
-        res = self._run_tracer(py, code, stdin, 3000, cwd)
+        res = self._run_tracer(py, code, stdin, 3000, cwd, timeout=90 if self.HEAVY_RE.search(code) else 10)
         res["python"] = env_name
         res["env"] = {k: env[k] for k in ("name", "why", "source", "choice", "note")}
         hint = self._env_hint(res.get("error"), env_name)

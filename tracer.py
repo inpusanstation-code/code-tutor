@@ -5,9 +5,11 @@ Code Tutor가 별도 프로세스로 실행한다 (학생이 고른 파이썬 �
   출력(stdout JSON): {"steps": [...], "stdout": "...", "error": "...", "truncated": bool}
 학생 환경이 옛 파이썬일 수도 있어 3.6 문법만 쓴다.
 """
+import base64
 import builtins
 import io
 import json
+import os
 import sys
 import traceback
 import types
@@ -52,7 +54,24 @@ def defs(ns):
                   and getattr(v, "__module__", None) == "__main__")
 
 
+def figures(limit=6):
+    """프로그램이 만든 matplotlib 그림 → PNG(base64) 목록. 화면 없이(Agg) 그렸으므로 plt.show()가 창을 띄우고 기다리지 않는다"""
+    plt = sys.modules.get("matplotlib.pyplot")
+    if plt is None:
+        return []
+    out = []
+    try:
+        for n in plt.get_fignums()[:limit]:
+            buf = io.BytesIO()
+            plt.figure(n).savefig(buf, format="png", dpi=80, bbox_inches="tight")
+            out.append(base64.b64encode(buf.getvalue()).decode("ascii"))
+    except Exception:  # 그림 저장 실패는 추적 결과에 영향 주지 않음
+        pass
+    return out
+
+
 def main():
+    os.environ["MPLBACKEND"] = "Agg"   # 창 없는 별도 프로세스 — plt.show()가 닫히지 않는 창을 기다리지 않게
     req = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     code = req["code"]
     max_steps = int(req.get("max_steps") or 2000)
@@ -141,6 +160,7 @@ def main():
             result["error_line"] = lines[-1]
     finally:
         sys.stdout = real_out
+    result["figures"] = figures()
     result["stdout"] = out.getvalue()
     result["defs"] = defs(ns)
     real_out.buffer.write(json.dumps(result, ensure_ascii=False).encode("utf-8"))

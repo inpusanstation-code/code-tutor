@@ -68,6 +68,24 @@ class TraceEnvTest(unittest.TestCase):
         self.assertIn("'numpy_없는_모듈' 모듈이 없습니다", r.get("hint", ""))
         self.assertIn("uv sync", r["hint"])
 
+    @unittest.skipUnless(__import__("importlib").util.find_spec("matplotlib"), "matplotlib 없음")
+    def test_plt_show_does_not_block(self):
+        """plt.show()가 창을 기다리지 않고, 그린 그림은 PNG로 돌아옴"""
+        code = "import matplotlib.pyplot as plt\nplt.plot([1, 2, 3])\nplt.show()\nprint('끝')\n"
+        did = self.api.new_doc("p", code, "python")["id"]
+        self.api._trace_env = lambda d=None: {"python": sys.executable, "label": "시험", "name": "시험", "why": "", "source": "app", "choice": "auto", "note": ""}
+        r = self.api.trace_run(code, "", did)
+        self.assertEqual((r["error"], r["stdout"]), ("", "끝\n"))
+        self.assertEqual(len(r["figures"]), 1)
+        self.assertTrue(__import__("base64").b64decode(r["figures"][0]).startswith(b"\x89PNG"))
+
+    def test_heavy_import_timeout(self):
+        self.assertTrue(app.Api.HEAVY_RE.search("import numpy\nimport tensorflow as tf\n"))
+        self.assertTrue(app.Api.HEAVY_RE.search("from sklearn.model_selection import train_test_split\n"))
+        self.assertFalse(app.Api.HEAVY_RE.search("import os\n# import torch\n"))
+        r = self.api._run_tracer(sys.executable, "import time\n# import pandas\ntime.sleep(5)\n", timeout=1)
+        self.assertIn("1초 안에 끝나지 않아", r["error"])
+
     def test_pasted_code(self):
         did = self.api.new_doc("p", "print(1)\n", "python")["id"]
         r = self.api.trace_run("print(1)\n", "", did)
