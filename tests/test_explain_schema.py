@@ -391,5 +391,45 @@ class AppCacheTest(unittest.TestCase):
         self.assertTrue(self.api.explain_get(did, "중급")["data"]["enriched"])   # 캐시에 남아 다시 열어도 그대로
 
 
+class ControlBlocksTest(unittest.TestCase):
+    CODE = ("def f(xs, k):\n    if not xs:\n        return 0\n    n = 0\n    while n < k:\n        n += 1\n"
+            "    for x in xs:\n        if x > 0:\n            n += x\n        elif x == 0:\n            continue\n        else:\n            n -= 1\n    return n\n")
+
+    def chunk(self, cid, s, e, **kw):
+        return {"id": cid, "parentId": None, "kind": "pattern", "pattern": "iterate", "startLine": s, "endLine": e,
+                "title": "t", "how": "h", "dataChange": "d", "role": "r", "relatedChunkIds": [], "confidence": "high", **kw}
+
+    def data(self, *chunks):
+        norm, errs = es.validate({"schemaVersion": 2, "level": "beginner", "summary": "s", "input": {"type": "list", "example": "[]"},
+                                  "output": {"type": "int", "example": "0"}, "chunks": list(chunks)}, 15)
+        self.assertEqual(errs, [])
+        return norm
+
+    def test_blocks(self):
+        got = [(b["line"], b["end"], b["kind"]) for b in es.control_blocks(self.CODE)]
+        self.assertEqual(got, [(2, 3, "if"), (5, 6, "while"), (7, 13, "for"), (8, 9, "if"), (10, 11, "elif")])
+        self.assertEqual(es.control_blocks("def f(:\n"), [])                        # 문법 오류면 없음
+
+    def test_auto_fill(self):
+        norm = self.data(self.chunk("c1", 7, 13))
+        self.assertEqual(len(es.coverage_errors(norm, self.CODE)), 4)
+        out, k = es.add_control_chunks(norm, self.CODE)
+        self.assertEqual(k, 4)
+        self.assertEqual(es.coverage_errors(out, self.CODE), [])
+        by = {c["startLine"]: c for c in out["chunks"]}
+        self.assertEqual((by[2]["kind"], by[2]["supportType"]), ("support", "edge_case"))   # 몸통이 return 한 줄 → 경계 처리
+        self.assertEqual((by[8]["parentId"], by[8]["pattern"]), ("c1", "filter"))
+        self.assertEqual(by[5]["pattern"], "iterate")
+        self.assertIn("n < k", by[5]["how"])
+
+    def test_auto_skips_crossing(self):
+        """AI 청크와 걸쳐 겹치는 자리는 건너뛰어 검증을 깨지 않음"""
+        norm = self.data(self.chunk("c1", 1, 2, kind="support", pattern=None, supportType="setup"))
+        out, k = es.add_control_chunks(norm, self.CODE)
+        self.assertEqual(es.validate(out, 15)[1], [])
+        self.assertEqual(k, 4)                                                      # if(2~3)는 c1(1~2)과 걸쳐서 빠짐
+        self.assertNotIn(2, [c["startLine"] for c in out["chunks"] if c["id"] != "c1"])
+
+
 if __name__ == "__main__":
     unittest.main()

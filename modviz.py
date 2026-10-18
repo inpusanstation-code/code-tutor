@@ -1354,12 +1354,12 @@ UI_KEYS = ("drag_scroll", "drag_scroll_speed", "ai_scroll")      # 화면 설정
 
 
 def ui_prefs_norm(p):
-    """화면 설정을 올바른 값으로 — drag_scroll: grab | follow | off, drag_scroll_speed: 0.5~3배,
+    """화면 설정을 올바른 값으로 — drag_scroll: grab | follow | off, drag_scroll_speed: 0.5~10배,
     ai_scroll: follow(AI 답변이 나오는 끝을 따라감) | top(답변 첫 부분에 멈춰 둠)"""
     p = p or {}
     ds = p.get("drag_scroll") if p.get("drag_scroll") in ("grab", "follow", "off") else "grab"
     try:
-        sp = min(3.0, max(0.5, float(p.get("drag_scroll_speed") or 1.5)))
+        sp = min(10.0, max(0.5, float(p.get("drag_scroll_speed") or 1.5)))
     except (TypeError, ValueError):
         sp = 1.5
     return {"drag_scroll": ds, "drag_scroll_speed": sp, "ai_scroll": "top" if p.get("ai_scroll") == "top" else "follow"}
@@ -5359,7 +5359,7 @@ function openSettings(focusPid) {
       </div></div>`).join("")}
     <div class="provcard"><div class="pl"><b>우클릭 끌기 스크롤</b><span>오른쪽 버튼을 누른 채 위아래(가로로 넘치는 곳은 좌우)로 움직이면 화면이 스크롤됩니다. 끌지 않고 누르면 원래 우클릭. Code Tutor와 같은 설정을 씁니다.</span></div>
       <div class="pr"><div class="row"><select class="field" id="ds-dir" style="flex:1">${[["follow", "마우스를 내리면 페이지 아래로"], ["grab", "마우스를 내리면 페이지 위로 (종이 잡아끌기)"], ["off", "사용 안 함"]].map(([v, t]) => `<option value="${v}"${PREF.drag_scroll === v ? " selected" : ""}>${t}</option>`).join("")}</select>
-        <select class="field" id="ds-speed" style="width:96px">${[1, 1.5, 2, 3].map(v => `<option value="${v}"${+PREF.drag_scroll_speed === v ? " selected" : ""}>${v}배</option>`).join("")}</select></div><span class="res" id="ds-res"></span></div></div>
+        <select class="field" id="ds-speed" style="width:96px">${[1, 1.5, 2, 3, 4, 6, 8, 10].map(v => `<option value="${v}"${+PREF.drag_scroll_speed === v ? " selected" : ""}>${v}배</option>`).join("")}</select></div><span class="res" id="ds-res"></span></div></div>
     <div class="provcard"><div class="pl"><b>AI 답변이 나오는 동안</b><span>AI 해설·추가 질문의 답변이 나오는 동안 화면을 어떻게 둘지. Code Tutor와 같은 설정을 씁니다.</span></div>
       <div class="pr"><select class="field" id="as-mode">${[["follow", "나오는 끝부분을 따라 내려가기"], ["top", "답변 첫 부분에 멈춰 두기"]].map(([v, t]) => `<option value="${v}"${PREF.ai_scroll === v ? " selected" : ""}>${t}</option>`).join("")}</select><span class="res" id="as-res"></span></div></div>
   </div>`);

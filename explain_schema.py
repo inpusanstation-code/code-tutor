@@ -459,3 +459,78 @@ def level_view(data, level):
     out["chunks"] = chunks
     out["enriched"] = is_enriched(data)
     return out
+
+
+# ---------------------------------------------------------------- 반복문·조건문 빠짐없이 (해설 태그)
+def control_blocks(code):
+    """파이썬 코드의 반복문(for/while)·조건문(if/elif) 목록 [{line, end, kind, text}] — 줄 번호 순 (문법 오류면 [])"""
+    import ast as _ast
+    try:
+        tree = _ast.parse(code)
+    except SyntaxError:
+        return []
+    lines = code.split("\n")
+    out, elifs = [], set()
+    for n in _ast.walk(tree):
+        if isinstance(n, _ast.If) and len(n.orelse) == 1 and isinstance(n.orelse[0], _ast.If):
+            o = n.orelse[0]
+            if lines[o.lineno - 1].lstrip().startswith("elif"):
+                elifs.add(id(o))
+    for n in _ast.walk(tree):
+        if isinstance(n, (_ast.For, _ast.AsyncFor, _ast.While, _ast.If)):
+            kind = "for" if isinstance(n, (_ast.For, _ast.AsyncFor)) else "while" if isinstance(n, _ast.While) else ("elif" if id(n) in elifs else "if")
+            # 조건문은 그 조건의 몸통까지만 (뒤따르는 elif/else는 따로) · 반복문은 몸통 끝까지
+            end = n.body[-1].end_lineno if kind in ("if", "elif") and n.orelse else n.end_lineno
+            out.append({"line": n.lineno, "end": end, "kind": kind, "text": lines[n.lineno - 1].strip()[:80]})
+    return sorted(out, key=lambda b: b["line"])
+
+
+def coverage_errors(data, code):
+    """반복문·조건문 줄마다 그 줄에서 시작하는 청크가 있어야 함 → 빠진 것 오류 목록 (AI 재시도 문구)"""
+    starts = {c["startLine"] for c in data["chunks"]}
+    name = {"for": "반복문", "while": "반복문", "if": "조건문", "elif": "조건문"}
+    return [f"L{b['line']} '{b['text']}': {name[b['kind']]}에 청크가 없습니다 — {b['line']}~{b['end']}줄을 청크로 추가하세요"
+            for b in control_blocks(code) if b["line"] not in starts]
+
+
+def _describe(b, code):
+    """AI가 설명하지 않은 반복문·조건문 → 코드 문장으로 쉬운 풀이 (확신도 low로 표시)"""
+    import ast as _ast
+    src = code.split("\n")[b["line"] - 1].strip().rstrip(":")
+    try:
+        node = _ast.parse(src + ":\n    pass").body[0] if b["kind"] != "elif" else _ast.parse("if" + src[4:] + ":\n    pass").body[0]
+    except SyntaxError:
+        node = None
+    if b["kind"] == "for" and isinstance(node, _ast.For):
+        return f"‘{_ast.unparse(node.iter)}’의 값을 하나씩 꺼내 {_ast.unparse(node.target)}에 담으며 몸통을 반복한다"
+    if b["kind"] == "while" and isinstance(node, _ast.While):
+        return f"‘{_ast.unparse(node.test)}’ 조건이 참인 동안 몸통을 계속 반복한다"
+    if isinstance(node, _ast.If):
+        return f"‘{_ast.unparse(node.test)}’ 조건이 참일 때만 몸통을 실행한다" + (" (앞의 조건이 아닐 때 확인)" if b["kind"] == "elif" else "")
+    return f"'{src}' 블록"
+
+
+def add_control_chunks(data, code):
+    """검사 뒤에도 빠진 반복문·조건문에 자동 청크를 붙인다 (가장 안쪽 청크의 자식, 겹치면 건너뜀) → (새 데이터, 붙인 수)"""
+    blocks = [b for b in control_blocks(code) if b["line"] not in {c["startLine"] for c in data["chunks"]}]
+    if not blocks:
+        return data, 0
+    lines = code.split("\n")
+    chunks, added = list(data["chunks"]), 0
+    for k, b in enumerate(blocks):
+        par = [c for c in chunks if c["startLine"] <= b["line"] and b["end"] <= c["endLine"]]
+        parent = min(par, key=lambda c: c["endLine"] - c["startLine"]) if par else None
+        body = [l.strip() for l in lines[b["line"]:b["end"]] if l.strip()]
+        guard = b["kind"] in ("if", "elif") and len(body) == 1 and body[0].split(" ")[0] in ("return", "raise", "continue", "break")
+        c = {"id": next(f"auto{j}" for j in range(k + 1, 10_000) if f"auto{j}" not in {x["id"] for x in chunks}), "parentId": parent["id"] if parent else None,
+             "kind": "support" if guard else "pattern", **({"supportType": "edge_case"} if guard else {"pattern": "iterate" if b["kind"] in ("for", "while") else "filter"}),
+             "startLine": b["line"], "endLine": b["end"],
+             "title": ("반복문" if b["kind"] in ("for", "while") else "조건문") + ": " + b["text"].rstrip(":"),
+             "how": _describe(b, code), "dataChange": "",
+             "role": "AI가 따로 설명하지 않은 " + ("반복문" if b["kind"] in ("for", "while") else "조건문") + " — 코드 문장을 그대로 풀이했습니다",
+             "relatedChunkIds": [], "confidence": "low", "complexity": None, "application": None}
+        if not validate({**data, "chunks": chunks + [c]}, len(lines))[1]:   # 걸쳐 겹치면 그 자리는 건너뜀
+            chunks.append(c)
+            added += 1
+    out, errs = validate({**data, "chunks": chunks}, len(lines))
+    return (out, added) if not errs else (data, 0)

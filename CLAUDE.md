@@ -24,7 +24,7 @@
 | `tracer.py` | 실행 추적기. 학생이 고른 파이썬 환경에서 별도 프로세스로 실행되므로 **Python 3.6 문법만** 사용 |
 | `keystore.py` | API 키 보관 (Windows 자격 증명 관리자, keyring). ModViz와 같은 항목(서비스 `ModViz`, 이름=공급자 id)을 씀 |
 | `explain_schema.py` | AI 코드 해설 결과의 스키마(v2)·검증·구버전 변환·캐시 키. AI 호출·화면과 분리된 순수 함수 (표준 라이브러리만). technique 목록은 `explain_techniques.json`, 개발용 정답 분석은 `fixtures/explain/` (환경변수 `CODETUTOR_EXPLAIN_FIXTURE=1`) |
-| `explain_prompt.py` | AI 코드 해설 분석 프롬프트와 버전(`VERSION` — 바꾸면 올림, 캐시 키에 들어감)·레벨별 깊이·재시도 문구 |
+| `explain_prompt.py` | AI 코드 해설 분석 프롬프트와 버전(`VERSION` — 바꾸면 올림, 캐시 키에 들어감)·레벨별 깊이·재시도 문구. 반복문·조건문은 `explain_schema.control_blocks`(AST) 목록을 함께 주고 `coverage_errors`로 재시도, 그래도 빠지면 `add_control_chunks`로 채움 |
 | `explain_enrich_prompt.py` | AI 코드 해설 2차 분석(청크별 복잡도·응용 + 전체 복잡도) 프롬프트와 버전 — 1차 분석과 따로 받고 따로 캐시. 레벨별로 보여 줄 필드는 `explain_schema.level_view` |
 | `explain_measure.py` · `complexity_probe.py` | 복잡도 직접 확인해보기: 학생 파이썬으로 `complexity_probe.py`를 별도 프로세스(-I, 임시 폴더)로 실행해 크기 10~10,000의 실행 줄 수·시간을 재고 증가율을 AI 설명과 비교. probe는 감사 훅으로 파일 쓰기·삭제·네트워크·프로그램 실행을 막는다 (3.8+), 크기마다 3초 제한 |
 | `eval_explain.py` | AI 코드 해설 품질 평가 (정답 `fixtures/explain_eval/expected.json`과 일치율, 틀린 유형, 첫 응답의 형식 오류). 실제 AI 호출 |

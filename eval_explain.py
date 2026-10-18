@@ -222,6 +222,9 @@ def run_ai(names, level, provider, model, enrich, delay=0.0):
         else:
             if any(f == "onExplainDone" and a[1].get("retried") for f, a in events):
                 note = "1차 재시도함"
+            auto = next((a[1].get("autoCtrl") for f, a in events if f == "onExplainDone"), 0)
+            if auto:
+                note += f" 반복문·조건문 자동 태그 {auto}곳"
             data = analysis
             if enrich:
                 events.clear()

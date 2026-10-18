@@ -2104,8 +2104,9 @@ class Api:
         """AI 분석 → 검증 → 실패하면 검증 오류를 AI에 알려 1회 재시도 → 캐시"""
         code = d["content"]
         n = len(code.split("\n"))
-        msgs = [{"role": "user", "content": explain_prompt.user(d["title"], numbered(code, 1, len(code.rstrip().split("\n"))))}]   # 끝 빈 줄은 빼고
-        errs = []
+        blocks = explain_schema.control_blocks(code) if d.get("lang") == "python" else []   # 반복문·조건문은 빠짐없이 청크로
+        msgs = [{"role": "user", "content": explain_prompt.user(d["title"], numbered(code, 1, len(code.rstrip().split("\n"))), blocks)}]   # 끝 빈 줄은 빼고
+        errs, best = [], None
         try:
             cfg = load_cfg()
             for attempt in range(2):
@@ -2119,6 +2120,7 @@ class Api:
                         if len(out) % 20 == 0:
                             self._js("onExplainProgress", jid, sum(map(len, out)), attempt)
                 raw = "".join(out)
+                norm = None
                 try:
                     data = parse_json(raw)
                 except ValueError as e:
@@ -2130,10 +2132,19 @@ class Api:
                             if isinstance(c, dict):
                                 c["complexity"] = c["application"] = None
                     norm, errs = explain_schema.validate(data, n, code.split("\n"))
-                    if not errs:
-                        self._explain_cache_put(explain_schema.cache_key(code, lv, EXPLAIN_PROMPT_VERSION), d["id"], lv, norm)
-                        self._js("onExplainDone", jid, {"source": "ai", "data": self._view(d, norm, lv), "retried": attempt > 0})
-                        return
+                    if not errs and blocks and attempt == 0:
+                        errs = explain_schema.coverage_errors(norm, code)   # 빠진 반복문·조건문이 있으면 한 번 더 시킴
+                        if errs:
+                            best, norm = norm, None
+                if norm is None and attempt == 1 and best:   # 두 번째가 형식 검사에 실패하면 첫 번째(형식은 통과)를 씀
+                    norm = best
+                if norm is not None:
+                    added = 0
+                    if blocks:                                    # 그래도 빠진 곳은 코드 문장으로 풀이한 태그를 붙임 (확신도 low)
+                        norm, added = explain_schema.add_control_chunks(norm, code)
+                    self._explain_cache_put(explain_schema.cache_key(code, lv, EXPLAIN_PROMPT_VERSION), d["id"], lv, norm)
+                    self._js("onExplainDone", jid, {"source": "ai", "data": self._view(d, norm, lv), "retried": attempt > 0, "autoCtrl": added})
+                    return
                 msgs = msgs[:1] + [{"role": "assistant", "content": raw[:8000]},
                                    {"role": "user", "content": explain_prompt.retry(errs)}]
             self._js("onExplainError", jid, {"message": "AI가 낸 분석이 형식 검사를 두 번 통과하지 못했습니다.", "errors": errs[:20]})

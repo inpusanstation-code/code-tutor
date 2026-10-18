@@ -107,6 +107,34 @@ class ExplainAITest(unittest.TestCase):
         self.assertTrue(res["retried"])
         self.assertIn("'loop'는 허용 값이 아닙니다", SEEN[1]["messages"][-1]["content"])   # 검증 오류를 AI에 알려 줌
 
+    def _ctrl_doc(self):
+        """for 안에 if가 있는 코드 + 그 if를 빠뜨린 분석"""
+        code = "def f(nums):\n    total = 0\n    for x in nums:\n        if x > 0:\n            total += x\n    return total\n"
+        self.did = self.api.new_doc("g.py", code, "python")["id"]
+        g = json.loads(json.dumps(GOOD))
+        g["chunks"][1]["endLine"] = 5
+        g["chunks"][2]["startLine"] = g["chunks"][2]["endLine"] = 5
+        g["chunks"][3]["startLine"] = g["chunks"][3]["endLine"] = 6
+        return json.dumps(g)
+
+    def test_control_coverage_retry_then_auto(self):
+        """반복문·조건문이 빠지면 목록을 주고 한 번 더 → 그래도 빠지면 코드 문장 풀이 태그로 채움"""
+        g = self._ctrl_doc()
+        REPLIES.extend([g, g])
+        fn, (jid, res) = self.run_job()
+        self.assertEqual(fn, "onExplainDone")
+        self.assertIn("L4-5 조건문: if x > 0:", SEEN[0]["messages"][-1]["content"])          # 처음부터 목록을 줌
+        self.assertIn("L4 'if x > 0:': 조건문에 청크가 없습니다", SEEN[1]["messages"][-1]["content"])
+        self.assertEqual(res["autoCtrl"], 1)
+        auto = [c for c in res["data"]["chunks"] if c["startLine"] == 4]
+        self.assertEqual((auto[0]["parentId"], auto[0]["confidence"]), ("c1", "low"))
+        self.assertIn("x > 0", auto[0]["how"])
+
+    def test_control_second_reply_broken_uses_first(self):
+        REPLIES.extend([self._ctrl_doc(), "JSON 아님"])
+        fn, (jid, res) = self.run_job()
+        self.assertEqual((fn, res["autoCtrl"]), ("onExplainDone", 1))     # 형식이 맞던 첫 답 + 자동 태그
+
     def test_fail_twice(self):
         REPLIES.extend(["설명만 하고 JSON은 없음", json.dumps({**GOOD, "chunks": []})])
         fn, (jid, res) = self.run_job()

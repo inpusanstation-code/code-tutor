@@ -1,6 +1,7 @@
 """AI 코드 해설 — 분석 프롬프트 (본문을 바꾸면 VERSION을 올린다 → 캐시 키가 바뀌어 예전 해설을 다시 쓰지 않음)."""
 
-VERSION = "2"      # 2: 반복문 청크 범위·형제 줄 공유·반복문 분류 규칙, 줄 수 명시, 재시도 고치는 법 (평가 결과 반영)
+VERSION = "3"      # 2: 반복문 청크 범위·형제 줄 공유·반복문 분류 규칙, 줄 수 명시, 재시도 고치는 법 (평가 결과 반영)
+                   # 3: 반복문·조건문마다 청크 하나씩 (목록을 함께 줌)
 
 # 레벨이 달라지면 말투가 아니라 '무엇을 담는지(깊이)'가 달라진다
 DEPTH = {
@@ -70,6 +71,10 @@ SYSTEM = """당신은 프로그래밍 초보자를 가르치는 코드 튜터입
 - for/while 반복 그 자체는 언제나 kind=pattern, pattern=iterate 입니다. 몸통이 더하기·고르기를 하더라도 반복문 청크는 iterate로 두고,
   몸통 안의 조건은 filter, 결과 쌓기는 accumulate처럼 **안쪽 청크**(parentId = 반복문 청크 id)로 따로 둡니다.
 - iterate 청크의 줄 범위는 for/while 줄부터 **몸통의 마지막 줄까지** 입니다. 반복 줄 하나만 청크로 잡지 마세요.
+- **모든 반복문(for/while)과 조건문(if/elif)은 그 줄에서 시작하는 청크를 하나씩 가집니다.** 코드 아래에 그 목록을 줍니다.
+  조건문 청크는 if/elif 줄부터 그 조건의 몸통 끝까지(뒤따르는 elif·else는 넣지 않음)이고, role에는 이 조건이 코드 전체에서 맡은 역할
+  (무엇을 걸러내는지, 어떤 경우를 따로 처리하는지)을 씁니다. 반복문 청크의 role에는 무엇을 하나씩 훑는지와 그 반복의 목적을 씁니다.
+  몸통이 return/raise/continue/break 한 줄뿐인 조건문은 kind=support, supportType=edge_case 또는 validate로 둡니다.
 - 한 줄은 같은 단계(같은 parentId)의 두 청크에 동시에 들어갈 수 없습니다. 같은 줄을 둘이 써야 하면 작은 쪽을 큰 쪽의 자식으로 둡니다.
   예: if 안의 return(기저 조건·빈 입력 처리)은 그 if 청크 안에 포함하고, 따로 청크로 만들려면 그 if 청크의 자식으로 둡니다.
 - 예시 (줄 번호는 예시일 뿐):
@@ -106,8 +111,14 @@ def system(level):
     return SYSTEM.format(level=level, depth=DEPTH.get(level, DEPTH["beginner"]))
 
 
-def user(title, listing):
-    return USER.format(title=title or "(제목 없음)", listing=listing, n=listing.count("\n") + 1)
+def user(title, listing, blocks=()):
+    """blocks: explain_schema.control_blocks — 청크를 꼭 만들어야 하는 반복문·조건문 목록"""
+    s = USER.format(title=title or "(제목 없음)", listing=listing, n=listing.count("\n") + 1)
+    if blocks:
+        name = {"for": "반복문", "while": "반복문", "if": "조건문", "elif": "조건문"}
+        s += "\n\n## 청크가 꼭 있어야 하는 반복문·조건문 (startLine = 앞 번호, endLine = 뒤 번호)\n" + "\n".join(
+            f"- L{b['line']}-{b['end']} {name[b['kind']]}: {b['text']}" for b in blocks)
+    return s
 
 
 # 형식 오류 종류별로 고치는 법 (재시도 문구에 붙임)
@@ -117,6 +128,7 @@ FIX = (
     ("빈 줄만", "빈 줄만 가리키는 청크가 있습니다 → 줄 번호가 밀리지 않았는지 코드의 '번호| ' 앞 숫자를 다시 확인하세요."),
     ("코드 범위", "코드에 없는 줄 번호를 썼습니다 → 코드의 '번호| ' 앞 숫자를 그대로 쓰세요."),
     ("없는 청크", "parentId·relatedChunkIds에는 chunks에 실제로 있는 id만 씁니다."),
+    ("청크가 없습니다 —", "목록의 반복문·조건문마다 그 줄에서 시작하는 청크를 만드세요 (이미 있는 큰 청크 안이면 parentId로 그 청크를 가리킴)."),
     ("허용 값이 아닙니다", "pattern·supportType·confidence는 정해진 값 중에서만 고릅니다."),
 )
 
