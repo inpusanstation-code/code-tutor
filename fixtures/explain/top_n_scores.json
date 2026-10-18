@@ -1,0 +1,222 @@
+{
+  "schemaVersion": 2,
+  "level": "beginner",
+  "summary": "이름별 점수 사전에서 점수가 높은 순으로 상위 n명의 이름을 골라 목록으로 돌려줍니다.",
+  "input": {
+    "type": "dict[str, int], int",
+    "example": "{'민수': 80, '지영': 95, '철수': 70}, 2"
+  },
+  "output": {
+    "type": "list[str]",
+    "example": "['지영', '민수']"
+  },
+  "overall": {
+    "time": "O(m log m)",
+    "space": "O(m)",
+    "oneLineTip": "가장 시간이 드는 곳은 정렬입니다. 상위 몇 명만 필요하면 heapq.nlargest로 더 빠르게 할 수 있습니다."
+  },
+  "chunks": [
+    {
+      "id": "c0",
+      "parentId": null,
+      "kind": "support",
+      "supportType": "validate",
+      "startLine": 2,
+      "endLine": 3,
+      "title": "n이 0 이하면 빈 목록",
+      "how": "몇 명을 고를지(n)가 0 이하인지 먼저 확인해 바로 빈 목록을 돌려준다",
+      "dataChange": "n = 0 → []",
+      "role": "n이 음수면 ranked[:n]이 '뒤에서 몇 개 빼고'가 되어 엉뚱한 결과가 나오는 것을 막는다",
+      "relatedChunkIds": [],
+      "confidence": "high",
+      "complexity": null,
+      "application": null
+    },
+    {
+      "id": "c1",
+      "parentId": null,
+      "kind": "pattern",
+      "pattern": "sort_search",
+      "startLine": 4,
+      "endLine": 4,
+      "title": "점수 높은 순으로 줄 세우기",
+      "how": "(이름, 점수) 쌍을 점수 기준으로 큰 것부터 정렬한다",
+      "dataChange": "{'민수': 80, '지영': 95, '철수': 70} → [('지영', 95), ('민수', 80), ('철수', 70)]",
+      "role": "아래 순회(c3)가 앞에서부터 n개만 꺼내면 상위 n명이 되도록 순서를 만든다",
+      "relatedChunkIds": [
+        "c3"
+      ],
+      "confidence": "high",
+      "complexity": {
+        "technique": "comparison_sort",
+        "time": "O(m log m)",
+        "space": "O(m)",
+        "why": "sorted는 서로 비교하며 정렬하므로 사람 수 m에 대해 m log m 번쯤 비교하고, 정렬된 새 목록을 만든다",
+        "easyExplain": "사람이 10배 많아지면 시간은 10배보다 조금 더 걸린다",
+        "alternatives": [
+          {
+            "name": "heapq.nlargest(n, scores.items(), key=...)",
+            "tradeoff": "n이 m보다 훨씬 작으면 O(m log n)으로 더 빠르다. 전체 순위가 필요하면 정렬이 낫다"
+          }
+        ],
+        "pitfall": "reverse=True를 빼면 점수가 낮은 순이 된다. 점수가 같으면 원래 넣은 순서가 유지된다",
+        "confidence": "high",
+        "implNotes": "sorted는 Timsort라 안정 정렬이다 — 점수가 같으면 원래 순서가 유지된다. 정렬용 새 리스트를 만들어 O(m) 메모리를 더 쓴다.",
+        "scaling": "m이 매우 크고 n이 작으면 전체 정렬보다 heapq.nlargest(O(m log n), O(n) 메모리)가 유리하다. 데이터가 계속 들어오면 크기 n의 힙을 유지하는 스트리밍 방식을 쓴다."
+      },
+      "application": {
+        "recognitionSignals": [
+          "'상위', '1등부터', '가장 큰 k개' 같은 문제 문장"
+        ],
+        "variations": [
+          {
+            "change": "이름 가나다순",
+            "before": "key=lambda kv: kv[1], reverse=True",
+            "after": "key=lambda kv: kv[0]"
+          }
+        ],
+        "transfer": {
+          "domain": "쇼핑몰",
+          "example": "판매량 상위 10개 상품을 보여 준다",
+          "mapping": "scores → 상품별 판매량, n → 10"
+        },
+        "composition": "정렬 + 앞에서 n개 = 상위 n개",
+        "confidence": "high"
+      }
+    },
+    {
+      "id": "c2",
+      "parentId": null,
+      "kind": "support",
+      "supportType": "init",
+      "startLine": 5,
+      "endLine": 5,
+      "title": "결과 이름을 담을 빈 목록",
+      "how": "고른 이름을 차례로 넣을 빈 목록 []로 시작한다",
+      "dataChange": "result = []",
+      "role": "아래 변환(c4)이 이름을 하나씩 붙여 넣는다. 아직 고른 사람이 없으므로 비어 있는 []로 시작한다",
+      "relatedChunkIds": [
+        "c4",
+        "c5"
+      ],
+      "confidence": "high",
+      "complexity": null,
+      "application": null
+    },
+    {
+      "id": "c3",
+      "parentId": null,
+      "kind": "pattern",
+      "pattern": "iterate",
+      "startLine": 6,
+      "endLine": 7,
+      "title": "앞에서 n명만 하나씩 꺼내기",
+      "how": "정렬된 목록의 앞 n개만 잘라 차례로 꺼낸다",
+      "dataChange": "ranked[:2] → ('지영', 95), ('민수', 80)",
+      "role": "정렬(c1)의 결과에서 상위 n명만 변환(c4)으로 보낸다",
+      "relatedChunkIds": [
+        "c1"
+      ],
+      "confidence": "high",
+      "complexity": {
+        "technique": "linear_scan",
+        "time": "O(n)",
+        "space": "O(n)",
+        "why": "잘라 낸 n개만 한 번씩 돈다. ranked[:n]이 n개짜리 새 목록을 만든다",
+        "easyExplain": "고를 사람 수만큼만 일한다",
+        "alternatives": [
+          {
+            "name": "[name for name, _ in ranked[:n]]",
+            "tradeoff": "한 줄 리스트 컴프리헨션. 같은 O(n)"
+          }
+        ],
+        "pitfall": "n이 사람 수보다 커도 오류 없이 있는 만큼만 나온다",
+        "confidence": "high"
+      },
+      "application": {
+        "recognitionSignals": [
+          "'앞에서 k개', '처음 몇 개만' 같은 조건"
+        ],
+        "variations": [
+          {
+            "change": "하위 n명",
+            "before": "ranked[:n]",
+            "after": "ranked[-n:]"
+          }
+        ],
+        "transfer": {
+          "domain": "게시판",
+          "example": "최신 글 5개만 보여 준다",
+          "mapping": "ranked → 날짜순 글 목록, n → 5"
+        },
+        "composition": "정렬 + 자르기 + 변환",
+        "confidence": "high"
+      }
+    },
+    {
+      "id": "c4",
+      "parentId": "c3",
+      "kind": "pattern",
+      "pattern": "transform",
+      "startLine": 7,
+      "endLine": 7,
+      "title": "점수는 빼고 이름만 담기",
+      "how": "(이름, 점수) 쌍에서 이름만 꺼내 결과 목록 끝에 붙인다",
+      "dataChange": "result: [] → ['지영'] → ['지영', '민수']",
+      "role": "빈 목록(c2)을 채워 최종 답을 만든다",
+      "relatedChunkIds": [
+        "c2",
+        "c5"
+      ],
+      "confidence": "high",
+      "complexity": {
+        "technique": null,
+        "time": "O(1)",
+        "space": "O(1)",
+        "why": "append는 목록 끝에 하나 붙이는 일이라 평균 O(1)",
+        "easyExplain": "목록이 길어도 끝에 하나 붙이는 데 드는 시간은 같다",
+        "alternatives": [],
+        "pitfall": "result.append(score)로 쓰면 이름 대신 점수가 담긴다",
+        "confidence": "high"
+      },
+      "application": {
+        "recognitionSignals": [
+          "'~만 뽑아서 목록으로' 같은 문제 문장"
+        ],
+        "variations": [
+          {
+            "change": "'이름(점수)' 형태로",
+            "before": "result.append(name)",
+            "after": "result.append(f'{name}({score})')"
+          }
+        ],
+        "transfer": {
+          "domain": "주소록",
+          "example": "연락처 목록에서 이름만 뽑는다",
+          "mapping": "(name, score) → (이름, 전화번호)"
+        },
+        "composition": "순회 + 변환 = 새 목록 만들기",
+        "confidence": "high"
+      }
+    },
+    {
+      "id": "c5",
+      "parentId": null,
+      "kind": "support",
+      "supportType": "return",
+      "startLine": 8,
+      "endLine": 8,
+      "title": "이름 목록 돌려주기",
+      "how": "다 담은 뒤 결과 목록을 돌려준다",
+      "dataChange": "['지영', '민수']를 함수 밖으로",
+      "role": "변환(c4)이 채운 이름 목록(list[str])이 함수의 답이다",
+      "relatedChunkIds": [
+        "c4",
+        "c2"
+      ],
+      "confidence": "high",
+      "complexity": null,
+      "application": null
+    }
+  ]
+}

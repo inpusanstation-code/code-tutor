@@ -165,6 +165,94 @@ body.ctrl .sym{cursor:pointer;text-decoration:underline;text-underline-offset:3p
 .pk-pre{white-space:pre;font:11.5px/1.45 Consolas,monospace;max-height:220px;overflow:auto;background:#0f1115;border:1px solid var(--b);padding:6px;border-radius:4px;margin:6px 0 0}
 .pk-cand a{color:#f4a261;cursor:pointer;margin-right:10px;font-family:Consolas,monospace;font-size:11.5px} .pk-cand a.on{text-decoration:underline}
 .pk-keys code{color:#f4a261} .pk-keys a{color:#ffd866;cursor:pointer;margin-left:3px;font-family:Consolas,monospace}
+/* ---------- AI 코드 해설: 코드 위 오버레이 (원본 글자는 그대로) ---------- */
+.ex-k-iterate{--exc:#5aa9ff} .ex-k-filter{--exc:#ebcb8b} .ex-k-transform{--exc:#c792ea} .ex-k-accumulate{--exc:#3ddc84}
+.ex-k-group{--exc:#f4a261} .ex-k-sort_search{--exc:#4fd6be} .ex-k-sup{--exc:#7d8799}
+.exg{flex:none;position:relative;align-self:stretch;user-select:none}
+.exb{position:absolute;top:0;bottom:0;width:4px;background:var(--exc);opacity:.85}
+.exb.s{top:3px;border-radius:2px 2px 0 0} .exb.e{bottom:3px;border-radius:0 0 2px 2px}
+.exb.sup{background:repeating-linear-gradient(var(--exc) 0 4px,transparent 4px 7px);opacity:.7}
+.extag{position:absolute;top:1px;height:calc(100% - 2px);max-height:19px;padding:0 5px;border-radius:4px;font:11px/17px "Malgun Gothic",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  color:var(--exc);background:color-mix(in srgb,var(--exc) 14%,transparent);border:1px solid color-mix(in srgb,var(--exc) 55%,transparent);cursor:pointer}
+.extag.sup{border-style:dashed;color:#aab3c4}
+.extag:hover,.extag:focus-visible,.extag.on{background:color-mix(in srgb,var(--exc) 30%,transparent);outline:none}
+.extag.on{box-shadow:0 0 0 1px var(--exc)}
+.code.ex-dim .ln:not(.ex-in) .src{opacity:.32;transition:opacity .15s}
+.code.ex-dim .ln.ex-in{background:color-mix(in srgb,var(--exc,#5aa9ff) 7%,transparent)}
+.exbar{flex:none;border-bottom:1px solid var(--b);background:var(--p);padding:6px 10px;font-size:12px;max-height:40%;overflow:auto}
+.exbar[hidden]{display:none}
+.exbar .exsum{color:var(--t);margin-bottom:5px;line-height:1.5} .exbar .exsum small{color:var(--m)}
+.exflow{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:4px 0}
+.exflow .io{color:var(--m);font-size:11px} .exflow .ar{color:#5a6274}
+.exnode{font-size:11.5px;padding:1px 7px;border-radius:10px;border:1px solid color-mix(in srgb,var(--exc) 60%,transparent);color:var(--exc);background:color-mix(in srgb,var(--exc) 10%,transparent)}
+.exnode.sup{border-style:dashed;font-size:10.5px;padding:0 6px;color:#aab3c4}
+.exnode.child{opacity:.85} .exnode.on{box-shadow:0 0 0 1px var(--exc)}
+.exlegend{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-top:4px;color:var(--m)}
+.exchip{font-size:11px;padding:0 6px;border-radius:9px;border:1px solid color-mix(in srgb,var(--exc) 55%,transparent);color:var(--exc);background:none}
+.exchip.off{opacity:.4;text-decoration:line-through}
+.exbar .exst{display:flex;gap:8px;align-items:center;color:var(--m)} .exbar .exerr{color:var(--off);white-space:pre-wrap}
+.exbar details{margin-top:4px;color:var(--m)} .exbar details li{font:11px Consolas,monospace}
+#exCard{position:fixed;z-index:16;width:420px;max-width:calc(100vw - 20px);max-height:60vh;overflow:auto;background:var(--p);border:1px solid var(--b);border-top:3px solid var(--exc);
+  border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.5);padding:10px 12px;font-size:12.5px;line-height:1.55}
+#exCard[hidden]{display:none}
+#exCard h4{margin:0 0 2px;font-size:14px;color:var(--t);display:flex;gap:6px;align-items:center}
+#exCard h4 .x{margin-left:auto;padding:0 7px}
+#exCard .meta{color:var(--m);font-size:11.5px;margin-bottom:6px}
+#exCard .low{color:var(--gold,#ebcb8b)}
+#exCard dl{margin:0} #exCard dt{color:var(--m);font-size:11px;margin-top:7px} #exCard dd{margin:1px 0 0}
+#exCard dd.mono{font-family:Consolas,monospace;font-size:12px;background:#0f1115;border:1px solid var(--b);border-radius:4px;padding:3px 6px;white-space:pre-wrap;overflow-wrap:anywhere}
+.exask{flex:none;display:flex;gap:6px;align-items:center;padding:5px 10px;border-bottom:1px solid var(--b);background:var(--p);font-size:12px}
+.exask[hidden]{display:none} .exask input{flex:1;min-width:0}
+.exto{color:var(--m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%} .exto b{color:var(--exc,var(--t));font-weight:600}
+.exto .x{cursor:pointer;margin-left:4px;color:var(--m)} .exto .x:hover{color:var(--off)}
+#exCard .quick{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px;padding-top:8px;border-top:1px solid var(--b)} #exCard .quick button{font-size:11.5px}
+.extabs{display:flex;gap:2px;margin:2px 0 8px;border-bottom:1px solid var(--b)}
+.extab{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:4px 10px;color:var(--m);font-size:12px}
+.extab.on{color:var(--t);border-bottom-color:var(--exc)}
+.exbadge{display:inline-block;font:11.5px Consolas,monospace;padding:0 6px;border-radius:9px;border:1px solid var(--b);margin:0 4px 4px 0;color:var(--t)}
+.exbadge.tech{font-family:inherit;color:var(--exc);border-color:color-mix(in srgb,var(--exc) 55%,transparent)}
+.exai{display:inline-block;font-size:10.5px;padding:0 6px;border-radius:9px;color:#1b1e24;background:var(--gold,#ebcb8b);margin-left:4px;vertical-align:1px}
+.exbo{font:10px Consolas,monospace;margin-left:4px;opacity:.85}
+.exov{color:var(--m);font-size:11.5px;margin-left:6px}
+.exnone{color:var(--m);margin:6px 0}
+.exvar{margin:5px 0 8px} .exvar b{font-weight:600;font-size:12px}
+.exvar .del,.exvar .add{font:11.5px/1.5 Consolas,monospace;padding:1px 6px;white-space:pre-wrap;overflow-wrap:anywhere}
+.exvar .del{background:rgba(224,108,117,.12);color:#e8a0a6} .exvar .add{background:rgba(61,220,132,.1);color:#8fe0b0}
+#exCard ul{margin:2px 0;padding-left:18px}
+.exmeas{margin-top:10px;padding-top:8px;border-top:1px dashed var(--b)}
+.exmeas .hd{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.exmeas svg{display:block;width:100%;max-width:380px;height:auto;margin:6px 0}
+.exmeas svg text{fill:var(--m);font:10px Consolas,monospace}
+.exmeas .warn{margin:6px 0;padding:6px 8px;border-radius:6px;background:rgba(235,203,139,.12);border:1px solid rgba(235,203,139,.5)}
+.exmeas .ok{color:var(--on)} .exmeas small{color:var(--m)}
+.exmeas table{border-collapse:collapse;font:11px Consolas,monospace;color:var(--m)} .exmeas td{padding:0 8px 0 0;text-align:right}
+.exwork{flex:none;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:5px 10px;border-bottom:1px solid var(--b);background:var(--p);font-size:12px}
+.exwork[hidden]{display:none} .exwork .sep{width:1px;height:16px;background:var(--b)}
+.exwork .seg{display:inline-flex} .exwork .seg button{border-radius:0;margin-left:-1px} .exwork .seg button:first-child{border-radius:4px 0 0 4px} .exwork .seg button:last-child{border-radius:0 4px 4px 0}
+.exwork .seg button.on{background:#24527f;border-color:#3b7bc4}
+.exwork .st{color:var(--m)} .exwork .st.dirty{color:var(--gold,#ebcb8b)} .exwork .st.warn{color:var(--off)}
+.ln.excm{background:rgba(90,169,255,.07);position:relative} .ln.excm .src{color:#7f9cc4;font-style:italic}
+.excx{position:absolute;right:2px;top:1px;height:calc(100% - 2px);max-height:18px;padding:0 4px;font-size:10px;line-height:16px;border-radius:3px;opacity:.6} .excx:hover{opacity:1}
+#exCmtDlg,#exSaveDlg{width:min(720px,94vw);max-height:86vh;padding:0;border:1px solid var(--b);border-radius:10px;background:var(--p);color:var(--t)}
+.exdlg{display:flex;flex-direction:column;gap:8px;padding:14px 16px;max-height:84vh} .exdlg h3{margin:0;font-size:15px}
+.exdlg-top{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:12.5px} .exdlg-n{color:var(--m)}
+.exdlg-list{overflow:auto;min-height:80px;border:1px solid var(--b);border-radius:6px;background:#0f1115;padding:4px 0}
+.excmi{display:grid;grid-template-columns:22px 1fr;gap:2px 6px;padding:5px 10px;border-bottom:1px solid #1d2129} .excmi:last-child{border-bottom:0}
+.excmi .t{font-size:12px;color:var(--m)} .excmi .t b{color:var(--t)}
+.excmi pre{grid-column:2;margin:2px 0 0;font:12px/1.5 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.excmi .add{color:#8fe0b0;background:rgba(61,220,132,.08)} .excmi .ctx{color:#7d8799} .excmi.dis{opacity:.5}
+.exdlg-err{color:var(--off);white-space:pre-wrap} .exdlg-foot{display:flex;gap:8px;align-items:center;justify-content:flex-end} .exdlg-foot small{margin-right:auto;color:var(--m)}
+.exsave-warn{color:var(--off);font-weight:600} .exsave-ok{color:var(--t)} #exSaveMsg small{color:var(--m)}
+.exhunk{padding:8px 10px;border-bottom:1px solid #1d2129} .exhunk:last-child{border-bottom:0}
+.exhunk .hh{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12.5px} .exhunk .hh b{flex:1;min-width:200px;font-weight:600}
+.exhunk .ac button[aria-pressed="true"].yes{background:#1f5e3d;border-color:var(--on)} .exhunk .ac button[aria-pressed="true"].no{background:#5a2a2e;border-color:var(--off)}
+.exhunk pre{margin:5px 0 0;font:12px/1.5 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.exhunk .d-{color:#e8a0a6;background:rgba(224,108,117,.12);display:block} .exhunk .d\+{color:#8fe0b0;background:rgba(61,220,132,.1);display:block} .exhunk .d_{color:#7d8799;display:block}
+.exbadge2{font-size:11px;padding:0 6px;border-radius:9px;border:1px solid var(--b)} .exbadge2.warn{color:var(--gold,#ebcb8b);border-color:rgba(235,203,139,.6)} .exbadge2.bad{color:var(--off);border-color:rgba(224,108,117,.6)} .exbadge2.good{color:var(--on);border-color:rgba(61,220,132,.5)}
+.exhunk.rej{opacity:.5} .exhunk .note{color:var(--m);font-size:11.5px;margin-top:3px}
+.exhunk details{font-size:11.5px;color:var(--m)} .exhunk details td{padding:0 8px 0 0;font-family:Consolas,monospace}
+.exstale{margin-top:4px;padding:5px 8px;border-radius:6px;background:rgba(235,203,139,.1);border:1px solid rgba(235,203,139,.45);color:var(--t)}
+#exCard .rel a{display:block;color:var(--ac);cursor:pointer;margin-top:2px} #exCard .rel a:hover{text-decoration:underline}
 #peek{position:fixed;z-index:15;width:460px;max-width:calc(100vw - 20px);max-height:62vh;display:flex;flex-direction:column;background:var(--p);border:1px solid var(--b);border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 #peek[hidden]{display:none}
 .pk-h{display:flex;gap:8px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--b)}
@@ -356,6 +444,7 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
       <span style="flex:1"></span>
       <span class="legend" id="legend" hidden title="Ctrl+클릭 또는 F12: 정의로 이동 / 요약 보기 · Alt+←: 돌아가기"><i class="lg-local">●</i>직접 정의 <i class="lg-lib">●</i>라이브러리 <i class="lg-bi">●</i>내장 <i class="lg-file">●</i>파일</span>
       <button id="bWrap" title="창이 좁으면 긴 줄을 접어서 보여줌">줄바꿈</button>
+      <button id="bExplain" hidden>해설</button>
       <button id="bTrace" hidden title="코드를 한 줄씩 실행하며 변수 값과 출력이 어떻게 바뀌는지 보기">실행 추적</button>
       <button id="bEdit">편집</button>
       <button id="bReload" hidden title="원본 파일을 다시 읽어 옵니다 — 다른 에디터(VS Code 등)에서 고친 내용 반영 (F5)">⟳ 새로고침</button>
@@ -371,6 +460,9 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
         <button id="fdPrev" title="이전 (Shift+Enter, Shift+F3)">↑</button><button id="fdNext" title="다음 (Enter, F3)">↓</button><button id="fdX" title="닫기 (Esc)">✕</button></div>
         <div class="fdrow" id="fdRepRow" hidden><span class="fdtog-sp"></span><input id="fdR" placeholder="바꿀 내용" spellcheck="false" title="Enter: 바꾸기 · Ctrl+Alt+Enter: 모두 바꾸기 · 정규식이면 $1, $2로 묶음을 넣을 수 있음"><button id="fdRep1" title="지금 항목 바꾸고 다음으로 (Enter)">바꾸기</button><button id="fdRepAll" title="모두 바꾸기 (Ctrl+Alt+Enter)">모두</button></div></div>
       <div class="pane" id="paneA"><div class="ph" title="더블클릭: 이 화면만 보기(분할 끄기)"><select class="vsel" id="vsA" data-pane="A"></select><span class="hint" id="paHint"></span></div>
+        <div class="exbar" id="exBar" hidden aria-live="polite"></div>
+        <div class="exask" id="exAsk" hidden><span class="exto" id="exTo"></span><input id="exQ" placeholder="이해가 안 돼요? AI에게 물어보기 (Enter)" aria-label="해설에 대해 AI에게 질문"><button id="exQGo" class="pri">질문</button></div>
+        <div class="exwork" id="exWork" hidden></div>
         <div class="pb"><div class="code"></div><textarea class="editor" hidden spellcheck="false"></textarea></div></div>
       <div class="gut" id="gAB" hidden title="드래그해서 높이 조절 · 더블클릭하면 기본값"></div>
       <div class="pane" id="paneB" hidden><div class="ph" title="더블클릭: 이 화면만 보기(분할 끄기)"><select class="vsel" id="vsB" data-pane="B"></select><span class="hint" id="pbHint"></span></div>
@@ -459,15 +551,42 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
   <hr>
   <label title="오른쪽 버튼을 누른 채 위아래(가로로 넘치는 곳은 좌우)로 움직이면 커서 아래 화면이 스크롤됩니다. 끌지 않고 누르면 원래 우클릭 메뉴가 뜹니다">우클릭 끌기 스크롤 <span class="mrow"><select name="drag_scroll" style="flex:1;min-width:0"><option value="follow">마우스를 내리면 페이지 아래로</option><option value="grab">마우스를 내리면 페이지 위로 (종이 잡아끌기)</option><option value="off">사용 안 함</option></select><select name="drag_scroll_speed"><option value="1">1배</option><option value="1.5">1.5배</option><option value="2">2배</option><option value="3">3배</option></select></span></label>
   <label title="AI 답변이 나오는 동안 대화 화면을 어떻게 둘지 정합니다">AI 답변이 나오는 동안 <select name="ai_scroll"><option value="follow">나오는 끝부분을 따라 내려가기</option><option value="top">답변 첫 부분에 멈춰 두기</option></select></label>
-  <label title="[원본에 저장]으로 원본 파일을 덮어쓸 때, 손대기 전 원본을 같은 폴더에 '파일이름.bak'으로 남길지 정합니다">원본에 저장할 때 백업 <select name="save_backup"><option value="first">처음 저장할 때 원본을 .bak 파일로 남기기</option><option value="off">.bak 파일 만들지 않기</option></select></label>
+  <label title="[해설]의 설명 카드 복잡도·응용 탭 내용을 언제 AI에게 받을지 정합니다. 미리 받으면 탭이 바로 열리지만 해설할 때마다 AI를 한 번 더 부릅니다">해설의 복잡도·응용 <select name="explain_prefetch"><option value="off">탭을 열 때 받기 (기본)</option><option value="on">해설 직후 뒤에서 미리 받기</option></select></label>
+  <label title="원본 파일에 저장할 때, 손대기 전 최초 원본을 같은 폴더에 '파일이름.bak'으로 한 번만 남깁니다. 이미 .bak이 있으면 그것을 최초 원본으로 보고 덮어쓰지 않습니다. 이후 단계는 앱 안의 실행 취소로 되돌립니다">원본에 저장할 때 백업 <select name="save_backup"><option value="first">최초 원본을 .bak으로 1회만 보존 (이미 있으면 그대로)</option><option value="off">.bak 만들지 않기 (백업 없이 덮어씀)</option></select></label>
+  <label title="해설 작업본(주석 넣기·코드 수정)의 실행 취소 기록을 앱을 다시 켜도 쓸 수 있게 남깁니다. 앱 밖에서 파일이 바뀌면 그 기록은 지웁니다 (문서당 2MB · 전체 50MB · 30일 안 연 문서는 정리)">실행 취소 기록 <select name="work_history"><option value="on">앱을 다시 켜도 남기기 (기본)</option><option value="off">앱을 끄면 사라짐</option></select></label>
 
   <div class="row"><button id="cfgCancel">취소</button><button class="pri" id="cfgOk">저장</button></div>
 </dialog>
 <div id="toast"></div>
 <div id="ctxMenu" hidden></div>
 <div id="peek" hidden></div>
+<div id="exCard" hidden role="dialog" aria-label="청크 설명"></div>
+<dialog id="exCmtDlg" aria-label="주석 달기 미리보기"><div class="exdlg">
+  <h3>주석 달기 — 미리보기</h3>
+  <div class="exdlg-top"><label>주석 스타일 <select id="exCmtStyle"><option value="summary">한 줄 요약</option><option value="how" selected>패턴 + 방식 설명</option><option value="data">데이터 변화 예시 포함</option></select></label>
+    <label><input type="checkbox" id="exCmtAll" checked> 전체 선택</label><span class="exdlg-n" id="exCmtN"></span></div>
+  <div class="exdlg-list" id="exCmtList" role="group" aria-label="청크별 주석"></div>
+  <div class="exdlg-err" id="exCmtErr" role="alert" hidden></div>
+  <div class="exdlg-foot"><small>원본 코드는 그대로이고 작업본에만 들어갑니다. 실행 취소(Ctrl+Z)로 되돌릴 수 있어요.</small><button id="exCmtCancel">취소</button><button class="pri" id="exCmtOk">적용</button></div>
+</div></dialog>
+<dialog id="exFixDlg" aria-label="코드 개선 제안"><div class="exdlg">
+  <h3>🛠 코드 개선 제안</h3>
+  <div class="exdlg-top"><label>종류 <select id="exFixKind"><option value="rename">변수·함수 이름 개선</option><option value="comprehension">컴프리헨션 ↔ for문</option><option value="refactor" selected>리팩터링 (같은 동작, 더 읽기 쉽게)</option><option value="bugfix">버그·경계 조건 수정</option><option value="perf">성능 개선</option><option value="custom">요청대로</option></select></label>
+    <label>범위 <select id="exFixScope"></select></label></div>
+  <div class="exdlg-top"><input id="exFixReq" placeholder="요청 (선택) — 예: 변수 이름을 한국 학생이 알아보기 쉽게" style="flex:1;min-width:0"><button class="pri" id="exFixGo">제안 받기</button></div>
+  <div id="exFixSt" role="status"></div>
+  <div class="exdlg-list" id="exFixList" aria-label="수정 덩어리"></div>
+  <div class="exdlg-err" id="exFixErr" role="alert" hidden></div>
+  <div class="exdlg-foot"><small>바로 바뀌지 않습니다. 수락한 덩어리만 작업본에 들어가고, 실행 취소로 되돌릴 수 있어요.</small><button id="exFixCancel">닫기</button><button class="pri" id="exFixOk" disabled>수락한 것 적용</button></div>
+</div></dialog>
+<dialog id="exSaveDlg" aria-label="작업본 저장"><div class="exdlg">
+  <h3 id="exSaveTitle">작업본 저장</h3><div id="exSaveMsg"></div>
+  <label id="exSaveAckRow" hidden><input type="checkbox" id="exSaveAck"> 백업 없이 원본을 덮어쓰는 것을 확인했습니다</label>
+  <div class="exdlg-foot"><button id="exSaveCancel">취소</button><button class="pri" id="exSaveOk">저장</button></div>
+</div></dialog>
 
 <script src="ladsim.js"></script>
+<script src="exhist.js"></script>
 <script>
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -577,6 +696,10 @@ function renderDocs(){
   $('#docs').innerHTML=S.docs.map(d=>`<div class="di ${S.doc&&S.doc.id===d.id?'on':''}" data-doc="${d.id}"><span class="k">${d.kind==='ladder'?'LAD':esc(d.lang||'TXT')}</span><span class="nm">${esc(d.title)}</span><b class="x" data-deldoc="${d.id}">✕</b></div>`).join('')||'<div class="empty">코드 없음</div>';
 }
 async function openDoc(id){
+  if(S.wk&&S.wk.doc!==id){
+    if(exPersistOn()) await exPersistNow();       // 실행 취소 기록에 남겨 두고, 이 문서를 다시 열면 되살림
+    else if(S.wk.hist.dirty&&!confirm(`저장하지 않은 해설 작업본(${S.wk.hist.undoLabel||'변경'})이 있습니다. 다른 코드를 열면 버려집니다. 계속할까요?`)) return;
+    S.wk=null}
   if(S.editing) await toggleEdit();
   if(S.plcOn) await togglePlc();
   if(S.sim) simStop();
@@ -589,9 +712,10 @@ async function openDoc(id){
   const ls=$('#lang'); ls.hidden=isLad(); if(!isLad()) ls.value=LANGS.includes(r.doc.lang)?r.doc.lang:'plaintext';
   $('#bPlc').disabled=!isLad(); $('#bSim').disabled=!isLad(); traceBtn();
   $('#bConv').hidden=$('#attWrap').hidden=!isPdf(); $('#convStat').textContent='';
-  renderPdf(); convBtn();
+  renderPdf(); convBtn(); exDocChanged();
   renderDocs(); renderCode(); renderPanes(); await renderLadder(); renderTree(); renderChat(); renderCtx(); if(S.rt==='quiz') renderQuiz();
   await refreshSaveBtn(); S.saveHint=!$('#bSaveOrig').hidden;
+  exRestoreHist();                                  // 남겨 둔 실행 취소 기록이 있으면 작업본을 되살림
 }
 $('#docs').onclick=async e=>{
   const del=e.target.dataset.deldoc;
@@ -707,13 +831,13 @@ function renderCode(){
   const raw=S.doc.content.split('\n');
   const ind=t=>{const m=t.match(/^[ \t]*/)[0];return m.replace(/\t/g,'    ').length};
   const html=linesHtml(raw);
-  $('#paneA .code').innerHTML=html; $('#paneB .code').innerHTML=html; markFocus(); applySymbols(); findRefresh();
+  $('#paneA .code').innerHTML=html; $('#paneB .code').innerHTML=html; markFocus(); applySymbols(); findRefresh(); exPaint();
 }
 function renderCodeOnly(){
   const raw=S.doc.content.split('\n');
   const ind=t=>{const m=t.match(/^[ \t]*/)[0];return m.replace(/\t/g,'    ').length};
   const html=linesHtml(raw);
-  $('#paneA .code').innerHTML=html; $('#paneB .code').innerHTML=html; markFocus(); paintSyms(S.symbols,false); findRefresh();
+  $('#paneA .code').innerHTML=html; $('#paneB .code').innerHTML=html; markFocus(); paintSyms(S.symbols,false); findRefresh(); exPaint();
 }
 const shown=v=>S.va===v||S.vb===v;
 const split=()=>S.vb!=='off';
@@ -848,6 +972,7 @@ async function toggleEdit(){
   const ta=$('#paneA .editor');
   if(!S.editing){
     if(!S.doc) return;
+    if(!await exGuard('편집')) return;
     if(S.va!=='code'){ S.vb=S.va; S.va='code'; renderPanes(); }   // 위: 니모닉 편집, 아래: 보던 화면(래더 등)이 바로 갱신됨
     S.editing=true; S.editOrig=S.doc.content; document.body.classList.add('editing');
     ta.value=S.doc.content; ta.hidden=false; sizeEditor();
@@ -879,11 +1004,13 @@ async function refreshSaveBtn(){
   // 원본이 다른 곳에서 바뀌었으면 새로고침 버튼을 눈에 띄게
   rb.classList.toggle('pri',!!st.disk_changed); rb.textContent=st.disk_changed?'⟳ 새로고침 ●':'⟳ 새로고침';
   rb.title=st.missing?`원본 파일이 없습니다\n${st.path}`:st.disk_changed?'원본 파일이 다른 곳에서 바뀌었습니다 — 눌러서 다시 읽어 오기 (F5)':'원본 파일을 다시 읽어 옵니다 — 다른 에디터(VS Code 등)에서 고친 내용 반영 (F5)';
-  b.disabled=!st.dirty; b.classList.toggle('pri',!!st.dirty);
-  b.textContent=st.dirty?'원본에 저장 ●':'원본과 같음';
+  const wk=!!(S.wk&&S.wk.doc===id&&S.wk.hist.dirty);   // 저장 안 된 해설 작업본(주석 등)도 이 버튼으로 저장
+  b.disabled=!st.dirty&&!wk; b.classList.toggle('pri',!!st.dirty||wk);
+  b.textContent=st.dirty||wk?'원본에 저장 ●':'원본과 같음';
   b.title=`${st.path}${st.external?'\n⚠ 앱에서 연 뒤 원본 파일이 다른 곳에서 바뀌었습니다':''}${st.encode_error?'\n⚠ 원본 인코딩으로 쓸 수 없는 글자가 있습니다':''}`;
 }
 $('#bSaveOrig').onclick=async()=>{
+  if(S.wk&&S.doc&&S.wk.doc===S.doc.id&&S.wk.hist.dirty){exWorkSave(); return}   // 해설 작업본(주석 등) 저장 — 확인 문구·.bak 안내
   if(S.editing) await toggleEdit();
   const st=await A.doc_status(S.doc.id);
   if(st.library&&!confirm(`설치된 라이브러리 파일을 직접 수정합니다. 계속할까요?\n${st.path}`)) return;
@@ -898,6 +1025,7 @@ $('#bSaveOrig').onclick=async()=>{
 };
 // 원본 파일 다시 읽기 — 앱에서 고치고 원본에 저장 안 한 게 있으면 확인
 async function reloadDoc(){
+  if(!await exGuard('원본 다시 읽기')) return;
   if(!S.doc||$('#bReload').hidden) return;
   if(S.editing) await toggleEdit();
   const id=S.doc.id, top=topLine();
@@ -1554,7 +1682,7 @@ function card(x){
   return `<div class="qa ${x.id===S.sel?'sel':''}"><div class="q"><span class="lv">${esc(x.level)}</span>${focusChip(x.focus)}${esc(qText(x))}${x.sel?`<div class="selq">${esc(x.sel)}</div>`:''}</div>
   <div class="a">${md(x.answer)}</div>
   <div class="meta"><span class="cat" data-cat="${x.id}" title="클릭해서 범주 변경">#${esc(x.category)}</span><span>${fmt(x.created)}</span><span class="sp"></span>
-  ${x.parent_id?`<button data-refs="${x.id}" title="이 답변에서 인용·표시한 코드 위치로 이동">참조 보기</button><button data-rootrefs="${x.id}" title="이 대화를 시작한 최초 질문의 코드 위치로 이동">최초 질문 참조</button>`:`<button data-refs="${x.id}" title="이 질문의 코드 위치로 이동">참조 보기</button>`}<button data-rev="${x.id}" title="간격을 두고 다시 떠올려 보도록 복습 노트에 넣기">${S.revQa.has(x.id)?'복습 빼기':'복습에 추가'}</button><button data-reply="${x.id}">이어서 질문</button><button data-del="${x.id}">삭제</button></div></div>`;
+  ${x.parent_id?`<button data-refs="${x.id}" title="이 답변에서 인용·표시한 코드 위치로 이동">참조 보기</button><button data-rootrefs="${x.id}" title="이 대화를 시작한 최초 질문의 코드 위치로 이동">최초 질문 참조</button>`:`<button data-refs="${x.id}" title="이 질문의 코드 위치로 이동">참조 보기</button>`}${S.doc&&S.doc.lang==='python'&&!isLad()?`<button data-exfix="${x.id}" title="이 질문을 요청으로 코드 개선 제안 받기 (미리보기 후 고른 것만 적용)">🛠 코드로 고치기</button>`:''}<button data-rev="${x.id}" title="간격을 두고 다시 떠올려 보도록 복습 노트에 넣기">${S.revQa.has(x.id)?'복습 빼기':'복습에 추가'}</button><button data-reply="${x.id}">이어서 질문</button><button data-del="${x.id}">삭제</button></div></div>`;
 }
 function renderChat(){
   let h='';
@@ -1623,6 +1751,7 @@ $('#msgs').onclick=async e=>{
       r=await A.unannotate(S.doc.id,keys.filter(k=>on.has(k)));
       msg=r.failed.length?`${r.done.length}개 되돌림 · ${r.failed.length}개는 직접 수정돼서 찾지 못함 (기록만 지움)`:'주석 적용을 취소했습니다';
     } else {
+      if(!await exGuard('주석 적용')) return;
       r=await A.annotate(S.doc.id,items.filter(([n,x])=>!on.has(annKey(n,x))));
       msg=S.saveHint?'주석을 코드에 넣었습니다 — 파일에 반영하려면 [원본에 저장]':'주석을 코드에 넣었습니다';
     }
@@ -1634,14 +1763,16 @@ $('#msgs').onclick=async e=>{
 };
 async function send(){
   const q=$('#q').value.trim(); if(!q||!S.doc||S.pending) return;
+  if(S.wk&&S.wk.doc===S.doc.id&&S.wk.mode!=='orig'){await exView('orig'); toast('질문의 줄 번호가 맞도록 원본 보기로 바꿨습니다',2500)}
   if(S.editing) await toggleEdit();
   const qid=(crypto.randomUUID?crypto.randomUUID():Date.now()+''+Math.random()).replace(/[^0-9a-z]/gi,'');
   if(!S.replyTo) S.sel=null;
   const selText=S.selText||null; S.selText=null; const hint=S.hint?S.hint.text:null; S.hint=null;
+  const mode=S.askMode||null; S.askMode=null;          // 'explain': 해설 화면에서 한 질문
   S.pending={id:qid,question:q,parent_id:S.replyTo,focus:S.focus,sel:selText,level:$('#level').value,answer:'',nref:0};
   $('#q').value=''; S.lastRef=null; $('#bStop').hidden=false; $('#bSend').disabled=true; renderChat(); renderCtx();
   const page=isPdf()&&$('#att').checked?((S.focus&&markerFor(S.focus[0])||{}).page||S.pdfPage):null;
-  await A.ask(qid,S.doc.id,q,S.pending.level,S.replyTo,S.focus,S.plcOn?S.plc:null,page,selText,hint,S.sim?S.sim.values():null);
+  await A.ask(qid,S.doc.id,q,S.pending.level,S.replyTo,S.focus,S.plcOn?S.plc:null,page,selText,hint,S.sim?S.sim.values():null,mode);
 }
 $('#bSend').onclick=send;
 $('#q').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
@@ -2005,6 +2136,7 @@ async function repApply(next,sel){   // 문서 내용을 next로 바꾸고 저�
 }
 const lineOff=(t,n)=>t.split('\n').slice(0,n-1).reduce((a,l)=>a+l.length+1,0);
 async function repOne(){
+  if(!await exGuard('바꾸기')) return;
   if(!FD.list.length){findRun();if(!FD.list.length)return}
   const m=FD.list[FD.i], t=S.doc.content, ls=t.split('\n'), ins=repText(m,ls[m.n-1]);
   ls[m.n-1]=ls[m.n-1].slice(0,m.s)+ins+ls[m.n-1].slice(m.e);
@@ -2015,6 +2147,7 @@ async function repOne(){
   findPaint(); findCount(); findShow();
 }
 async function repAll(){
+  if(!await exGuard('모두 바꾸기')) return;
   findRun(); const n=FD.list.length; if(!n){toast('바꿀 항목이 없습니다');return}
   if(n>=5000&&!confirm('일치하는 곳이 5000개가 넘습니다. 앞의 5000개만 바꿀까요?')) return;
   const t=S.doc.content, ls=t.split('\n');
@@ -2587,6 +2720,598 @@ $('#bModviz').onclick=async()=>{
   const r=await A.open_modviz(null,null,null);
   toast(r&&r.reused?'열려 있는 ModViz 창을 앞으로 가져왔습니다':'ModViz 창을 열었습니다 — 현재 코드 탐색 환경 기준',2500);
 };
+/* ---------- AI 코드 해설 (2단계): [해설] → 청크 분석 → 코드 위 색 바·태그, 흐름도, 설명 카드 ----------
+   원본 코드 글자는 바꾸지 않고 줄 앞에 .exg(바·태그)만 덧붙인다. 데이터 형식·검증은 explain_schema.py */
+const EX_P={iterate:['순회','↻'],filter:['필터','▽'],transform:['변환','✎'],accumulate:['누적','Σ'],group:['그룹','▦'],sort_search:['정렬·탐색','⇅']};
+const EX_S={init:['준비','○'],validate:['검증','✓'],return:['반환','↩'],edge_case:['예외','!'],setup:['설정','⚙']};
+const EX_LV={'초급':'beginner','중급':'intermediate','고급':'advanced'};
+const exKey=c=>c.kind==='pattern'?c.pattern:'sup';
+const exLabel=c=>c.kind==='pattern'?EX_P[c.pattern]:EX_S[c.supportType]||['보조','·'];
+const exById=id=>S.ex&&S.ex.data&&S.ex.data.chunks.find(c=>c.id===id);
+function exDepth(c){let d=0,p=c;while(p&&p.parentId&&d<8){p=exById(p.parentId);d++}return d}
+function exVisible(c){const X=S.ex;return c.kind==='support'?X.sup:!X.hide.has(c.pattern)}
+function exStale(){return S.ex&&S.ex.data&&S.doc&&exBaseCode()!==S.ex.code}
+function exBaseCode(){return S.wk&&S.doc&&S.wk.doc===S.doc.id?S.wk.hist.current.code:(S.doc?S.doc.content:'')}   // 작업본의 코드 층 (주석 빼고)
+function exBtn(){
+  const b=$('#bExplain'); if(!b) return;
+  b.hidden=!(S.doc&&!isLad()&&S.doc.lang==='python');
+  const on=!!(S.ex&&S.ex.on); b.textContent=on?'해설 끄기':'해설'; b.classList.toggle('on',on);
+  b.title=on?'해설을 끄고 원래 코드 화면으로':'AI가 코드를 청크로 나눠 패턴을 색 바·태그로 보여 줍니다 (Python)';
+}
+async function exStart(force){
+  if(!S.doc) return;
+  const level=$('#level').value, prev=S.ex;
+  if(prev&&prev.loading) return;
+  const keep=prev&&prev.doc===S.doc.id;
+  // 같은 코드·레벨로 이미 받은 해설이 있으면 다시 부르지 않고 켜기만
+  if(!force&&keep&&prev.data&&prev.code===exBaseCode()&&prev.level===level){prev.on=true; exRender(); return}
+  const jid='ex'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  S.ex={doc:S.doc.id,code:exBaseCode(),level,on:true,data:null,source:'',error:null,sel:null,
+    hide:keep?prev.hide:new Set(),sup:keep?prev.sup:true,loading:{jid,chars:0,attempt:0}};
+  exRender();
+  const r=await A.explain_start(jid,S.doc.id,level,!!force,exBaseCode());
+  if(!S.ex||S.ex.loading?.jid!==jid) return;
+  if(r.error){S.ex.loading=null; S.ex.error={message:r.error}; exRender(); return}
+  if(r.data){S.ex.loading=null; S.ex.data=r.data; S.ex.source=r.source; exAfterData(); exRender(); if(r.source==='fixture') toast(`개발용 fixture(${r.name}) 해설입니다 — AI를 부르지 않았습니다`,3000)}
+}
+window.onExplainProgress=(jid,n,attempt)=>{const L=S.ex&&S.ex.loading; if(!L||L.jid!==jid) return; L.chars=n; L.attempt=attempt; exBar()};
+window.onExplainDone=(jid,res)=>{
+  if(!S.ex||S.ex.loading?.jid!==jid) return;
+  Object.assign(S.ex,{loading:null,error:null,data:res.data,source:res.source}); exAfterData(); exRender();
+  if(res.retried) toast('첫 분석이 형식 검사에 걸려 한 번 더 받아 왔습니다',3000);
+};
+window.onExplainError=(jid,e)=>{if(!S.ex||S.ex.loading?.jid!==jid) return; S.ex.loading=null; S.ex.error=e; exRender()};
+function exOff(){if(!S.ex) return; if(S.ex.loading) A.stop(S.ex.loading.jid); S.ex.loading=null; S.ex.on=false; S.ex.sel=null; exRender()}
+function exDocChanged(){if(S.ex&&S.ex.doc!==(S.doc&&S.doc.id)){if(S.ex.loading) A.stop(S.ex.loading.jid); S.ex=null} exRender()}
+function exRender(){exBtn(); exBar(); exWorkBar(); exPaint(); exCardShow(S.ex&&S.ex.on?S.ex.sel:null); exAskShow()}
+function exBar(){
+  const bar=$('#exBar'), X=S.ex; if(!bar) return;
+  if(!X||!X.on){bar.hidden=true; bar.innerHTML=''; return}
+  bar.hidden=false;
+  if(X.loading){const L=X.loading;
+    bar.innerHTML=`<div class="exst" role="status"><span class="spin"></span>AI가 코드를 청크로 나눠 분석하는 중…${L.chars?` ${L.chars}자 받음`:''}${L.attempt?' (형식 오류를 고쳐 다시 받는 중)':''}<button data-ex="stop">중지</button></div>`; return}
+  if(X.error){
+    bar.innerHTML=`<div class="exerr" role="alert">⚠ ${esc(X.error.message||'해설을 만들지 못했습니다')}</div>`+
+      (X.error.errors&&X.error.errors.length?`<details><summary>형식 검사에서 걸린 내용 ${X.error.errors.length}개</summary><ul>${X.error.errors.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></details>`:'')+
+      `<div class="exst" style="margin-top:5px">${X.error.stopped?'':'잠시 후 다시 시도하거나, 설정에서 다른 모델을 골라 보세요.'}<button data-ex="retry">다시 시도</button><button data-ex="off">해설 끄기</button></div>`; return}
+  const D=X.data; if(!D){bar.innerHTML=''; return}
+  const lvNow=$('#level').value, cs=[...D.chunks].sort((a,b)=>a.startLine-b.startLine||exDepth(a)-exDepth(b));
+  const node=c=>{const [lb,ic]=exLabel(c);return `<button class="exnode ex-k-${exKey(c)}${c.kind==='support'?' sup':''}${c.parentId?' child':''}${X.sel===c.id?' on':''}" data-exc="${c.id}" title="${esc(c.title)} — ${c.startLine}~${c.endLine}줄">${ic} ${lb}</button>`};
+  const flow=cs.filter(exVisible).map(node).join('<span class="ar">→</span>');
+  const pats=[...new Set(D.chunks.filter(c=>c.kind==='pattern').map(c=>c.pattern))];
+  bar.innerHTML=`<div class="exsum">${esc(D.summary)}${X.source==='fixture'?' <small>(개발용 fixture)</small>':''}</div>`+
+    (exStale()?`<div class="exstale" role="alert">⚠ 코드가 변경되어 해설이 오래되었어요. 코드 위 표시는 숨겼습니다. <button data-ex="retry" class="pri">다시 해설하기</button></div>`:'')+
+    `<div class="exflow" aria-label="코드 흐름"${exStale()?' style="opacity:.45"':''}><span class="io">입력${D.input?` (${esc(D.input.type)})`:''}</span><span class="ar">→</span>${flow||'<span class="io">(보이는 청크 없음)</span>'}<span class="ar">→</span><span class="io">출력${D.output?` (${esc(D.output.type)})`:''}</span>${exOverall(X)}</div>`+
+    `<div class="exlegend"><span>범례</span>${pats.map(p=>`<button class="exchip ex-k-${p}${X.hide.has(p)?' off':''}" data-exp="${p}" aria-pressed="${!X.hide.has(p)}" title="이 패턴 보이기/숨기기">${EX_P[p][1]} ${EX_P[p][0]}</button>`).join('')}`+
+    `<label><input type="checkbox" data-ex="sup"${X.sup?' checked':''}> 보조 코드 보기</label>`+
+    `${D.input?`<span title="입력 예시">입력 예: <code>${esc(D.input.example)}</code></span>`:''}${D.output?`<span title="출력 예시">출력 예: <code>${esc(D.output.example)}</code></span>`:''}`+
+    `${EX_LV[lvNow]!==D.level?`<button data-ex="retry" title="지금 고른 난이도로 다시 해설">난이도 ${esc(lvNow)}로 다시 해설</button>`:''}</div>`;
+}
+function exPaint(){
+  const code=$('#paneA .code'); if(!code) return;
+  code.querySelectorAll('.exg').forEach(g=>g.remove()); code.classList.remove('ex-dim'); code.querySelectorAll('.ex-in').forEach(l=>l.classList.remove('ex-in'));
+  const X=S.ex; if(!X||!X.on||!X.data||exStale()){exMarkComments(code); return}
+  const cs=X.data.chunks.filter(exVisible).map(exShownRange); if(!cs.length){exMarkComments(code); return}
+  const dep=new Map(cs.map(c=>[c.id,exDepth(c)])), maxD=Math.max(...dep.values());
+  const starts={}; cs.forEach(c=>(starts[c.startLine]??=[]).push(c));
+  Object.values(starts).forEach(a=>a.sort((x,y)=>dep.get(x.id)-dep.get(y.id)));
+  const barW=(maxD+1)*7+6, nb=Math.max(0,...Object.values(starts).map(a=>a.length)), TW=cs.some(c=>c.complexity&&c.complexity.badge)?104:62;
+  const W=barW+nb*TW+4, rows=new Map(); code.querySelectorAll('.ln').forEach(l=>rows.set(+l.dataset.n,l));
+  const per=new Map(); cs.forEach(c=>{for(let n=c.startLine;n<=c.endLine;n++)(per.get(n)||per.set(n,[]).get(n)).push(c)});
+  rows.forEach((ln,n)=>{
+    const g=document.createElement('span'); g.className='exg'; g.style.width=W+'px';
+    let h='';
+    for(const c of per.get(n)||[]) h+=`<i class="exb ex-k-${exKey(c)}${c.kind==='support'?' sup':''}${n===c.startLine?' s':''}${n===c.endLine?' e':''}" style="left:${dep.get(c.id)*7+2}px" data-exc="${c.id}"></i>`;
+    (starts[n]||[]).forEach((c,i)=>{const [lb,ic]=exLabel(c);
+      h+=`<button class="extag ex-k-${exKey(c)}${c.kind==='support'?' sup':''}${X.sel===c.id?' on':''}" style="left:${barW+i*TW}px;max-width:${TW-4}px" data-exc="${c.id}" aria-label="${lb} 청크: ${esc(c.title)}, ${c.startLine}~${c.endLine}줄" title="${esc(c.title)} (${c.startLine}~${c.endLine}줄)${c.complexity&&c.complexity.badge?` · 복잡도 ${esc(c.complexity.badge)}${c.complexity.confidence==='low'?' (AI 추정)':''}`:''}">${ic} ${lb}${c.complexity&&c.complexity.badge?`<small class="exbo">${esc(c.complexity.badge)}${c.complexity.confidence==='low'?'?':''}</small>`:''}</button>`});
+    g.innerHTML=h; ln.insertBefore(g,ln.querySelector('.src'));
+  });
+  exMarkComments(code);
+  exFocus(X.sel);
+}
+function exFocus(id){
+  const code=$('#paneA .code'); if(!code) return;
+  code.querySelectorAll('.ex-in').forEach(l=>l.classList.remove('ex-in'));
+  const c=id&&exById(id); code.classList.toggle('ex-dim',!!c);
+  if(!c) return;
+  code.style.setProperty('--exc',getComputedStyle(code.querySelector(`.extag[data-exc="${c.id}"]`)||code).getPropertyValue('--exc'));
+  const R=exShownRange(c); for(let n=R.startLine;n<=R.endLine;n++) code.querySelector(`.ln[data-n="${n}"]`)?.classList.add('ex-in');
+}
+function exRelText(c,r){
+  if(c.supportType==='init') return r.supportType==='return'?'이 그릇을 결과로 돌려주는 곳':'이 그릇을 채우는 곳';
+  if(c.supportType==='return') return r.supportType==='init'?'돌려주는 그릇을 만든 곳':'돌려주는 값을 만든 곳';
+  if(r.supportType==='init') return '쓰는 그릇을 만든 곳';
+  if(r.supportType==='return') return '결과를 돌려주는 곳';
+  return '연결된 곳';
+}
+function exCardShow(id){
+  exAskShow();                 // 질문 대상 표시도 같이
+  const box=$('#exCard'); const X=S.ex, c=id&&exById(id);
+  if(!c||!X||!X.on||exStale()){box.hidden=true; return}
+  const [lb,ic]=exLabel(c), link=r=>{const [l2,i2]=exLabel(r);return `<a data-exc="${r.id}" tabindex="0">[${i2} ${l2}] ${r.startLine}~${r.endLine}줄 — ${esc(r.title)}</a>`};
+  const rel=c.relatedChunkIds.map(exById).filter(Boolean), par=c.parentId&&exById(c.parentId), kids=X.data.chunks.filter(k=>k.parentId===c.id);
+  box.className=`ex-k-${exKey(c)}`;
+  const tab=X.tab||'u', T=(k,t)=>`<button role="tab" class="extab${tab===k?' on':''}" aria-selected="${tab===k}" data-ext="${k}">${t}</button>`;
+  box.innerHTML=`<h4><span class="extag ${c.kind==='support'?'sup ':''}ex-k-${exKey(c)}" style="position:static">${ic} ${lb}</span>${esc(c.title)}<button class="x" data-ex="close" aria-label="닫기">✕</button></h4>`+
+    `<div class="meta">${c.startLine===c.endLine?`${c.startLine}줄`:`${c.startLine}~${c.endLine}줄`}${c.kind==='support'?' · 보조 코드':''}${c.confidence!=='high'?` · <span class="low">AI 확신도 ${c.confidence==='low'?'낮음':'보통'} — 코드를 직접 확인해 보세요</span>`:''}</div>`+
+    `<div class="extabs" role="tablist" aria-label="설명 종류">${T('u','이해')}${T('c','복잡도')}${T('a','응용')}</div>`+
+    (tab==='c'?exTabComplexity(c):tab==='a'?exTabApplication(c):`<dl><dt>어떤 방식으로</dt><dd>${esc(c.how)}</dd>${c.dataChange?`<dt>데이터 변화</dt><dd class="mono">${esc(c.dataChange)}</dd>`:''}<dt>코드 안에서의 역할</dt><dd>${esc(c.role)}</dd></dl>`+
+    (rel.length?`<div class="rel"><dt>연결된 청크</dt>${rel.map(r=>`<span style="color:var(--m);font-size:11px">${exRelText(c,r)}:</span>${link(r)}`).join('')}</div>`:'')+
+    (par?`<div class="rel"><dt>바깥 청크</dt>${link(par)}</div>`:'')+(kids.length?`<div class="rel"><dt>안쪽 청크</dt>${kids.map(link).join('')}</div>`:'')+
+    exQuick(EX_QUICK,'u')+`<div class="quick"><button data-exfixc="${c.id}" title="이 청크 범위를 고치는 제안 받기 (미리보기 후 고른 것만 적용)">🛠 코드 개선 제안</button></div>`);
+  box.hidden=false;
+  const tag=$(`#paneA .extag[data-exc="${c.id}"]`), pb=$('#paneA .pb').getBoundingClientRect();
+  const a=tag?tag.getBoundingClientRect():{left:pb.left+60,bottom:pb.top+40,top:pb.top+40};
+  // 태그를 가리지 않게: 아래가 넉넉하면 아래, 아니면 더 넓은 쪽에 붙이고 높이는 그 공간만큼 (넘치면 카드 안에서 스크롤)
+  box.style.maxHeight=''; const h=box.getBoundingClientRect().height, below=innerHeight-a.bottom-14, above=a.top-14;
+  const down=below>=h||below>=above;
+  box.style.maxHeight=Math.max(120,down?below:above)+'px';
+  const b=box.getBoundingClientRect();
+  box.style.left=clamp(a.left,8,innerWidth-b.width-8)+'px'; box.style.top=(down?a.bottom+6:Math.max(8,a.top-b.height-6))+'px';
+}
+function exSelect(id,scroll){
+  if(!S.ex) return; S.ex.sel=id;
+  $$('#paneA .extag.on, #exBar .exnode.on').forEach(e=>e.classList.remove('on'));
+  $$(`#paneA .extag[data-exc="${id}"], #exBar .exnode[data-exc="${id}"]`).forEach(e=>e.classList.add('on'));
+  exFocus(id);
+  const c=exById(id);
+  if(c&&scroll){const ln=$(`#paneA .ln[data-n="${exShownRange(c).startLine}"]`), pb=$('#paneA .pb');
+    if(ln){const r=ln.getBoundingClientRect(), b=pb.getBoundingClientRect(); if(r.top<b.top+20||r.bottom>b.bottom-20) pb.scrollTop+=r.top-b.top-60}}
+  exCardShow(id); exAskShow();
+}
+$('#bExplain').onclick=()=>S.ex&&S.ex.on?exOff():exStart(false);
+// 코드 위 태그·바: 누르면 카드, 올리면 그 줄만 또렷하게 (키보드: Tab으로 태그 이동, Enter로 열기)
+$('#paneA .code').addEventListener('click',e=>{const t=e.target.closest('.exg [data-exc]'); if(t){e.preventDefault(); e.stopPropagation(); exSelect(t.dataset.exc,false)}},true);
+$('#paneA .code').addEventListener('mouseover',e=>{const t=e.target.closest('.exg [data-exc]'); if(t&&S.ex) exFocus(t.dataset.exc)});
+$('#paneA .code').addEventListener('mouseout',e=>{if(e.target.closest('.exg [data-exc]')&&S.ex&&!e.relatedTarget?.closest?.('.exg [data-exc]')) exFocus(S.ex.sel)});
+$('#paneA .code').addEventListener('focusin',e=>{const t=e.target.closest('.extag'); if(t&&S.ex) exFocus(t.dataset.exc)});
+$('#exBar').addEventListener('click',e=>{
+  const n=e.target.closest('[data-exc]'); if(n){exSelect(n.dataset.exc,true); return}
+  const p=e.target.closest('[data-exp]'); if(p){const X=S.ex; X.hide.has(p.dataset.exp)?X.hide.delete(p.dataset.exp):X.hide.add(p.dataset.exp); if(X.sel&&!exVisible(exById(X.sel)))X.sel=null; exRender(); return}
+  const b=e.target.closest('[data-ex]'); if(!b) return;
+  const k=b.dataset.ex;
+  if(k==='stop'&&S.ex?.loading) A.stop(S.ex.loading.jid);
+  else if(k==='retry') exStart(true);
+  else if(k==='off') exOff();
+});
+$('#exBar').addEventListener('change',e=>{if(e.target.dataset.ex==='sup'){S.ex.sup=e.target.checked; if(S.ex.sel&&!exVisible(exById(S.ex.sel)))S.ex.sel=null; exRender()}});
+$('#exCard').addEventListener('click',e=>{const a=e.target.closest('[data-exc]'); if(a){exSelect(a.dataset.exc,true); return} if(e.target.closest('[data-ex="close"]')){S.ex.sel=null; exFocus(null); exCardShow(null); $$('#paneA .extag.on, #exBar .exnode.on').forEach(x=>x.classList.remove('on'))}});
+$('#exCard').addEventListener('keydown',e=>{const a=e.target.closest('a[data-exc]'); if(a&&e.key==='Enter'){e.preventDefault(); exSelect(a.dataset.exc,true)}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#exCard').hidden){S.ex.sel=null; exFocus(null); exCardShow(null)}});
+document.addEventListener('mousedown',e=>{if(!$('#exCard').hidden&&!e.target.closest('#exCard,.exg,#exBar,#exAsk')){S.ex.sel=null; exFocus(null); exCardShow(null); $$('#paneA .extag.on, #exBar .exnode.on').forEach(x=>x.classList.remove('on'))}});
+$('#paneA .pb').addEventListener('scroll',()=>{if(!$('#exCard').hidden&&S.ex?.sel) exCardShow(S.ex.sel)});
+$('#level').addEventListener('change',()=>{if(S.ex&&S.ex.on) exBar()});   // 난이도가 바뀌면 '다시 해설' 버튼
+/* ---------- AI 코드 해설 (3단계): 해설 화면에서 AI에게 추가 질문 — 기존 대화(send → ask)에 청크 문맥을 붙여 보낸다 ---------- */
+const EX_QUICK=['더 쉽게 설명해줘','예시로 보여줘','왜 이렇게 했어?'];
+function exAskShow(){
+  const box=$('#exAsk'), X=S.ex; if(!box) return;
+  box.hidden=!(X&&X.on&&X.data&&!exStale()); if(box.hidden) return;
+  const c=X.sel&&exById(X.sel);
+  if(c){const [lb,ic]=exLabel(c); box.className=`exask ex-k-${exKey(c)}`;
+    $('#exTo').innerHTML=`현재 질문 대상: <b>[${ic} ${lb}] ${esc(c.title)}</b> <small>${c.startLine}~${c.endLine}줄</small><span class="x" data-exx title="대상 해제 — 코드 전체에 대해 묻기" role="button" tabindex="0" aria-label="질문 대상 해제">✕</span>`}
+  else {box.className='exask'; $('#exTo').innerHTML='현재 질문 대상: <b>코드 전체</b> <small>(해설 요약 포함 · 청크를 고르면 그 부분 기준)</small>'}
+}
+function exContext(c,tab){
+  const D=S.ex.data, lines=S.doc.content.split('\n');
+  if(!c) return {label:'해설 요약 (코드 전체)',text:`[해설 요약 — 코드 전체에 대한 질문]\n요약: ${D.summary}`+
+    (D.input?`\n입력: ${D.input.type} 예) ${D.input.example}`:'')+(D.output?`\n출력: ${D.output.type} 예) ${D.output.example}`:'')+
+    `\n청크: `+D.chunks.map(k=>`${exLabel(k)[0]} L${k.startLine}-${k.endLine} ${k.title}`).join(' / ')};
+  const [lb]=exLabel(c), snip=lines.slice(c.startLine-1,c.endLine).map((l,i)=>`${String(c.startLine+i).padStart(4)}| ${l}`).join('\n');
+  return {label:`해설 청크 [${lb}] ${c.title}`,text:`[해설 청크 — 이 청크에 대한 질문입니다]\n줄: L${c.startLine}-L${c.endLine}\n`+
+    (c.kind==='pattern'?`패턴: ${c.pattern} (${lb})`:`보조: ${c.supportType} (${lb})`)+
+    `\n제목: ${c.title}\n방식(how): ${c.how}\n데이터 변화: ${c.dataChange||'-'}\n역할: ${c.role}\n코드 조각:\n${snip}`+exTabText(c,tab)};
+}
+function exAsk(text,tab){
+  text=(text||'').trim(); if(!text||!S.ex||!S.ex.data) return;
+  if(S.pending){toast('앞 질문의 답변이 끝난 뒤에 물어볼 수 있습니다',2500); return}
+  const c=S.ex.sel&&exById(S.ex.sel);
+  S.hint=exContext(c,tab); S.askMode='explain';
+  S.focus=c?[c.startLine,c.endLine]:null; S.selText=null; markFocus();
+  $('#q').value=text; setRt('chat'); send();
+  toast(c?`'${c.title}' 청크를 문맥으로 붙여 물었습니다 — 오른쪽 [대화]에 답이 나옵니다`:'코드 전체(해설 요약)를 문맥으로 물었습니다 — 오른쪽 [대화]',3000);
+}
+$('#exQGo').onclick=()=>{exAsk($('#exQ').value); $('#exQ').value=''};
+$('#exQ').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault(); exAsk($('#exQ').value); $('#exQ').value=''}});
+$('#exTo').addEventListener('click',e=>{if(e.target.closest('[data-exx]')) exUnselect()});
+$('#exTo').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.closest('[data-exx]')) exUnselect()});
+function exUnselect(){if(!S.ex) return; S.ex.sel=null; exFocus(null); exCardShow(null); $$('#paneA .extag.on, #exBar .exnode.on').forEach(x=>x.classList.remove('on')); exAskShow()}
+$('#exCard').addEventListener('click',e=>{const q=e.target.closest('[data-exq]'); if(q) exAsk(q.dataset.exq,q.dataset.exqt)});
+/* ---------- AI 코드 해설 (4단계): 설명 카드 [복잡도]/[응용] 탭 — 2차 분석은 탭을 열 때(또는 설정에 따라 미리) 받는다 ---------- */
+function exAfterData(){            // 분석 결과가 들어온 뒤: 복잡도·응용을 이미 받았는지, 미리 받기 설정
+  const X=S.ex; if(!X||!X.data) return;
+  X.enr={state:X.data.enriched?'done':'none'};
+  if(!X.data.enriched&&(CFG.explain_prefetch||'off')==='on') setTimeout(()=>exEnrich(false,true),0);
+}
+async function exEnrich(force,quiet){
+  const X=S.ex; if(!X||!X.data||(X.enr&&X.enr.state==='loading')) return;
+  const jid='en'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  X.enr={state:'loading',jid,chars:0,attempt:0,quiet:!!quiet}; exRender();
+  const r=await A.explain_enrich_start(jid,S.doc.id,X.level,!!force,exBaseCode());
+  if(S.ex!==X||X.enr.jid!==jid) return;
+  if(r.error){X.enr={state:'error',message:r.error}; exRender(); return}
+  if(r.data){X.data=r.data; X.enr={state:'done'}; exRender()}
+}
+window.onEnrichProgress=(jid,n,attempt)=>{const E=S.ex&&S.ex.enr; if(!E||E.jid!==jid) return; E.chars=n; E.attempt=attempt; if(S.ex.sel&&S.ex.tab&&S.ex.tab!=='u') exCardShow(S.ex.sel)};
+window.onEnrichDone=(jid,res)=>{const X=S.ex; if(!X||X.enr?.jid!==jid) return; const q=X.enr.quiet;
+  X.data=res.data; X.enr={state:'done'}; exRender(); if(!q||X.sel) toast('복잡도·응용 분석을 받았습니다',2200)};
+window.onEnrichError=(jid,e)=>{const X=S.ex; if(!X||X.enr?.jid!==jid) return; X.enr={state:'error',message:e.message,errors:e.errors,stopped:e.stopped}; exRender()};
+function exOverall(X){
+  const D=X.data, ov=D&&D.overall, E=X.enr||{};
+  if(E.state==='loading') return `<span class="exov"><span class="spin"></span> 복잡도·응용 받는 중…${E.chars?` ${E.chars}자`:''}</span>`;
+  if(!ov) return '';
+  const big=ov.time?`시간 ${esc(ov.time)}${ov.space?` · 공간 ${esc(ov.space)}`:''}`:(ov.easy?`전체적으로 ${esc(ov.easy)}`:'');
+  return `<span class="exov" title="코드 전체 복잡도">⏱ ${big}${ov.oneLineTip?`${big?' — ':''}${esc(ov.oneLineTip)}`:''}</span>`;
+}
+const exQuick=(qs,tab)=>`<div class="quick">${qs.map(q=>`<button data-exq="${esc(q)}" data-exqt="${tab}" title="이 청크${tab==='c'?'의 복잡도':tab==='a'?'의 응용':''}를 문맥으로 붙여 대화 탭에서 AI에게 묻기">${esc(q)}</button>`).join('')}</div>`;
+function exEnrichState(){          // 복잡도·응용을 아직 안 받았을 때: 생성하기 / 받는 중 / 오류
+  const E=S.ex.enr||{};
+  if(E.state==='loading') return `<p class="exnone" role="status"><span class="spin"></span> 복잡도·응용을 분석하는 중…${E.chars?` ${E.chars}자 받음`:''}${E.attempt?' (형식 오류를 고쳐 다시 받는 중)':''} <button data-ex="enrich-stop">중지</button></p>`;
+  if(E.state==='error') return `<p class="exnone" role="alert" style="color:var(--off)">⚠ ${esc(E.message||'분석하지 못했습니다')}</p>`+
+    (E.errors&&E.errors.length?`<details><summary>형식 검사에서 걸린 내용 ${E.errors.length}개</summary><ul>${E.errors.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>`:'')+
+    `<button class="pri" data-ex="enrich">다시 시도</button>`;
+  return `<p class="exnone">아직 복잡도·응용 분석이 없습니다. 모든 청크의 복잡도와 응용 예시를 한 번에 만듭니다.</p><button class="pri" data-ex="enrich">분석 생성하기</button>`;
+}
+const exAI=x=>x&&x.confidence==='low'?'<span class="exai" title="AI도 확신하지 못한 내용입니다 — 코드로 직접 확인해 보세요">AI 추정</span>':'';
+function exTabComplexity(c){
+  const D=S.ex.data; if(!D.enriched) return exEnrichState();
+  const k=c.complexity;
+  if(!k) return `<p class="exnone">${c.kind==='support'?'단순히 준비하거나 돌려주는 코드라':'이 청크는'} 따로 따질 복잡도가 없습니다.</p>`+exQuick(['다른 방법은?'],'c')+exMeasHtml(c);
+  const alt=k.alternatives||[];
+  return `<div>${k.techniqueLabel?`<span class="exbadge tech" title="기법">${esc(k.techniqueLabel)}</span>`:''}${k.time?`<span class="exbadge" title="시간 복잡도">시간 ${esc(k.time)}</span>`:''}${k.space?`<span class="exbadge" title="공간 복잡도">공간 ${esc(k.space)}</span>`:''}${!k.time&&k.badge?`<span class="exbadge" title="걸리는 시간이 늘어나는 모양">${esc(k.badge)}</span>`:''}${exAI(k)}</div>`+
+    `<dl>${k.easyExplain?`<dt>쉽게 말하면</dt><dd>${esc(k.easyExplain)}</dd>`:''}${k.why?`<dt>근거</dt><dd>${esc(k.why)}</dd>`:''}`+
+    (alt.length?`<dt>${alt.length>1?'다른 방법과 비교':'다른 방법'}</dt>${alt.map(x=>`<dd><b>${esc(x.name)}</b> — ${esc(x.tradeoff)}</dd>`).join('')}`:'')+
+    `${k.pitfall?`<dt>흔한 함정</dt><dd>${esc(k.pitfall)}</dd>`:''}${k.implNotes?`<dt>구현 특성</dt><dd>${esc(k.implNotes)}</dd>`:''}${k.scaling?`<dt>입력이 아주 커지면</dt><dd>${esc(k.scaling)}</dd>`:''}</dl>`+
+    exQuick([k.time?`왜 ${k.time}이에요?`:'왜 이만큼 걸려요?','다른 방법은?'],'c')+exMeasHtml(c);
+}
+function exTabApplication(c){
+  const D=S.ex.data; if(!D.enriched) return exEnrichState();
+  const a=c.application;
+  if(!a) return `<p class="exnone">이 청크는 따로 응용할 거리가 없습니다.</p>`+exQuick(['내 상황에 어떻게 써요?'],'a');
+  const v=a.variations||[], sig=a.recognitionSignals||[];
+  return `${exAI(a)}<dl>`+
+    (sig.length?`<dt>이런 문제에서 써요</dt><dd><ul>${sig.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></dd>`:'')+
+    (v.length?`<dt>바꿔 써 보기</dt><dd>${v.map(x=>`<div class="exvar"><b>${esc(x.change)}</b><div class="del">- ${esc(x.before)}</div><div class="add">+ ${esc(x.after)}</div></div>`).join('')}</dd>`:'')+
+    (a.transfer?`<dt>다른 분야에 적용 — ${esc(a.transfer.domain)}</dt><dd>${esc(a.transfer.example)}<br><span style="color:var(--m)">${esc(a.transfer.mapping)}</span></dd>`:'')+
+    (a.composition?`<dt>조합 아이디어</dt><dd>${esc(a.composition)}</dd>`:'')+`</dl>`+
+    exQuick(['내 상황에 어떻게 써요?','다른 방법은?'],'a');
+}
+function exTabText(c,tab){         // 복잡도·응용 탭에서 물으면 그 탭 내용도 문맥으로
+  if(tab==='c'&&c.complexity){const k=c.complexity;
+    return `\n[복잡도 탭] 기법: ${k.techniqueLabel||'-'}${k.time?`, 시간 ${k.time}, 공간 ${k.space||'-'}`:''}${k.easyExplain?`\n쉽게: ${k.easyExplain}`:''}${k.why?`\n근거: ${k.why}`:''}`+
+      ((k.alternatives||[]).length?`\n대안: `+k.alternatives.map(x=>`${x.name}(${x.tradeoff})`).join(' / '):'')+(k.pitfall?`\n함정: ${k.pitfall}`:'')}
+  if(tab==='a'&&c.application){const a=c.application;
+    return `\n[응용 탭]`+((a.recognitionSignals||[]).length?`\n신호: ${a.recognitionSignals.join(' / ')}`:'')+
+      ((a.variations||[]).length?`\n변형: `+a.variations.map(x=>`${x.change}: ${x.before} → ${x.after}`).join(' / '):'')+
+      (a.transfer?`\n다른 분야: ${a.transfer.domain} — ${a.transfer.example}`:'')+(a.composition?`\n조합: ${a.composition}`:'')}
+  return '';
+}
+$('#exCard').addEventListener('click',e=>{
+  const t=e.target.closest('[data-ext]'); if(t&&S.ex){S.ex.tab=t.dataset.ext; exCardShow(S.ex.sel); $(`#exCard [data-ext="${S.ex.tab}"]`)?.focus(); return}
+  const b=e.target.closest('[data-ex]'); if(!b||!S.ex) return;
+  if(b.dataset.ex==='enrich') exEnrich(S.ex.enr&&S.ex.enr.state==='error');
+  else if(b.dataset.ex==='enrich-stop'&&S.ex.enr?.jid) A.stop(S.ex.enr.jid);
+});
+$('#exCard').addEventListener('keydown',e=>{     // 탭: ←/→로 이동
+  const t=e.target.closest('[data-ext]'); if(!t||!['ArrowLeft','ArrowRight'].includes(e.key)) return;
+  const ks=['u','c','a'], i=(ks.indexOf(t.dataset.ext)+(e.key==='ArrowRight'?1:2))%3; S.ex.tab=ks[i]; exCardShow(S.ex.sel); $(`#exCard [data-ext="${ks[i]}"]`)?.focus();
+});
+/* ---------- AI 코드 해설 (5단계): 복잡도 직접 확인해보기 — 함수를 입력 크기 10~10,000으로 실제 실행해 연산 횟수를 잰다 ---------- */
+function exMeasHtml(c){
+  const M=(S.ex.meas||{})[c.id]||{}, beg=S.ex.data.level==='beginner';
+  const btn=`<button data-ex="measure" title="이 코드를 실제로 실행해 입력이 커질 때 연산 횟수가 어떻게 느는지 잽니다 (파일 쓰기·네트워크·다른 프로그램 실행은 막힘)">${M.data?'↻ 다시 재기':'▶ 직접 확인해보기'}</button>`;
+  if(M.loading) return `<div class="exmeas"><div class="hd" role="status"><span class="spin"></span> 입력 크기 10 → 100 → 1,000 → 10,000으로 실행해 재는 중… (최대 30초)</div></div>`;
+  if(M.error) return `<div class="exmeas"><div class="hd">${btn}</div><p class="exnone" role="alert" style="color:var(--off)">⚠ ${esc(M.error)}</p></div>`;
+  if(!M.data) return `<div class="exmeas"><div class="hd">${btn}<small>AI 설명이 맞는지 실제로 실행해 확인합니다</small></div></div>`;
+  const R=M.data, ch=R.chunk;
+  const easyOf=x=>({'O(1)':'일정','O(log n)':'로그','O(n)':'선형','O(n log n)':'n·log n','O(n²)':'제곱','O(n³) 이상':'세제곱 이상'})[x]||x;
+  const show=x=>beg?easyOf(x):x;
+  const line=(who,meas,ai,v)=>v==='differ'?`<div class="warn" role="alert">⚠ <b>AI 설명(${esc(show(ai))})과 측정(${esc(show(meas))})이 크게 다릅니다.</b> 무작위 입력 한 가지로 잰 것이라 최악·평균의 차이일 수도, AI가 잘못 짚었을 수도 있습니다.<br><button data-exmq="측정해 보니 ${esc(who)}이(가) ${esc(meas)}처럼 늘었는데 AI 설명은 ${esc(ai)}예요. 어느 쪽이 맞고 왜 다른가요?">AI에게 왜 다른지 묻기</button></div>`
+    :v==='close'?`<div><small>측정으로는 ${esc(show(meas))}와 ${esc(show(ai))}를 정확히 가르기 어렵습니다 (비슷하게 늘어남)</small></div>`
+    :v==='same'?`<div class="ok">✓ 측정 결과가 AI 설명(${esc(show(ai))})과 맞습니다</div>`:'';
+  return `<div class="exmeas"><div class="hd"><b>직접 확인해 보니</b>${btn}</div>`+
+    `<div>함수 전체: 입력이 10배 늘 때 대략 <b>${esc(show(R.measured))}</b>으로 늘어납니다 <small>(${R.basis==='time'?'실행 시간 기준 — sorted 같은 내장 함수 안쪽은 줄 수에 안 잡혀서':'실행된 줄 수 기준'})</small></div>`+
+    line('함수 전체',R.measured,R.ai,R.verdict)+
+    (ch?`<div style="margin-top:4px">이 청크(${c.startLine}~${c.endLine}줄)가 실행된 횟수: 대략 <b>${esc(show(ch.measured))}</b>${ch.nested?' <small>(안쪽 청크라 AI 복잡도는 한 번 실행 비용 — 직접 비교하지 않음)</small>':''}</div>`+(ch.nested?'':line('이 청크',ch.measured,ch.ai,ch.verdict)):'')+
+    exChart(R)+
+    `<table><tr><td>크기</td>${R.sizes.map(n=>`<td>${n.toLocaleString()}</td>`).join('')}</tr><tr><td>줄 수</td>${R.ops.map(n=>`<td>${n.toLocaleString()}</td>`).join('')}</tr>${ch?`<tr><td>이 청크</td>${ch.ops.map(n=>`<td>${n.toLocaleString()}</td>`).join('')}</tr>`:''}<tr><td>시간(ms)</td>${R.time.map(t=>`<td>${(t*1000).toFixed(2)}</td>`).join('')}</tr></table>`+
+    (R.note?`<div><small>${esc(R.note)}</small></div>`:'')+(R.stopped&&R.stopped.why==='recursion'?`<div><small>크기 ${R.stopped.n}에서 재귀가 너무 깊어 멈췄습니다</small></div>`:'')+
+    `<div><small>실행 환경: ${esc(R.python||'')} · 입력: ${esc(R.input?R.input.type:'')} (무작위로 만듦)</small></div></div>`;
+}
+function exChart(R){             // 입력 크기(가로, 10배씩) - 연산 횟수(세로, 로그) 꺾은선. 점선 = 크기에 정비례(O(n)) 기준선
+  const W=360,H=120,L=44,B=18,T=8, xs=R.sizes.map((_,i)=>L+i*(W-L-10)/Math.max(1,R.sizes.length-1));
+  const series=[[R.ops,'var(--ac)']].concat(R.chunk?[[R.chunk.ops,'var(--exc,#ebcb8b)']]:[]), all=series.flatMap(s=>s[0]).filter(v=>v>0);
+  if(!all.length) return '';
+  const lo=Math.log10(Math.min(...all,R.ops[0]||1)), hi=Math.log10(Math.max(...all,(R.ops[0]||1)*Math.pow(10,R.sizes.length-1)));
+  const y=v=>T+(H-T-B)*(1-(Math.log10(Math.max(v,1))-lo)/Math.max(hi-lo,1e-9));
+  const path=(vals,col,dash)=>`<polyline fill="none" stroke="${col}" stroke-width="2"${dash?' stroke-dasharray="4 3" opacity=".6"':''} points="${vals.map((v,i)=>`${xs[i]},${y(v)}`).join(' ')}"/>`+(dash?'':vals.map((v,i)=>`<circle cx="${xs[i]}" cy="${y(v)}" r="2.5" fill="${col}"/>`).join(''));
+  const ref=R.sizes.map((_,i)=>(R.ops[0]||1)*Math.pow(10,i));
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="입력 크기에 따른 연산 횟수 그래프">`+
+    R.sizes.map((n,i)=>`<text x="${xs[i]}" y="${H-4}" text-anchor="middle">${n>=1000?n/1000+'k':n}</text>`).join('')+
+    `<text x="2" y="${T+8}">많음</text><text x="2" y="${H-B}">적음</text>`+
+    path(ref,'#7d8799',true)+series.map(([v,c])=>path(v,c)).join('')+`</svg>`+
+    `<small>— 함수 전체${R.chunk?' · <span style="color:var(--exc,#ebcb8b)">— 이 청크</span>':''} · 점선: 크기에 정비례(선형) 기준</small>`;
+}
+async function exMeasure(c){
+  if(!S.ex||!c) return;
+  const risks=await A.trace_risks(S.doc.content);
+  if(risks.length&&!confirm(`직접 확인해보기는 이 코드를 실제로 실행합니다 (파일 쓰기·네트워크·다른 프로그램 실행은 막힘).\n아래 부분은 실제 장비·파일에 영향을 줄 수 있습니다:\n\n${risks.join('\n')}\n\n그래도 실행할까요?`)) return;
+  const X=S.ex; (X.meas??={})[c.id]={loading:true}; exCardShow(X.sel);
+  const r=await A.explain_measure(S.doc.id,X.level,c.id,exBaseCode());
+  if(S.ex!==X) return;
+  X.meas[c.id]=r.error?{error:r.error}:{data:r};
+  if(X.sel===c.id) exCardShow(X.sel);
+  if(!r.error&&(r.verdict==='differ'||(r.chunk&&r.chunk.verdict==='differ'))) toast('측정 결과가 AI 설명과 크게 다릅니다 — 복잡도 탭을 확인하세요',3500);
+}
+$('#exCard').addEventListener('click',e=>{
+  if(e.target.closest('[data-ex="measure"]')&&S.ex){exMeasure(exById(S.ex.sel)); return}
+  const q=e.target.closest('[data-exmq]'); if(q) exAsk(q.dataset.exmq,'c');
+});
+/* ---------- AI 코드 해설 (6단계 A): 작업본 — 원본 보호(기본) + 주석 층, 실행 취소·다시 실행, 저장(.bak 최초 1회), 최초 원본 복원 ----------
+   S.wk = {doc, orig(해설을 켤 때의 코드, 불변), lang, hist(WorkHistory: {code 코드 층, comments 주석 층, chunks 줄 번호, label}), mode, view}
+   보이는 코드는 S.doc.content(메모리)에만 넣고, DB·파일에는 [저장]할 때만 쓴다 */
+const EX_MODES={orig:'원본',cmt:'주석 포함',mod:'수정본'};
+const exChunkLines=()=>S.ex&&S.ex.data?S.ex.data.chunks.map(c=>({id:c.id,startLine:c.startLine,endLine:c.endLine})):[];
+function exWorkEnsure(){
+  if(S.wk&&S.wk.doc===S.doc.id) return S.wk;
+  const base=S.ex&&S.ex.doc===S.doc.id?S.ex.code:S.doc.content;
+  S.wk={doc:S.doc.id,orig:base,lang:S.doc.lang,mode:'orig',view:null,origin:null,
+    hist:new WorkHistory({code:base,comments:[],chunks:exChunkLines(),diffN:0})};
+  REP_UNDO.length=0;                  // 바꾸기 되돌리기 기록은 작업본 이력과 섞이지 않게 비움
+  exOrigin();
+  const W=S.wk; A.work_hist_base(W.doc).then(b=>{if(W.base==null) W.base=b});
+  return S.wk;
+}
+function exShownRange(c){            // 코드 층 줄 번호 → 지금 보이는 줄 번호 (주석 포함 보기면 대응표로)
+  const v=S.wk&&S.wk.doc===S.doc.id&&S.wk.mode!=='orig'&&S.wk.view;
+  return v&&v.map[c.startLine]&&v.map[c.endLine]?{...c,startLine:v.map[c.startLine],endLine:v.map[c.endLine]}:c;
+}
+function exMarkComments(code){       // 주석 줄: 약한 배경 + 지우기 ✕
+  code.querySelectorAll('.ln.excm').forEach(l=>l.classList.remove('excm'));
+  const v=S.wk&&S.wk.doc===S.doc.id&&S.wk.mode!=='orig'&&S.wk.view; if(!v) return;
+  for(const p of v.placed){const ln=code.querySelector(`.ln[data-n="${p.shownLine}"]`); if(!ln) continue;
+    ln.classList.add('excm'); const g=ln.querySelector('.exg')||ln;
+    g.insertAdjacentHTML('beforeend',`<button class="excx" data-excx="${p.id}" title="이 주석 지우기 (실행 취소 가능)" aria-label="이 주석 지우기">✕</button>`)}
+}
+async function exView(mode){         // 보기 모드 바꾸기: 원본 / 주석 포함 / 수정본
+  const W=S.wk; if(!W) return;
+  const cur=W.hist.current; W.mode=mode;
+  if(mode==='orig'){W.view=null; S.doc.content=W.orig}
+  else {
+    const r=await A.explain_render(W.lang,cur.code,cur.comments);
+    if(r.error){toast(r.error,4000); W.mode='orig'; W.view=null; S.doc.content=W.orig}
+    else {W.view=r; S.doc.content=r.shown}
+  }
+  renderCode(); exRender(); refreshSaveBtn(); exPersist();
+}
+function exWorkDiff(){const c=S.wk&&S.wk.hist.current; return c?(c.comments.length+(c.code!==S.wk.orig?(c.diffN||1):0)):0}
+function exWorkBar(){
+  const bar=$('#exWork'); if(!bar) return;
+  const W=S.wk&&S.doc&&S.wk.doc===S.doc.id?S.wk:null, on=S.ex&&S.ex.on&&S.ex.data;
+  if(!W&&!on){bar.hidden=true; return}
+  bar.hidden=false;
+  const H=W&&W.hist, cur=H&&H.current, n=cur?cur.comments.length:0, codeChanged=cur&&cur.code!==W.orig;
+  const mode=W?W.mode:'orig', seg=k=>`<button class="${mode===k?'on':''}" data-exv="${k}" aria-pressed="${mode===k}"${k==='cmt'&&(!n||codeChanged)?` disabled title="${codeChanged?'코드를 바꾼 작업본은 [수정본]에 주석이 함께 보입니다':'넣은 주석이 없습니다'}"`:''}${k==='mod'&&!codeChanged?' disabled title="코드를 바꾼 작업본이 없습니다"':''}>${EX_MODES[k]}</button>`;
+  const st=!H?'<span class="st">원본 보호 중 — 코드는 그대로입니다</span>':
+    H.dirty?`<span class="st dirty">● 저장 안 됨${H.dirtySteps()!=null?` (${H.dirtySteps()}단계 변경)`:''}</span>`:'<span class="st">저장됨</span>';
+  const viewing=W&&mode!=='orig'&&exWorkDiff()?`<span class="st">${EX_MODES[mode]} 보는 중 (원본과 ${exWorkDiff()}곳 다름) <a href="#" data-exv="orig">원본 보기</a></span>`:'';
+  const O=W&&W.origin;
+  bar.innerHTML=`<span class="st">보기</span><span class="seg" role="group" aria-label="보기 모드">${seg('orig')}${seg('cmt')}${seg('mod')}</span><span class="sep"></span>`+
+    `<button data-exw="cmt"${on&&!exStale()?'':' disabled title="해설이 있어야 주석을 만들 수 있습니다"'}>💬 주석 달기</button>`+
+    `<button data-exw="clear"${n?'':' disabled'}>주석 모두 제거</button>`+
+    `<button data-exw="fix"${S.doc&&S.doc.lang==='python'?'':' disabled title="지금은 Python 코드만"'}>🛠 개선 제안</button><span class="sep"></span>`+
+    `<button data-exw="undo"${H&&H.canUndo?` title="되돌릴 작업: ${esc(H.undoLabel)} (Ctrl+Z)"`:' disabled title="되돌릴 작업이 없습니다"'}>↶ 실행 취소</button>`+
+    `<button data-exw="redo"${H&&H.canRedo?` title="다시 할 작업: ${esc(H.redoLabel)} (Ctrl+Shift+Z)"`:' disabled title="다시 할 작업이 없습니다"'}>↷ 다시 실행</button><span class="sep"></span>`+
+    `<button data-exw="copy" title="지금 보기(${EX_MODES[mode]})의 코드를 그대로 복사">복사</button>`+
+    `<button data-exw="save"${H&&H.dirty?' class="pri"':' disabled'}>저장</button>`+
+    `<button data-exw="restore"${O&&O.code!=null?` title="${esc(O.label)}에서 가져옵니다"`:` disabled title="${esc(O&&O.error||'아직 저장한 적이 없어 지금 내용이 최초 원본입니다')}"`}>최초 원본으로 복원</button>`+
+    `<span class="sep"></span>${st}${viewing}`;
+}
+async function exOrigin(){const W=S.wk; if(!W) return; W.origin=await A.explain_origin(W.doc); if(S.wk===W) exWorkBar()}
+async function exWorkPush(state,label,mode){       // 확인을 거친 변경 한 단계
+  const W=exWorkEnsure(); W.hist.push({chunks:exChunkLines(),diffN:W.hist.current.diffN||0,...state},label);
+  await exView(mode||W.mode); toast(`${label} — 실행 취소: Ctrl+Z`,2200);
+}
+async function exUndo(redo){
+  const W=S.wk; if(!W||W.doc!==S.doc.id) return;
+  const H=W.hist; if(redo?!H.canRedo:!H.canUndo) return;
+  const label=redo?H.redoLabel:H.undoLabel; redo?H.redo():H.undo();
+  let m=W.mode; const cur=H.current;
+  if(m==='cmt'&&!cur.comments.length&&cur.code===W.orig) m='orig'; if(m==='orig'&&cur.comments.length) m='cmt'; if(cur.code!==W.orig) m='mod'; else if(m==='mod') m=cur.comments.length?'cmt':'orig';
+  await exView(m); exTryCache(); toast(`${redo?'다시 실행':'실행 취소'}: ${label}`,2000);
+}
+// ── 주석 달기: 미리보기(diff) → 고른 것만 적용
+let EXC=[];
+async function exCmtOpen(){
+  if(!S.ex||!S.ex.data||exStale()) return;
+  exWorkEnsure();
+  $('#exCmtErr').hidden=true; $('#exCmtDlg').showModal(); await exCmtLoad();
+}
+async function exCmtLoad(){
+  const W=S.wk, cur=W.hist.current, have=new Set(cur.comments.map(c=>c.chunkId)), lines=cur.code.split('\n');
+  EXC=await A.explain_comment_items(S.ex.data.chunks,$('#exCmtStyle').value,S.ex.level);
+  $('#exCmtList').innerHTML=EXC.map((x,i)=>{const ln=lines[x.line-1]||'', ind=(ln.match(/^\s*/)||[''])[0], pre=W.lang==='python'?'#':'//', dis=have.has(x.chunkId);
+    return `<label class="excmi${dis?' dis':''}"><input type="checkbox" data-i="${i}"${dis?' disabled':' checked'} aria-label="${esc(x.label)} ${esc(x.title)} 주석"><span class="t"><b>[${esc(x.label)}] ${esc(x.title)}</b> · ${x.line}줄 위${dis?' — 이미 주석이 있음':''}</span>`+
+      `<pre><span class="add">+ ${esc(ind+pre+' '+x.text)}</span>\n<span class="ctx">  ${esc(ln)}</span></pre></label>`}).join('')||'<p class="exnone">주석을 넣을 청크가 없습니다</p>';
+  exCmtCount();
+}
+function exCmtCount(){const k=$$('#exCmtList input:checked').length; $('#exCmtN').textContent=`${k}개 선택`; $('#exCmtOk').textContent=k?`적용 (${k}개)`:'적용'; $('#exCmtOk').disabled=!k}
+async function exCmtApply(){
+  const W=S.wk, cur=W.hist.current, pick=$$('#exCmtList input:checked').map(b=>EXC[+b.dataset.i]);
+  if(!pick.length) return;
+  const add=pick.map(x=>({id:'m'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),chunkId:x.chunkId,line:x.line,text:x.text}));
+  const comments=[...cur.comments,...add].sort((a,b)=>a.line-b.line);
+  const r=await A.explain_render(W.lang,cur.code,comments);          // 안전 검증: 주석을 빼면 원본과 같아야(파이썬은 문법·AST도) 통과
+  if(r.error){$('#exCmtErr').textContent='⚠ '+r.error; $('#exCmtErr').hidden=false; return}
+  if(r.skipped&&r.skipped.length){$('#exCmtErr').textContent='⚠ 넣을 수 없는 자리가 있어 적용하지 않았습니다:\n'+r.skipped.map(x=>x.reason).join('\n'); $('#exCmtErr').hidden=false; return}
+  $('#exCmtDlg').close();
+  await exWorkPush({code:cur.code,comments},`주석 ${add.length}개 추가`,'cmt');
+}
+// ── 저장: 기존 [원본에 저장] 흐름 재사용 (.bak은 최초 원본 1개만)
+async function exWorkSave(){
+  const W=S.wk; if(!W) return;
+  const info=await A.explain_save_info(W.doc); if(info.error){toast(info.error,3500); return}
+  let msg, warn=false;
+  if(info.kind==='app') msg=`<p class="exsave-ok">이 코드는 파일이 아니라 <b>앱 안에만</b> 저장됩니다.</p>${info.firstKept?'<small>처음 저장할 때 보관한 최초 원본은 그대로 유지됩니다.</small>':'<small>처음 저장이라 지금 내용을 최초 원본으로 보관합니다 ([최초 원본으로 복원]에 쓰임).</small>'}`;
+  else if(info.backup==='off'){warn=true; msg=`<p class="exsave-warn">⚠ 백업 없이 덮어씁니다.</p><small>설정에서 '.bak 파일 만들지 않기'를 골랐습니다. ${esc(info.path)}의 지금 내용은 남지 않습니다 (앱을 끄기 전까지는 실행 취소로 작업본을 되돌릴 수 있어요).</small>`}
+  else if(!info.bakExists) msg=`<p class="exsave-ok">원본이 <b>${esc(info.bakName)}</b>으로 백업됩니다.</p><small>처음 저장할 때 한 번만 만들고, 이후 저장에서는 덮어쓰지 않습니다. ${esc(info.path)}</small>`;
+  else msg=`<p class="exsave-ok">최초 원본(<b>${esc(info.bakName)}</b>)은 유지됩니다. 이전 단계는 실행 취소로 되돌릴 수 있어요.</p><small>${esc(info.path)}</small>`;
+  $('#exSaveMsg').innerHTML=msg; $('#exSaveAckRow').hidden=!warn; $('#exSaveAck').checked=false; $('#exSaveOk').disabled=warn;
+  $('#exSaveOk').classList.toggle('pri',!warn); $('#exSaveDlg').showModal();
+}
+async function exWorkSaveGo(){
+  $('#exSaveDlg').close();
+  const W=S.wk, cur=W.hist.current;
+  const r0=await A.explain_render(W.lang,cur.code,cur.comments); if(r0.error){alert(r0.error); return}
+  let r=await A.explain_save(W.doc,r0.shown,false);
+  if(r.conflict){if(!confirm(`원본 파일이 다른 곳(VS Code 등)에서 바뀌었습니다.\n덮어쓰면 그 변경이 사라집니다. 그래도 저장할까요?\n\n${r.path}`)) return; r=await A.explain_save(W.doc,r0.shown,true)}
+  if(r.error){alert('저장하지 못했습니다\n'+r.error); return}
+  W.hist.markSaved(); exWorkBar(); refreshSaveBtn(); exOrigin();
+  W.base=await A.work_hist_base(W.doc); exPersistNow();   // 파일이 바뀌었으니 기준 지문도 새로
+  toast(r.where==='app'?'앱 안에 저장했습니다':`저장했습니다: ${r.path}`+(r.backup?`\n최초 원본을 백업했습니다: ${r.backup}`:''),4500);
+}
+// ── 최초 원본으로 복원 (.bak) — 확인 후 한 단계로 기록
+async function exRestore(){
+  const W=S.wk, O=W&&W.origin; if(!O||O.code==null) return;
+  if(!confirm(`현재 내용이 최초 원본(${O.label})으로 교체됩니다.\n파일에는 [저장]해야 반영되고, 실행 취소로 되돌릴 수 있어요. 복원할까요?`)) return;
+  await exWorkPush({code:O.code,comments:[]},'최초 원본으로 복원',O.code===W.orig?'orig':'mod');
+}
+// ── 문서 내용을 직접 바꾸는 기존 기능 앞: 저장 안 된 작업본이 있으면 버릴지 묻고, 작업본을 끝낸다
+async function exGuard(what){
+  const W=S.wk; if(!W||!S.doc||W.doc!==S.doc.id) return true;
+  if(W.hist.dirty&&!confirm(`저장하지 않은 해설 작업본(${W.hist.undoLabel||'변경'})이 있습니다.\n${what}을(를) 하려면 작업본을 버려야 합니다. 버릴까요? (저장하려면 취소한 뒤 [저장])`)) return false;
+  const r=await A.get_doc(W.doc); S.wk=null; clearTimeout(PERSIST_T); A.work_hist_clear(W.doc);
+  if(r) S.doc.content=r.doc.content;
+  renderCode(); exRender(); return true;
+}
+$('#exWork').addEventListener('click',async e=>{
+  const v=e.target.closest('[data-exv]'); if(v){e.preventDefault(); if(!v.disabled){exWorkEnsure(); await exView(v.dataset.exv)} return}
+  const b=e.target.closest('[data-exw]'); if(!b||b.disabled) return;
+  const k=b.dataset.exw;
+  if(k==='cmt') exCmtOpen();
+  else if(k==='clear'){const cur=S.wk.hist.current; if(confirm(`넣은 주석 ${cur.comments.length}개를 모두 지울까요? (실행 취소 가능)`)) exWorkPush({code:cur.code,comments:[]},`주석 ${cur.comments.length}개 모두 제거`)}
+  else if(k==='undo') exUndo(false);
+  else if(k==='redo') exUndo(true);
+  else if(k==='copy'){const m=S.wk?S.wk.mode:'orig'; try{await navigator.clipboard.writeText(S.doc.content); toast(`${EX_MODES[m]} 버전을 복사했습니다`)}catch{toast('복사 실패')}}
+  else if(k==='save') exWorkSave();
+  else if(k==='fix') exFixOpen();
+  else if(k==='restore') exRestore();
+});
+$('#paneA .code').addEventListener('click',e=>{const x=e.target.closest('[data-excx]'); if(!x||!S.wk) return; e.preventDefault(); e.stopPropagation();
+  const cur=S.wk.hist.current, c=cur.comments.find(k=>k.id===x.dataset.excx); if(!c) return;
+  exWorkPush({code:cur.code,comments:cur.comments.filter(k=>k!==c)},'주석 1개 삭제')},true);
+$('#exCmtStyle').onchange=exCmtLoad;
+$('#exCmtAll').onchange=e=>{$$('#exCmtList input:not(:disabled)').forEach(b=>b.checked=e.target.checked); exCmtCount()};
+$('#exCmtList').addEventListener('change',exCmtCount);
+$('#exCmtOk').onclick=exCmtApply; $('#exCmtCancel').onclick=()=>$('#exCmtDlg').close();
+$('#exSaveOk').onclick=exWorkSaveGo; $('#exSaveCancel').onclick=()=>$('#exSaveDlg').close();
+$('#exSaveAck').onchange=e=>$('#exSaveOk').disabled=!e.target.checked;
+addEventListener('keydown',e=>{                     // Ctrl+Z / Ctrl+Shift+Z (입력칸·편집 중에는 브라우저 기본)
+  if(!(e.ctrlKey||e.metaKey)||!S.wk||!S.doc||S.wk.doc!==S.doc.id||S.editing) return;
+  if(/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||'')||document.querySelector('dialog[open]')) return;
+  const k=e.key.toLowerCase();
+  if(k==='z'&&!e.shiftKey){e.preventDefault(); exUndo(false)}
+  else if((k==='z'&&e.shiftKey)||k==='y'){e.preventDefault(); exUndo(true)}
+});
+/* ---------- AI 코드 해설 (6단계 B): 코드 개선 제안 — diff + 이유, 덩어리별 수락/거절, 문법·동작 검증 ---------- */
+const FX={jid:null,edits:[],acc:{},scope:null,confirmDiffer:false};
+async function exTryCache(){          // 실행 취소·다시 실행으로 코드가 바뀌면 그 코드의 해설이 캐시에 있는지 (AI는 안 부름)
+  if(!S.ex||!S.ex.on||!exStale()) return;
+  const code=exBaseCode(), r=await A.explain_get(S.doc.id,S.ex.level,code);
+  if(r.data&&exBaseCode()===code){Object.assign(S.ex,{code,data:r.data,source:r.source,error:null}); exAfterData(); exRender()}
+}
+function exFixOpen(chunkId,request){
+  if(!S.doc||S.doc.lang!=='python'){toast('코드 개선 제안은 지금은 Python 코드만 됩니다',2500); return}
+  exWorkEnsure();
+  const c=chunkId&&exById(chunkId);
+  $('#exFixScope').innerHTML=(c?`<option value="${c.id}">이 청크만 — [${exLabel(c)[0]}] ${esc(c.title)} (${c.startLine}~${c.endLine}줄)</option>`:'')+'<option value="">코드 전체</option>';
+  $('#exFixReq').value=request||''; if(request) $('#exFixKind').value='custom';
+  FX.edits=[]; FX.acc={}; FX.jid=null; FX.confirmDiffer=false;
+  $('#exFixList').innerHTML='<p class="exnone" style="padding:8px 10px">종류와 범위를 고르고 [제안 받기]를 누르세요.</p>'; $('#exFixErr').hidden=true; $('#exFixSt').textContent=''; exFixCount();
+  $('#exFixDlg').showModal();
+}
+async function exFixGo(){
+  if(FX.jid){A.stop(FX.jid); return}
+  const sc=$('#exFixScope').value, c=sc&&exById(sc), jid='fx'+Date.now().toString(36);
+  FX.jid=jid; FX.edits=[]; FX.acc={}; FX.confirmDiffer=false; $('#exFixErr').hidden=true;
+  $('#exFixGo').textContent='중지'; $('#exFixList').innerHTML=''; $('#exFixSt').innerHTML='<span class="spin"></span> AI가 수정 제안을 만드는 중… (덩어리마다 문법·동작도 확인합니다)'; exFixCount();
+  const r=await A.explain_fix_start(jid,S.doc.id,$('#level').value,$('#exFixKind').value,$('#exFixReq').value,c?[c.startLine,c.endLine]:null,exBaseCode());
+  if(r.error){exFixEnd(); $('#exFixErr').textContent='⚠ '+r.error; $('#exFixErr').hidden=false}
+}
+function exFixEnd(){FX.jid=null; $('#exFixGo').textContent='제안 받기'}
+window.onFixProgress=(jid,n,att)=>{if(FX.jid===jid) $('#exFixSt').innerHTML=`<span class="spin"></span> 받는 중… ${n}자${att?' (형식 오류를 고쳐 다시 받는 중)':''}`};
+window.onFixError=(jid,e)=>{if(FX.jid!==jid) return; exFixEnd(); $('#exFixSt').textContent='';
+  $('#exFixErr').textContent='⚠ '+e.message+(e.errors&&e.errors.length?'\n'+e.errors.slice(0,6).join('\n'):''); $('#exFixErr').hidden=false};
+window.onFixDone=(jid,res)=>{if(FX.jid!==jid) return; exFixEnd();
+  FX.edits=res.edits; FX.acc={};
+  $('#exFixSt').textContent=res.edits.length?`${res.summary||''} — 덩어리 ${res.edits.length}개. 수락할 것만 고르세요.`:'고칠 곳이 없다는 답이 왔습니다.';
+  exFixList();
+};
+function exFixList(){
+  $('#exFixList').innerHTML=FX.edits.map(e=>{
+    const b=e.behavior||{}, acc=FX.acc[e.id], warn=!e.syntaxError&&(b.status==='differ'||e.behaviorChange);
+    const badges=(e.syntaxError?`<span class="exbadge2 bad">문법 오류 — 이것만으로는 적용 불가</span>`:'')+
+      (warn?`<span class="exbadge2 warn">⚠ 동작이 달라질 수 있음</span>`:'')+
+      (!e.syntaxError&&b.status==='same'&&!e.behaviorChange?`<span class="exbadge2 good">✓ 같은 입력에서 결과 같음</span>`:'')+
+      (!e.syntaxError&&b.status==='unknown'?`<span class="exbadge2 warn">동작 검증 안 됨</span>`:'');
+    const cases=(b.cases||[]).filter(x=>!x.same).slice(0,3);
+    return `<div class="exhunk${acc===false?' rej':''}"><div class="hh"><b>${e.startLine}~${e.endLine}줄 — ${esc(e.reason)}</b>${badges}`+
+      `<span class="ac"><button class="yes" data-fx="${e.id}" data-v="1" aria-pressed="${acc===true}"${e.syntaxError?' disabled':''}>수락</button> <button class="no" data-fx="${e.id}" data-v="0" aria-pressed="${acc===false}">거절</button></span></div>`+
+      `<pre>${e.diff.map(([k,l])=>`<span class="d${k===' '?'_':k}">${k===' '?' ':k} ${esc(l)}</span>`).join('')}</pre>`+
+      (e.syntaxError?`<div class="note">${esc(e.syntaxError)} — 다른 덩어리와 함께 받아야 할 수 있습니다</div>`:'')+
+      (b.note?`<div class="note">${esc(b.note)}</div>`:'')+
+      (cases.length?`<details><summary>결과가 달라진 입력 ${cases.length}개</summary><table>${cases.map(x=>`<tr><td>${esc(x.args)}</td><td>전: ${esc(x.before)}</td><td>후: ${esc(x.after)}</td></tr>`).join('')}</table></details>`:'')+`</div>`;
+  }).join('');
+  exFixCount();
+}
+function exFixCount(){const k=FX.edits.filter(e=>FX.acc[e.id]===true).length; $('#exFixOk').disabled=!k; $('#exFixOk').textContent=FX.confirmDiffer?`그래도 적용 (${k}개)`:k?`수락한 것 적용 (${k}개)`:'수락한 것 적용'}
+async function exFixApply(){
+  const W=S.wk, cur=W.hist.current, picked=FX.edits.filter(e=>FX.acc[e.id]===true); if(!picked.length) return;
+  const r=await A.explain_fix_apply(S.doc.id,$('#level').value,cur.code,picked,W.orig);
+  if(r.error){$('#exFixErr').textContent='⚠ '+r.error; $('#exFixErr').hidden=false; return}
+  const b=r.behavior||{};
+  if(!FX.confirmDiffer&&b.status!=='same'){       // 동작이 달라지거나 확인 못 했으면 한 번 더 확인
+    FX.confirmDiffer=true; exFixCount();
+    $('#exFixErr').textContent=b.status==='differ'?`⚠ 수락한 덩어리를 함께 적용하면 동작이 달라집니다 (${b.note||''}). 그래도 적용하려면 버튼을 한 번 더 누르세요.`
+      :`⚠ 동작 검증 안 됨 — ${b.note||'실행해 볼 수 없었습니다'}. 그래도 적용하려면 버튼을 한 번 더 누르세요.`;
+    $('#exFixErr').hidden=false; return;
+  }
+  const map=r.map, kept=cur.comments.filter(c=>map[c.line]).map(c=>({...c,line:map[c.line]})), lost=cur.comments.length-kept.length;
+  $('#exFixDlg').close();
+  await exWorkPush({code:r.code,comments:kept,diffN:r.hunks},`수정 ${picked.length}곳 적용`,'mod');
+  if(lost) toast(`수정한 줄에 붙어 있던 주석 ${lost}개는 빠졌습니다 (실행 취소로 되돌릴 수 있어요)`,4000);
+}
+$('#exFixList').addEventListener('click',e=>{const b=e.target.closest('[data-fx]'); if(!b||b.disabled) return;
+  const id=b.dataset.fx, v=b.dataset.v==='1'; FX.acc[id]=FX.acc[id]===v?undefined:v; FX.confirmDiffer=false; $('#exFixErr').hidden=true; exFixList();
+  $(`#exFixList [data-fx="${id}"][data-v="${b.dataset.v}"]`)?.focus()});
+$('#exFixGo').onclick=exFixGo; $('#exFixOk').onclick=exFixApply;
+$('#exFixCancel').onclick=()=>{if(FX.jid) A.stop(FX.jid); $('#exFixDlg').close()};
+$('#exCard').addEventListener('click',e=>{const b=e.target.closest('[data-exfixc]'); if(b) exFixOpen(b.dataset.exfixc)});
+$('#msgs').addEventListener('click',e=>{const b=e.target.closest('[data-exfix]'); if(!b) return;
+  const x=S.qa.find(q=>q.id===b.dataset.exfix); exFixOpen(null,x?qText(x):'')});
+/* ---------- AI 코드 해설 (7단계): 실행 취소 기록을 앱을 다시 켜도 쓰게 — DB work_hist (기준 지문이 바뀌면 폐기) ---------- */
+let PERSIST_T=0;
+const exPersistOn=()=>(CFG.work_history||'on')!=='off';
+function exPersist(){clearTimeout(PERSIST_T); PERSIST_T=setTimeout(exPersistNow,500)}
+async function exPersistNow(){
+  clearTimeout(PERSIST_T);
+  const W=S.wk; if(!W||!exPersistOn()) return;
+  if(W.base==null) W.base=await A.work_hist_base(W.doc);
+  const r=await A.work_hist_save(W.doc,{hist:W.hist.toJSON(),orig:W.orig,mode:W.mode,lang:W.lang},W.base);
+  if(r&&r.dropped) toast(`실행 취소 기록이 커서 오래된 ${r.dropped}단계는 남기지 않았습니다`,3000);
+}
+async function exRestoreHist(){
+  if(S.doc&&S.wk&&S.wk.doc===S.doc.id){await exView(S.wk.mode); return}   // 같은 문서를 다시 열면 DB 내용으로 덮였으므로 작업본 보기를 다시 적용
+  if(!S.doc||!exPersistOn()) return;
+  const id=S.doc.id, r=await A.work_hist_load(id);
+  if(!S.doc||S.doc.id!==id||(S.wk&&S.wk.doc===id)) return;
+  if(r.discarded){toast('앱 밖에서 파일이 바뀌어 이전 실행 취소 기록을 지웠습니다',4500); return}
+  if(!r.hist) return;                                  // 없거나 깨진 기록은 조용히 무시
+  const h=WorkHistory.from(r.hist); if(!h||h.steps.length<2) return;
+  S.wk={doc:id,orig:r.orig,lang:r.lang||S.doc.lang,mode:'orig',view:null,origin:null,hist:h,base:r.base};
+  REP_UNDO.length=0; exOrigin();
+  await exView(r.mode||'orig');
+  toast(`이전 작업 기록을 불러왔습니다 — 실행 취소 ${h.pos}단계${h.dirty?' · 저장 안 된 변경 있음':''}`,3500);
+}
 </script>
 </body>
 </html>

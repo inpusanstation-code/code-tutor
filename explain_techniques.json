@@ -1,0 +1,18 @@
+{
+  "_note": "AI 해설 복잡도의 technique 목록. 새 기법은 한 줄 추가하면 검증·화면에 반영된다 (id는 영문 소문자_밑줄, label은 화면 표시용).",
+  "techniques": [
+    {"id": "linear_scan", "label": "선형 탐색", "desc": "처음부터 끝까지 한 번 훑기"},
+    {"id": "hash_counting", "label": "해시로 세기", "desc": "dict·Counter에 키별 개수를 쌓기 (빈도 세기)"},
+    {"id": "hash_lookup", "label": "해시 조회", "desc": "dict·set에서 키가 있는지 찾기만 하기 (in, get으로 조회)"},
+    {"id": "two_pointers", "label": "투 포인터", "desc": "두 위치를 양쪽에서 좁혀 가며 비교"},
+    {"id": "sliding_window", "label": "슬라이딩 윈도", "desc": "고정·가변 구간을 한 칸씩 밀며 계산"},
+    {"id": "binary_search", "label": "이분 탐색", "desc": "정렬된 범위를 반씩 줄여 찾기"},
+    {"id": "comparison_sort", "label": "비교 정렬", "desc": "sorted·sort처럼 서로 비교해 정렬"},
+    {"id": "prefix_sum", "label": "누적 합", "desc": "앞에서부터의 합을 미리 만들어 구간 합을 빨리"},
+    {"id": "recursion", "label": "재귀", "desc": "함수가 자기 자신을 더 작은 입력으로 부름"},
+    {"id": "dp_memoization", "label": "동적 계획법·메모이제이션", "desc": "작은 문제의 답을 저장해 다시 계산하지 않기"},
+    {"id": "greedy", "label": "탐욕법", "desc": "매 순간 가장 좋아 보이는 것을 고르기"},
+    {"id": "brute_force", "label": "완전 탐색", "desc": "가능한 경우(쌍 등)를 모두 확인 — 이중 반복으로 모든 쌍 비교 등"},
+    {"id": "builtin_delegation", "label": "내장 함수에 맡기기", "desc": "sum·max·join 같은 내장 함수가 내부에서 처리"}
+  ]
+}

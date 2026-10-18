@@ -28,6 +28,13 @@ import ladder
 import ladder_pdf
 import modviz
 import symbols
+import work_store
+import explain_edit
+import explain_enrich_prompt
+import explain_fix_prompt
+import explain_measure as exmeasure
+import explain_prompt
+import explain_schema
 
 BASE = Path(__file__).resolve().parent
 DATA = BASE / "data"
@@ -61,6 +68,8 @@ DEFAULT_CFG = {
     "drag_scroll_speed": 1.5,   #   끈 거리의 몇 배를 스크롤할지
     "ai_scroll": "follow",      # AI 답변이 나오는 동안: follow(끝을 따라 내려감) | top(답변 첫 부분에 멈춰 둠)
     "save_backup": "first",     # 원본에 저장할 때 백업: first(처음 저장할 때 .bak 한 번) | off(만들지 않음)
+    "explain_prefetch": "off",  # AI 코드 해설의 복잡도·응용: off(탭을 열 때 받기) | on(해설 직후 뒤에서 미리 받기)
+    "work_history": "on",       # 해설 작업본의 실행 취소 기록을 앱을 다시 켜도 남길지: on | off(앱을 끄면 사라짐)
 }
 
 EXT = {".py": "python", ".pyw": "python", ".js": "javascript", ".mjs": "javascript", ".jsx": "javascript",
@@ -251,9 +260,29 @@ def init_db():
             box INTEGER DEFAULT 0, due REAL, created REAL, last REAL, reps INTEGER DEFAULT 0, lapses INTEGER DEFAULT 0);
         CREATE UNIQUE INDEX IF NOT EXISTS review_ref ON review(src, ref_id);
         """)
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS explain_cache(key TEXT PRIMARY KEY, doc_id TEXT, level TEXT, schema_ver INTEGER,
+            prompt_ver TEXT, data TEXT, created REAL);
+        """)   # AI 코드 해설 결과 (키 = 코드 지문 + 레벨 + 스키마 버전 + 프롬프트 버전)
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS work_hist(doc_id TEXT PRIMARY KEY, data BLOB, size INTEGER, base_hash TEXT, opened REAL, updated REAL);
+        """)   # 해설 작업본의 실행 취소 이력 (문서별 1행, 압축 JSON — work_store.py)
+        work_hist_cleanup(c)
         cols = {r[1] for r in c.execute("PRAGMA table_info(qa)")}
         if "sel" not in cols:
             c.execute("ALTER TABLE qa ADD COLUMN sel TEXT")
+
+
+def work_hist_cleanup(c, now=None):
+    """오래 안 연 문서(30일)의 이력을 지우고, 전체가 50MB를 넘으면 가장 오래 안 연 것부터 지운다"""
+    now = now or time.time()
+    c.execute("DELETE FROM work_hist WHERE opened < ?", (now - work_store.KEEP_DAYS * 86400,))
+    rows = c.execute("SELECT doc_id, size FROM work_hist ORDER BY opened DESC").fetchall()
+    total = 0
+    for doc_id, size in rows:
+        total += size or 0
+        if total > work_store.TOTAL_MAX:
+            c.execute("DELETE FROM work_hist WHERE doc_id=?", (doc_id,))
 
 
 def _read_cfg_file():
@@ -948,6 +977,10 @@ def norm_out(t):
     return "\n".join(l.rstrip() for l in str(t).replace("\r\n", "\n").strip().split("\n"))
 
 
+EXPLAIN_PROMPT_VERSION = explain_prompt.VERSION      # AI 코드 해설 프롬프트 버전 (캐시 키에 들어감)
+EXPLAIN_ENRICH_VERSION = explain_enrich_prompt.VERSION   # 복잡도·응용(2차) 프롬프트 버전
+
+
 # ---------- AI providers (스트리밍) ----------
 def _post(url, body, headers=None):
     req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"),
@@ -1231,6 +1264,7 @@ class Api:
             c.execute("DELETE FROM quiz WHERE doc_id=?", (doc_id,))
             c.execute("DELETE FROM review WHERE doc_id=?", (doc_id,))
             c.execute("DELETE FROM docs WHERE id=?", (doc_id,))
+            c.execute("DELETE FROM work_hist WHERE doc_id=?", (doc_id,))
         shutil.rmtree(PDF_DIR / doc_id, ignore_errors=True)
         return True
 
@@ -1656,6 +1690,451 @@ class Api:
                 "external": bool(h) and hashlib.sha1(disk).hexdigest() != h and new != disk,
                 "disk_changed": bool(h) and hashlib.sha1(disk).hexdigest() != h}     # 새로고침 버튼 표시용
 
+    # ---------- AI 코드 해설: 캐시·fixture (분석 호출은 다음 단계) ----------
+    def _explain_cache_get(self, key, line_count):
+        """캐시된 해설 — 읽을 때 다시 검증하고 구버전은 변환. 깨졌으면 없는 것으로"""
+        with db() as c:
+            r = c.execute("SELECT data FROM explain_cache WHERE key=?", (key,)).fetchone()
+        if not r:
+            return None
+        try:
+            data, errs = explain_schema.validate(json.loads(r[0]), line_count)
+        except ValueError:
+            return None
+        return data if not errs else None
+
+    def _explain_cache_put(self, key, doc_id, level, data):
+        with db() as c:
+            c.execute("INSERT OR REPLACE INTO explain_cache VALUES(?,?,?,?,?,?,?)",
+                      (key, doc_id, data["level"], explain_schema.SCHEMA_VERSION, EXPLAIN_PROMPT_VERSION,
+                       json.dumps(data, ensure_ascii=False), time.time()))
+
+    def _explain_analysis(self, d, lv):
+        """1차 분석(복잡도·응용 뺀 것)과 출처 — 개발용 fixture 모드 → 캐시. (분석 | None, 출처, fixture 전체 | None, 오류)"""
+        code = d["content"]
+        n = len(code.split("\n"))
+        if os.environ.get(explain_schema.FIXTURE_ENV) == "1":
+            hit = explain_schema.fixture_for(code)
+            if hit:
+                full, errs = explain_schema.validate({**hit[1], "level": lv}, n)
+                if errs:
+                    return None, "fixture", None, "fixture 검증 실패:\n" + "\n".join(errs)
+                return explain_schema.strip_enrich(full), "fixture:" + hit[0], full, ""
+        data = self._explain_cache_get(explain_schema.cache_key(code, lv, EXPLAIN_PROMPT_VERSION), n)
+        return (explain_schema.strip_enrich(data) if data else None), "cache", None, ""
+
+    def _enrich_key(self, d, lv, analysis):
+        return explain_schema.enrich_key(d["content"], lv, EXPLAIN_PROMPT_VERSION, EXPLAIN_ENRICH_VERSION, analysis)
+
+    def _with_enrich(self, d, lv, analysis):
+        """캐시에 2차 결과가 있으면 합친 것, 없으면 1차 분석 그대로"""
+        with db() as c:
+            r = c.execute("SELECT data FROM explain_cache WHERE key=?", (self._enrich_key(d, lv, analysis),)).fetchone()
+        if r:
+            try:
+                merged, errs = explain_schema.merge_enrich(analysis, json.loads(r[0]), len(d["content"].split("\n")))
+            except ValueError:
+                merged, errs = None, ["깨진 캐시"]
+            if not errs:
+                return merged
+        return analysis
+
+    def _doc_code(self, doc_id, code=None):
+        """해설용 문서 — code를 주면 저장 안 된 작업본(화면 메모리)의 코드로 분석·측정한다 (캐시 키도 그 코드 지문)"""
+        d = self._doc(doc_id)
+        return {**d, "content": code.replace("\r\n", "\n")} if d and code is not None else d
+
+    def explain_get(self, doc_id, level, code=None):
+        """이 코드의 해설이 있으면 레벨에 맞춘 보기로 돌려준다 (복잡도·응용도 받아 둔 게 있으면 합쳐서). 없으면 {miss: True}"""
+        d = self._doc_code(doc_id, code)
+        if not d:
+            return {"error": "문서가 없습니다."}
+        lv = explain_schema.level_of(level) or "beginner"
+        analysis, src, _, err = self._explain_analysis(d, lv)
+        if err:
+            return {"error": err}
+        if not analysis:
+            return {"miss": True, "level": lv}
+        out = {"source": src.split(":")[0], "data": explain_schema.level_view(self._with_enrich(d, lv, analysis), lv)}
+        if src.startswith("fixture:"):
+            out["name"] = src.split(":", 1)[1]
+        return out
+
+    def explain_enrich_start(self, jid, doc_id, level, force=False, code=None):
+        """복잡도·응용(2차 분석): 받아 둔 게 있으면 바로, 없으면 AI를 스레드로 부른다 (1차 분석이 먼저 있어야 함).
+        진행·결과는 onEnrichProgress(jid, 글자 수, 시도) → onEnrichDone(jid, {data}) / onEnrichError(jid, {message, errors})"""
+        d = self._doc_code(doc_id, code)
+        bad = self._explain_ok_doc(d)
+        if bad:
+            return {"error": bad}
+        lv = explain_schema.level_of(level) or "beginner"
+        analysis, src, full, err = self._explain_analysis(d, lv)
+        if err or not analysis:
+            return {"error": err or "먼저 [해설]로 코드 분석을 만들어 주세요."}
+        if not force:
+            merged = self._with_enrich(d, lv, analysis)
+            if explain_schema.is_enriched(merged):
+                return {"data": explain_schema.level_view(merged, lv)}
+        if full is not None:                                   # 개발용 fixture: AI 없이 정답 그대로
+            self._enrich_cache_put(d, lv, analysis, explain_schema.enrich_part(full))
+            return {"data": explain_schema.level_view(full, lv), "source": "fixture"}
+        self._stops[jid] = False
+        threading.Thread(target=self._run_enrich, args=(jid, d, lv, analysis), daemon=True).start()
+        return {"started": True}
+
+    def explain_measure(self, doc_id, level, chunk_id=None, code=None):
+        """복잡도 직접 확인해보기: 함수를 입력 크기 10~10,000으로 실제 실행해 연산 횟수·시간을 재고 AI 설명과 비교.
+        학생 코드를 실행하므로 화면에서 trace_risks로 먼저 확인받는다. 파일 쓰기·네트워크·프로그램 실행은 막혀 있다."""
+        d = self._doc_code(doc_id, code)
+        bad = self._explain_ok_doc(d)
+        if bad:
+            return {"error": bad}
+        lv = explain_schema.level_of(level) or "beginner"
+        analysis, src, full, err = self._explain_analysis(d, lv)
+        if err or not analysis:
+            return {"error": err or "먼저 [해설]로 코드 분석을 만들어 주세요."}
+        data = full if full is not None else self._with_enrich(d, lv, analysis)
+        if not data.get("input"):
+            return {"error": "분석에 입력 형태가 없어 입력을 만들 수 없습니다 — [해설]을 다시 만들어 보세요."}
+        py, env = self._trace_python()
+        res = exmeasure.run(py, d["content"], data["input"])
+        if res.get("error"):
+            return {"error": res["error"], "python": env}
+        chunk = next((c for c in data["chunks"] if c["id"] == chunk_id), None) if chunk_id else None
+        out = exmeasure.analyze(res, (data.get("overall") or {}).get("time"), chunk)
+        out.update(python=env, input=data["input"])
+        return out
+
+    # ---------- AI 코드 해설 6단계: 작업본(주석 층) · 저장 · 최초 원본 ----------
+    @staticmethod
+    def _comment_syntax(lang):
+        lang = (lang or "").lower()
+        return BLOCK_COMMENT.get(lang, (LINE_COMMENT.get(lang, "//"), ""))
+
+    def explain_comment_items(self, chunks, style, level):
+        """[주석 달기] 미리보기 후보 — 청크 분석으로 조립 (AI 호출 없음)"""
+        if style not in explain_edit.STYLES:
+            style = "how"
+        return explain_edit.comment_items(chunks or [], style, explain_schema.level_of(level) or "beginner")
+
+    def explain_render(self, lang, code, comments):
+        """코드 층 + 주석 층 → 보이는 코드·줄 대응표. 주석을 빼면 코드와 같고(파이썬이면 문법도 맞아야) 통과"""
+        r, err = explain_edit.verify(code or "", comments or [], self._comment_syntax(lang), lang)
+        return {"error": err} if err else r
+
+    def explain_save_info(self, doc_id):
+        """저장 확인 문구용: 파일 문서인지, 백업 설정, .bak이 이미 있는지"""
+        d = self._doc(doc_id)
+        if not d:
+            return {"error": "문서가 없습니다."}
+        meta = json.loads(d["meta"] or "{}")
+        mode = load_cfg().get("save_backup", "first")
+        if not d["path"] or meta.get("github") or meta.get("pdf"):
+            return {"kind": "app", "backup": mode, "firstKept": "first_orig" in meta}
+        p = Path(d["path"])
+        bak = p.with_name(p.name + ".bak")
+        return {"kind": "file", "path": str(p), "name": p.name, "backup": mode, "bak": str(bak), "bakName": bak.name, "bakExists": bak.exists()}
+
+    def explain_save(self, doc_id, code, force=False):
+        """작업본 저장: 파일 문서는 기존 [원본에 저장] 흐름(.bak 최초 1회) 그대로, 파일 없는 문서(붙여넣기·샘플)는 앱 안에만 저장.
+        실패하면 앱 안 문서 내용도 저장 전으로 되돌린다."""
+        d = self._doc(doc_id)
+        if not d:
+            return {"error": "문서가 없습니다."}
+        meta = json.loads(d["meta"] or "{}")
+        info = self.explain_save_info(doc_id)
+        if info["kind"] == "app":
+            if "first_orig" not in meta:              # 파일이 없으니 최초 원본은 문서에 한 번만 보관 (복원용)
+                meta["first_orig"] = d["content"]
+            self._save_meta(doc_id, meta, (code or "").replace("\r\n", "\n"))
+            return {"ok": True, "where": "app"}
+        old = d["content"]
+        self.save_doc(doc_id, code, None, None)
+        r = self.save_to_original(doc_id, force)
+        if not r.get("ok"):
+            self.save_doc(doc_id, old, None, None)
+        return {**r, "where": "file"}
+
+    def explain_origin(self, doc_id):
+        """[최초 원본으로 복원]에 쓸 내용 — 파일 문서는 .bak, 파일 없는 문서는 처음 저장할 때 보관한 내용"""
+        d = self._doc(doc_id)
+        if not d:
+            return {"error": "문서가 없습니다."}
+        meta = json.loads(d["meta"] or "{}")
+        if d["path"] and not meta.get("github") and not meta.get("pdf"):
+            p = Path(d["path"])
+            bak = p.with_name(p.name + ".bak")
+            if not bak.is_file():
+                return {"error": f"최초 원본 백업({bak.name})이 없습니다 — 아직 저장한 적이 없거나 백업을 끈 채 저장했습니다"}
+            try:
+                text = ipynb_to_text(bak.read_bytes()) if meta.get("ipynb") else read_text(bak)
+            except Exception as e:
+                return {"error": f"{bak.name}을 읽지 못했습니다 — {e}"}
+            return {"code": text.replace("\r\n", "\n"), "source": "bak", "label": bak.name}
+        if "first_orig" in meta:
+            return {"code": meta["first_orig"], "source": "app", "label": "처음 저장하기 전 내용"}
+        return {"error": "아직 저장한 적이 없어 지금 내용이 최초 원본입니다"}
+
+    # ---------- AI 코드 해설 6단계 B: 코드 개선 제안 (diff · 덩어리별 수락 · 동작 비교) ----------
+    def _fix_input(self, d, lv):
+        """동작 비교에 쓸 입력 형태 (지금 코드의 해설 분석에서)"""
+        try:
+            analysis = self._explain_analysis(d, lv)[0]
+        except Exception:
+            analysis = None
+        return (analysis or {}).get("input")
+
+    def _behavior(self, d, lv, code2):
+        """수정 전(d의 코드)·후(code2)를 같은 입력으로 실행해 비교 → {status: same|differ|unknown, note, cases}"""
+        inp = self._fix_input(d, lv)
+        if not inp:
+            return {"status": "unknown", "note": "해설 분석에 입력 형태가 없어 실행해 볼 수 없습니다"}
+        py, env = self._trace_python()
+        r = exmeasure.compare(py, d["content"], code2, inp)
+        if r.get("error"):
+            return {"status": "unknown", "note": r["error"]}
+        if r.get("note"):
+            return {"status": "differ", "note": r["note"], "cases": r.get("cases", [])}
+        return {"status": "same" if r["same"] else "differ", "cases": r.get("cases", []),
+                "note": f"같은 입력 {len(r.get('cases', []))}가지로 실행해 비교 ({env})"}
+
+    def explain_fix_start(self, jid, doc_id, level, kind, request="", scope=None, code=None):
+        """코드 개선 제안: AI가 고칠 덩어리를 내면 검증하고(1회 재시도), 덩어리마다 diff·문법·동작 비교를 붙여
+        onFixDone(jid, {summary, edits}) / onFixError(jid, {message, errors})로 알린다. 자동 적용하지 않는다"""
+        d = self._doc_code(doc_id, code)
+        bad = self._explain_ok_doc(d)
+        if bad:
+            return {"error": bad}
+        self._stops[jid] = False
+        lv = explain_schema.level_of(level) or "beginner"
+        threading.Thread(target=self._run_fix, args=(jid, d, lv, kind if kind in explain_fix_prompt.KINDS else "refactor", request or "", scope),
+                         daemon=True).start()
+        return {"started": True}
+
+    def _run_fix(self, jid, d, lv, kind, request, scope):
+        code = d["content"]
+        msgs = [{"role": "user", "content": explain_fix_prompt.user(d["title"], numbered(code, 1, len(code.rstrip().split("\n"))), request)}]
+        system = explain_fix_prompt.system(kind, lv, scope)
+        errs = []
+        try:
+            cfg = load_cfg()
+            for attempt in range(2):
+                out = []
+                for piece in stream_ai(cfg, system, msgs, json_mode=True, temperature=0.2):
+                    if self._stops.get(jid):
+                        self._js("onFixError", jid, {"message": "개선 제안을 멈췄습니다.", "stopped": True})
+                        return
+                    if piece:
+                        out.append(piece)
+                        if len(out) % 20 == 0:
+                            self._js("onFixProgress", jid, sum(map(len, out)), attempt)
+                raw = "".join(out)
+                try:
+                    data = parse_json(raw)
+                    edits, errs = explain_edit.validate_edits(code, data.get("edits"))
+                except (ValueError, AttributeError) as e:
+                    data, edits, errs = {}, [], [f"JSON을 읽지 못했습니다 — {e}"]
+                if scope and not errs:
+                    errs = [f"edits({e['id']}): {e['startLine']}~{e['endLine']}줄은 고칠 범위({scope[0]}~{scope[1]}줄) 밖입니다"
+                            for e in edits if e["startLine"] < scope[0] or e["endLine"] > scope[1]]
+                if not errs:
+                    for e in edits:                            # 덩어리마다: diff, 이것만 적용했을 때 문법·동작
+                        alone = explain_edit.apply_edits(code, [e])["code"]
+                        e["diff"] = explain_edit.edit_diff(code, e)
+                        e["syntaxError"] = explain_edit.syntax_error(alone, d["lang"])
+                        e["behavior"] = ({"status": "unknown", "note": "문법 오류라 실행해 보지 않았습니다"} if e["syntaxError"]
+                                         else self._behavior(d, lv, alone))
+                    self._js("onFixDone", jid, {"summary": str(data.get("summary") or "")[:300], "edits": edits, "kind": kind,
+                                                "retried": attempt > 0})
+                    return
+                msgs = msgs[:1] + [{"role": "assistant", "content": raw[:10000]},
+                                   {"role": "user", "content": explain_fix_prompt.retry(errs)}]
+            self._js("onFixError", jid, {"message": "AI가 낸 수정 제안이 검사를 두 번 통과하지 못했습니다.", "errors": errs[:20]})
+        except Exception as e:  # noqa: BLE001
+            self._js("onFixError", jid, {"message": f"개선 제안 중 오류 — {e}"})
+        finally:
+            self._stops.pop(jid, None)
+
+    def explain_fix_apply(self, doc_id, level, code, edits, orig=None):
+        """수락한 덩어리만 적용해 본 결과: 새 코드·줄 대응표, 문법 검사(실패면 적용 막음), 수정 전·후 동작 비교. 실제 반영은 화면이 이력에 넣을 때"""
+        d = self._doc_code(doc_id, code)
+        if not d:
+            return {"error": "문서가 없습니다."}
+        clean, errs = explain_edit.validate_edits(code, [{k: e.get(k) for k in ("startLine", "endLine", "replacement", "reason", "behaviorChange")} for e in edits or []])
+        if errs:
+            return {"error": "\n".join(errs)}
+        r = explain_edit.apply_edits(code, clean)
+        se = explain_edit.syntax_error(r["code"], d["lang"])
+        if se:
+            return {"error": f"고친 코드의 문법이 맞지 않아 적용하지 않았습니다 ({se}) — 함께 받아야 하는 덩어리가 있는지 확인하세요", "syntax": True}
+        lv = explain_schema.level_of(level) or "beginner"
+        return {"code": r["code"], "map": r["map"], "behavior": self._behavior(d, lv, r["code"]),
+                "hunks": explain_edit.count_hunks(orig if orig is not None else code, r["code"])}
+
+    # ---------- AI 코드 해설 7단계: 실행 취소 이력을 앱을 다시 켜도 쓰게 (DB work_hist) ----------
+    def work_hist_base(self, doc_id):
+        """이력의 기준 지문 — 파일 문서는 지금 디스크 파일, 파일 없는 문서는 앱 안 내용. 다시 열 때 이것이 바뀌었으면 앱 밖에서 수정된 것"""
+        d = self._doc(doc_id)
+        if not d:
+            return ""
+        meta = json.loads(d["meta"] or "{}")
+        if d["path"] and not meta.get("github") and not meta.get("pdf"):
+            p = Path(d["path"])
+            return "f:" + hashlib.sha1(p.read_bytes()).hexdigest() if p.is_file() else "f:없음"
+        return "a:" + text_hash(d["content"])
+
+    def work_hist_save(self, doc_id, rec, base):
+        """작업본 이력 저장 (rec = {hist: WorkHistory.toJSON(), orig, mode, lang}). 문서당 2MB를 넘으면 오래된 단계부터 줄임"""
+        if load_cfg().get("work_history", "on") == "off":
+            return {"off": True}
+        if not isinstance(rec, dict) or not work_store.valid(rec.get("hist")):
+            return {"error": "이력 형식이 맞지 않습니다"}
+        blob, dropped = work_store.pack_capped(rec)
+        now = time.time()
+        with db() as c:
+            c.execute("INSERT OR REPLACE INTO work_hist VALUES(?,?,?,?,?,?)", (doc_id, blob, len(blob), base or "", now, now))
+            work_hist_cleanup(c, now)
+        return {"ok": True, "size": len(blob), "dropped": dropped}
+
+    def work_hist_load(self, doc_id):
+        """문서를 열 때: 남겨 둔 이력이 있으면 돌려준다. 파일이 앱 밖에서 바뀌었으면 폐기하고 {discarded}, 깨졌으면 지우고 {corrupt}"""
+        if load_cfg().get("work_history", "on") == "off":
+            return {}
+        with db() as c:
+            r = c.execute("SELECT data, base_hash FROM work_hist WHERE doc_id=?", (doc_id,)).fetchone()
+        if not r:
+            return {}
+        rec = work_store.unpack(r[0])
+        if rec is None:
+            self.work_hist_clear(doc_id)
+            return {"corrupt": True}
+        try:
+            base = self.work_hist_base(doc_id)
+        except OSError:
+            base = None
+        if base != r[1]:
+            self.work_hist_clear(doc_id)
+            return {"discarded": True}
+        with db() as c:
+            c.execute("UPDATE work_hist SET opened=? WHERE doc_id=?", (time.time(), doc_id))
+        return {**rec, "base": base}
+
+    def work_hist_clear(self, doc_id):
+        with db() as c:
+            c.execute("DELETE FROM work_hist WHERE doc_id=?", (doc_id,))
+        return True
+
+    def _enrich_cache_put(self, d, lv, analysis, part):
+        with db() as c:
+            c.execute("INSERT OR REPLACE INTO explain_cache VALUES(?,?,?,?,?,?,?)",
+                      (self._enrich_key(d, lv, analysis), d["id"], lv, explain_schema.SCHEMA_VERSION,
+                       f"{EXPLAIN_PROMPT_VERSION}+e{EXPLAIN_ENRICH_VERSION}", json.dumps(part, ensure_ascii=False), time.time()))
+
+    def _run_enrich(self, jid, d, lv, analysis):
+        """복잡도·응용 AI 호출 → 1차 분석과 합쳐 검증 → 실패하면 오류를 알려 1회 재시도 → 캐시"""
+        code = d["content"]
+        n = len(code.split("\n"))
+        msgs = [{"role": "user", "content": explain_enrich_prompt.user(d["title"], numbered(code, 1, len(code.rstrip().split("\n"))), analysis)}]
+        system = explain_enrich_prompt.system(lv, explain_schema.techniques(desc=True))
+        errs = []
+        try:
+            cfg = load_cfg()
+            for attempt in range(2):
+                out = []
+                for piece in stream_ai(cfg, system, msgs, json_mode=True, temperature=0.2):
+                    if self._stops.get(jid):
+                        self._js("onEnrichError", jid, {"message": "복잡도·응용 분석을 멈췄습니다.", "stopped": True})
+                        return
+                    if piece:
+                        out.append(piece)
+                        if len(out) % 20 == 0:
+                            self._js("onEnrichProgress", jid, sum(map(len, out)), attempt)
+                raw = "".join(out)
+                try:
+                    data = parse_json(raw)
+                except ValueError as e:
+                    errs = [f"(최상위): JSON을 읽지 못했습니다 — {e}"]
+                else:
+                    merged, errs = explain_schema.merge_enrich(analysis, data, n)
+                    if not errs:
+                        self._enrich_cache_put(d, lv, analysis, explain_schema.enrich_part(merged))
+                        self._js("onEnrichDone", jid, {"data": explain_schema.level_view(merged, lv), "retried": attempt > 0})
+                        return
+                msgs = msgs[:1] + [{"role": "assistant", "content": raw[:10000]},
+                                   {"role": "user", "content": explain_enrich_prompt.retry(errs)}]
+            self._js("onEnrichError", jid, {"message": "AI가 낸 복잡도·응용 분석이 형식 검사를 두 번 통과하지 못했습니다.", "errors": errs[:20]})
+        except Exception as e:  # noqa: BLE001
+            self._js("onEnrichError", jid, {"message": f"복잡도·응용 분석 중 오류 — {e}"})
+        finally:
+            self._stops.pop(jid, None)
+
+    @staticmethod
+    def _explain_ok_doc(d):
+        if not d:
+            return "문서가 없습니다."
+        if d["kind"] == "ladder" or (d["lang"] or "").lower() not in ("python", "py"):
+            return "AI 코드 해설은 지금은 Python 코드만 지원합니다."
+        if not d["content"].strip():
+            return "코드가 비어 있습니다."
+        return ""
+
+    def explain_start(self, jid, doc_id, level, force=False, code=None):
+        """[해설]: fixture·캐시에 있으면 바로 돌려주고, 없으면(또는 force) AI 분석을 스레드로 시작한다.
+        진행·결과는 onExplainProgress(jid, 받은 글자 수, 시도) → onExplainDone(jid, {source, data}) / onExplainError(jid, {message, errors})"""
+        d = self._doc_code(doc_id, code)
+        bad = self._explain_ok_doc(d)
+        if bad:
+            return {"error": bad}
+        if not force:
+            r = self.explain_get(doc_id, level, code)
+            if r.get("data") or r.get("error"):
+                return r
+        self._stops[jid] = False
+        threading.Thread(target=self._run_explain, args=(jid, d, explain_schema.level_of(level) or "beginner"), daemon=True).start()
+        return {"started": True}
+
+    def _run_explain(self, jid, d, lv):
+        """AI 분석 → 검증 → 실패하면 검증 오류를 AI에 알려 1회 재시도 → 캐시"""
+        code = d["content"]
+        n = len(code.split("\n"))
+        msgs = [{"role": "user", "content": explain_prompt.user(d["title"], numbered(code, 1, len(code.rstrip().split("\n"))))}]   # 끝 빈 줄은 빼고
+        errs = []
+        try:
+            cfg = load_cfg()
+            for attempt in range(2):
+                out = []
+                for piece in stream_ai(cfg, explain_prompt.system(lv), msgs, json_mode=True, temperature=0.2):
+                    if self._stops.get(jid):
+                        self._js("onExplainError", jid, {"message": "분석을 멈췄습니다.", "stopped": True})
+                        return
+                    if piece:
+                        out.append(piece)
+                        if len(out) % 20 == 0:
+                            self._js("onExplainProgress", jid, sum(map(len, out)), attempt)
+                raw = "".join(out)
+                try:
+                    data = parse_json(raw)
+                except ValueError as e:
+                    errs = [f"(최상위): JSON을 읽지 못했습니다 — {e}"]
+                else:
+                    if isinstance(data, dict):
+                        data["level"] = lv                       # 요청한 레벨로 고정
+                        for c in data.get("chunks") or []:      # 복잡도·응용은 이번 단계에서 만들지 않음
+                            if isinstance(c, dict):
+                                c["complexity"] = c["application"] = None
+                    norm, errs = explain_schema.validate(data, n, code.split("\n"))
+                    if not errs:
+                        self._explain_cache_put(explain_schema.cache_key(code, lv, EXPLAIN_PROMPT_VERSION), d["id"], lv, norm)
+                        self._js("onExplainDone", jid, {"source": "ai", "data": explain_schema.level_view(norm, lv), "retried": attempt > 0})
+                        return
+                msgs = msgs[:1] + [{"role": "assistant", "content": raw[:8000]},
+                                   {"role": "user", "content": explain_prompt.retry(errs)}]
+            self._js("onExplainError", jid, {"message": "AI가 낸 분석이 형식 검사를 두 번 통과하지 못했습니다.", "errors": errs[:20]})
+        except Exception as e:  # noqa: BLE001  (AI 연결 오류 등)
+            self._js("onExplainError", jid, {"message": f"AI 분석 중 오류 — {e}"})
+        finally:
+            self._stops.pop(jid, None)
+
     def reload_from_disk(self, doc_id, force=False):
         """원본 파일을 다시 읽어 문서 내용을 바꾼다 (다른 에디터에서 고친 것 반영).
         앱에서 고치고 원본에 저장하지 않은 내용이 있으면 force 없이는 {local: True}로 확인을 받는다."""
@@ -1733,12 +2212,23 @@ class Api:
         backup = None
         if p.exists() and load_cfg().get("save_backup", "first") != "off":     # 설정에서 끌 수 있음
             bak = p.with_name(p.name + ".bak")
-            if not bak.exists():                      # 처음 저장할 때 한 번만, 손대기 전 원본을 보관
-                shutil.copy2(p, bak)
+            if not bak.exists():                      # 처음 저장할 때 한 번만, 손대기 전 원본을 보관 (이미 있으면 그게 최초 원본)
+                try:
+                    shutil.copy2(p, bak)
+                except OSError as e:                  # 백업을 못 만들면 덮어쓰지 않는다
+                    return {"error": f"원본 백업(.bak)을 만들지 못해 저장하지 않았습니다 — {e}"}
                 backup = str(bak)
         tmp = p.with_name(p.name + ".tmp-codetutor")
-        tmp.write_bytes(data)
-        tmp.replace(p)
+        try:
+            tmp.write_bytes(data)
+            tmp.replace(p)                            # 다 쓴 뒤에 바꿔치기 → 중간에 실패해도 원본은 그대로
+        except OSError as e:
+            try:
+                if tmp.is_file():
+                    tmp.unlink()
+            except OSError:
+                pass
+            return {"error": f"파일에 쓰지 못했습니다 (원본은 그대로입니다) — {e}"}
         meta["orig_hash"] = hashlib.sha1(data).hexdigest()
         meta["text_hash"] = text_hash(d["content"])
         with db() as c:
@@ -1860,9 +2350,10 @@ class Api:
         return {"content": content, "annots": list(annots), "failed": failed, "done": done}
 
     # 질문/답변
-    def ask(self, qid, doc_id, question, level, parent_id=None, focus=None, plc=None, page=None, sel=None, hint=None, sim=None):
+    def ask(self, qid, doc_id, question, level, parent_id=None, focus=None, plc=None, page=None, sel=None, hint=None, sim=None, mode=None):
+        """mode: None(일반 대화) | "explain"(해설 화면에서 한 질문 — 해설 답변 원칙을 덧붙임)"""
         self._stops[qid] = False
-        threading.Thread(target=self._run_ask, args=(qid, doc_id, question, level, parent_id, focus, plc, page, sel, hint, sim),
+        threading.Thread(target=self._run_ask, args=(qid, doc_id, question, level, parent_id, focus, plc, page, sel, hint, sim, mode),
                          daemon=True).start()
         return qid
 
@@ -1878,7 +2369,7 @@ class Api:
                 w["cancel"] = True
         return True
 
-    def _run_ask(self, qid, doc_id, question, level, parent_id, focus, plc, page=None, sel=None, hint=None, sim=None):
+    def _run_ask(self, qid, doc_id, question, level, parent_id, focus, plc, page=None, sel=None, hint=None, sim=None, mode=None):
         try:
             cfg = load_cfg()
             d = self._doc(doc_id)
@@ -1895,6 +2386,7 @@ class Api:
                       + ((PDF_VEC_NOTE if json.loads(d["meta"] or "{}").get("pdf", {}).get("source") == "vector" else PDF_NOTE)
                          if d["lang"] == "ladder-pdf" else "")
                       + RULES.replace("{cats}", ", ".join(cats) or "(없음)")
+                      + (explain_prompt.CHAT if mode == "explain" else "")
                       + f"\n\n코드 제목: {d['title']}\n언어: {d['lang'] or '자동'}\n")
             local = is_local(cfg)
             msgs = []

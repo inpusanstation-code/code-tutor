@@ -23,6 +23,14 @@
 | `modviz.py` | ModViz — 라이브러리 탐색 엔진·창. 단독 실행도 가능해야 하므로 이 파일만으로 동작하게 유지 |
 | `tracer.py` | 실행 추적기. 학생이 고른 파이썬 환경에서 별도 프로세스로 실행되므로 **Python 3.6 문법만** 사용 |
 | `keystore.py` | API 키 보관 (Windows 자격 증명 관리자, keyring). ModViz와 같은 항목(서비스 `ModViz`, 이름=공급자 id)을 씀 |
+| `explain_schema.py` | AI 코드 해설 결과의 스키마(v2)·검증·구버전 변환·캐시 키. AI 호출·화면과 분리된 순수 함수 (표준 라이브러리만). technique 목록은 `explain_techniques.json`, 개발용 정답 분석은 `fixtures/explain/` (환경변수 `CODETUTOR_EXPLAIN_FIXTURE=1`) |
+| `explain_prompt.py` | AI 코드 해설 분석 프롬프트와 버전(`VERSION` — 바꾸면 올림, 캐시 키에 들어감)·레벨별 깊이·재시도 문구 |
+| `explain_enrich_prompt.py` | AI 코드 해설 2차 분석(청크별 복잡도·응용 + 전체 복잡도) 프롬프트와 버전 — 1차 분석과 따로 받고 따로 캐시. 레벨별로 보여 줄 필드는 `explain_schema.level_view` |
+| `explain_measure.py` · `complexity_probe.py` | 복잡도 직접 확인해보기: 학생 파이썬으로 `complexity_probe.py`를 별도 프로세스(-I, 임시 폴더)로 실행해 크기 10~10,000의 실행 줄 수·시간을 재고 증가율을 AI 설명과 비교. probe는 감사 훅으로 파일 쓰기·삭제·네트워크·프로그램 실행을 막는다 (3.8+), 크기마다 3초 제한 |
+| `eval_explain.py` | AI 코드 해설 품질 평가 (정답 `fixtures/explain_eval/expected.json`과 일치율, 틀린 유형, 첫 응답의 형식 오류). 실제 AI 호출 |
+| `explain_edit.py` · `ui/exhist.js` | AI 코드 해설 작업본: 주석 층(청크 분석으로 조립, 시작 줄 위·같은 들여쓰기) 넣기·빼기·검증(빼면 원본과 같고 파이썬은 AST도 같아야), 코드 줄→보이는 줄 대응표. 화면의 실행 취소 이력은 `WorkHistory`(50단계, 바닥=최초 원본; node로도 테스트). 원본은 그대로 두고 [저장]할 때만 기존 `save_to_original`로 씀 (.bak 최초 1회) |
+| `explain_fix_prompt.py` | AI 코드 개선 제안 프롬프트(버전 따로) — 결과는 줄 범위 수정 덩어리. 앱은 덩어리마다 diff·문법 검사·수정 전후 동작 비교(`complexity_probe.py`의 compare 모드, 같은 안전장치)를 붙이고, 화면에서 수락한 것만 작업본 이력에 넣는다 |
+| `work_store.py` | 해설 작업본 실행 취소 이력을 앱을 다시 켜도 쓰게 저장하는 형식(zlib 압축 JSON, 문서당 2MB·전체 50MB·30일). DB 표 `work_hist`(문서별 1행)에 기준 지문(파일 바이트 또는 앱 안 내용)과 함께 저장하고, 다시 열 때 지문이 다르면(앱 밖 수정) 폐기, 깨졌으면 무시. 설정 `work_history` |
 
 - 백엔드 → 화면 알림: `Api._js("함수명", 인자…)` → `window.함수명(...)` (예: `onChunk`, `onDone`, `onPlc`)
 - 긴 작업(AI 답변, PDF 판독)은 스레드에서 돌리고 `_js`로 진행 상황을 보낸다
@@ -39,7 +47,10 @@
 - 예측 문제의 정답은 AI가 아니라 실제 실행(파이썬, `_check_quiz`) / 시뮬레이터(`runScenario`)로 정한다.
 - 주변 코드의 밀도와 스타일을 따른다: 짧은 한국어 주석, 긴 한 줄 JS, 외부 라이브러리 최소화 (highlight.js만 CDN).
 
-## 검증 방법 (자동 테스트 없음)
+## 검증 방법
+
+- AI 코드 해설: `python -m unittest tests.test_explain_schema tests.test_explain_ai tests.test_explain_eval tests.test_explain_measure tests.test_explain_edit tests.test_explain_fix tests.test_work_hist` (작업본 이력은 `node tests/exhist_test.js`도 함께 돈다) (임시 DB, 가짜 AI 서버 — 실제 키·설정 안 씀)
+- AI 코드 해설 품질(실제 AI 호출): `python eval_explain.py --delay 5` — 정답 샘플 `fixtures/explain_eval/`과의 일치율. 프롬프트를 고치면 전후를 비교
 
 - 문법: `python -c "import ast; ast.parse(open('app.py', encoding='utf-8').read())"`, JS는 `<script>` 본문을 뽑아 `node --check`
 - 시뮬레이터: `node`에서 `require('./ui/ladsim.js')`로 `ladder.SAMPLE`을 돌려 자기유지·타이머(K1=100ms)·카운터 확인
