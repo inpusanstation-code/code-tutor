@@ -3245,8 +3245,8 @@ HTML = r'''<!doctype html>
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--font-ui);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
-body.drag-scrolling,body.drag-scrolling *{cursor:ns-resize!important;user-select:none!important}
-body.drag-scrolling.drag-xy,body.drag-scrolling.drag-xy *{cursor:move!important}
+#dsCover{position:fixed;inset:0;z-index:2147483647;cursor:ns-resize;user-select:none;background:transparent}
+#dsCover.xy{cursor:move}
 input.clr.has-val{padding-right:28px!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='%23626a7c' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:right 9px center!important;background-size:11px 11px!important} input.clr.has-val.clr-hot{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='%23c8cfdc' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E")!important}
 :root[data-theme="light"] input.clr.has-val{padding-right:28px!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='%23a2a9b8' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:right 9px center!important;background-size:11px 11px!important} :root[data-theme="light"] input.clr.has-val.clr-hot{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='%23353c4d' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E")!important}
 button,input,textarea,select{font:inherit;color:inherit}
@@ -5027,7 +5027,8 @@ function scrollableAt(node, ax = "y") {
   return null;
 }
 function scrollChain(start, d, ax = "y") { const k = ax === "x" ? "scrollLeft" : "scrollTop"; for (let el = start; el; el = scrollableAt(el.parentElement, ax)) { const b = el[k]; el[k] = b + d; if (Math.abs(el[k] - b) >= 0.5) return; } }   // 휠처럼 안쪽이 끝나면 바깥으로
-const dsEnd = () => { DS.on = false; document.body.classList.remove("drag-scrolling", "drag-xy"); };
+const dsCover = () => { let c = $("#dsCover"); if (!c) { c = document.createElement("div"); c.id = "dsCover"; c.hidden = true; document.body.appendChild(c); } return c; };   // 끄는 동안 커서 (요소 전체 스타일을 바꾸지 않음)
+const dsEnd = () => { DS.on = false; const c = $("#dsCover"); if (c) c.hidden = true; };
 addEventListener("mousedown", e => {
   if (e.button !== 2 || PREF.drag_scroll === "off" || e.target.closest(".svgwrap")) return;
   if ($("#modal-root").childElementCount && !e.target.closest(".modal")) return;
@@ -5038,7 +5039,7 @@ addEventListener("mousemove", e => {
   if (!DS.on) return;
   if (!(e.buttons & 2)) { dsEnd(); return; }
   if (!DS.moved && Math.max(Math.abs(e.clientY - DS.y), Math.abs(e.clientX - DS.x)) < 4) return;   // 살짝 떨린 건 그냥 우클릭으로 본다
-  if (!DS.moved) { DS.moved = true; DS.lastX = DS.x; DS.lastY = DS.y; document.body.classList.add("drag-scrolling"); document.body.classList.toggle("drag-xy", !!DS.ex); }
+  if (!DS.moved) { DS.moved = true; DS.lastX = DS.x; DS.lastY = DS.y; const c = dsCover(); c.classList.toggle("xy", !!DS.ex); c.hidden = false; }
   const dir = (PREF.drag_scroll === "follow" ? 1 : -1) * (+PREF.drag_scroll_speed || 1.5);
   DS.acc += dir * (e.clientY - DS.lastY); DS.accX += dir * (e.clientX - DS.lastX); DS.lastY = e.clientY; DS.lastX = e.clientX;
   const step = Math.trunc(DS.acc); if (step) { DS.acc -= step; if (DS.el) scrollChain(DS.el, step); }
