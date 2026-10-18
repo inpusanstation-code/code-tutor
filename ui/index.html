@@ -187,6 +187,18 @@ body.ctrl .sym{cursor:pointer;text-decoration:underline;text-underline-offset:3p
 .exnode{font-size:11.5px;padding:1px 7px;border-radius:10px;border:1px solid color-mix(in srgb,var(--exc) 60%,transparent);color:var(--exc);background:color-mix(in srgb,var(--exc) 10%,transparent)}
 .exnode.sup{border-style:dashed;font-size:10.5px;padding:0 6px;color:#aab3c4}
 .exnode.child{opacity:.85} .exnode.on{box-shadow:0 0 0 1px var(--exc)}
+.exnode{display:inline-flex;align-items:center;gap:4px;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.exnode .ic{opacity:.85} .exnode .n,.exrow .n{font-size:10px;color:var(--m);background:color-mix(in srgb,var(--m) 14%,transparent);border-radius:7px;padding:0 5px}
+.exbar .exsum{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer} .exbar .exsum.open{display:block}
+.extoc{margin:4px 0!important;color:var(--t)!important} .extoc>summary{cursor:pointer;display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--t);font-size:12px;list-style-position:inside}
+.extoc>summary small{color:var(--m)} .extoc>summary::-webkit-details-marker{display:none}
+.extoc>summary::before{content:'▸';color:var(--m);width:10px} .extoc[open]>summary::before{content:'▾'}
+.exrows{display:grid;grid-template-columns:auto auto 1fr auto;gap:1px 0;margin-top:5px;max-height:170px;overflow:auto;border:1px solid var(--b);border-radius:6px}
+.exrow{display:grid;grid-template-columns:subgrid;grid-column:1/-1;padding:0;font-size:12px;cursor:pointer;background:none;border:0;color:var(--t);text-align:left}
+.exrow>span{padding:3px 8px;border-bottom:1px solid color-mix(in srgb,var(--b) 60%,transparent);white-space:nowrap}
+.exrow .l{font:11px Consolas,monospace;color:var(--m);text-align:right} .exrow .k{color:var(--exc)} .exrow .t{overflow:hidden;text-overflow:ellipsis}
+.exrow.sup .k{color:#aab3c4} .exrow:hover>span{background:color-mix(in srgb,var(--exc) 10%,transparent)} .exrow.on>span{background:color-mix(in srgb,var(--exc) 20%,transparent)}
+.exchip b{font-weight:400;opacity:.75;margin-left:2px}
 .exlegend{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-top:4px;color:var(--m)}
 .exchip{font-size:11px;padding:0 6px;border-radius:9px;border:1px solid color-mix(in srgb,var(--exc) 55%,transparent);color:var(--exc);background:none}
 .exchip.off{opacity:.4;text-decoration:line-through}
@@ -2779,13 +2791,22 @@ function exBar(){
       `<div class="exst" style="margin-top:5px">${X.error.stopped?'':'잠시 후 다시 시도하거나, 설정에서 다른 모델을 골라 보세요.'}<button data-ex="retry">다시 시도</button><button data-ex="off">해설 끄기</button></div>`; return}
   const D=X.data; if(!D){bar.innerHTML=''; return}
   const lvNow=$('#level').value, cs=[...D.chunks].sort((a,b)=>a.startLine-b.startLine||exDepth(a)-exDepth(b));
-  const node=c=>{const [lb,ic]=exLabel(c);return `<button class="exnode ex-k-${exKey(c)}${c.kind==='support'?' sup':''}${c.parentId?' child':''}${X.sel===c.id?' on':''}" data-exc="${c.id}" title="${esc(c.title)} — ${c.startLine}~${c.endLine}줄">${ic} ${lb}</button>`};
-  const flow=cs.filter(exVisible).map(node).join('<span class="ar">→</span>');
-  const pats=[...new Set(D.chunks.filter(c=>c.kind==='pattern').map(c=>c.pattern))];
+  // 흐름에는 큰 단계(보이는 조상이 없는 청크)만 — 안쪽 청크는 개수로만 보이고 코드 위 태그·카드에서 봄
+  const vis=cs.filter(exVisible), top=vis.filter(c=>{let p=c.parentId&&exById(c.parentId),d=0; while(p&&d<8){if(exVisible(p)) return false; p=p.parentId&&exById(p.parentId); d++} return true});
+  const inner=c=>vis.filter(k=>k!==c&&k.startLine>=c.startLine&&k.endLine<=c.endLine&&!top.includes(k)).length;
+  const short=t=>{t=String(t||''); return t.length>18?t.slice(0,17)+'…':t};
+  const node=c=>{const [lb,ic]=exLabel(c), n=inner(c);return `<button class="exnode ex-k-${exKey(c)}${c.kind==='support'?' sup':''}${X.sel===c.id?' on':''}" data-exc="${c.id}" title="${esc(c.title)} — ${c.startLine}~${c.endLine}줄${n?` · 안쪽 ${n}개`:''}"><span class="ic">${ic}</span>${esc(short(c.title)||lb)}${n?`<span class="n">+${n}</span>`:''}</button>`};
+  const row=c=>{const [lb,ic]=exLabel(c), n=inner(c);return `<button class="exrow ex-k-${exKey(c)}${c.kind==='support'?' sup':''}${X.sel===c.id?' on':''}" data-exc="${c.id}"><span class="l">${c.startLine===c.endLine?c.startLine:c.startLine+'–'+c.endLine}</span><span class="k">${ic} ${lb}</span><span class="t">${esc(c.title)}</span>${n?`<span class="n">안쪽 ${n}</span>`:'<span></span>'}</button>`};
+  const many=top.length>6;
+  const flow=many?'':top.map(node).join('<span class="ar">→</span>');
+  const pats=[...new Set(D.chunks.filter(c=>c.kind==='pattern').map(c=>c.pattern))], cnt=p=>D.chunks.filter(c=>c.pattern===p).length;
   bar.innerHTML=`<div class="exsum">${esc(D.summary)}${X.source==='fixture'?' <small>(개발용 fixture)</small>':''}</div>`+
     (exStale()?`<div class="exstale" role="alert">⚠ 코드가 변경되어 해설이 오래되었어요. 코드 위 표시는 숨겼습니다. <button data-ex="retry" class="pri">다시 해설하기</button></div>`:'')+
-    `<div class="exflow" aria-label="코드 흐름"${exStale()?' style="opacity:.45"':''}><span class="io">입력${D.input?` (${esc(D.input.type)})`:''}</span><span class="ar">→</span>${flow||'<span class="io">(보이는 청크 없음)</span>'}<span class="ar">→</span><span class="io">출력${D.output?` (${esc(D.output.type)})`:''}</span>${exOverall(X)}</div>`+
-    `<div class="exlegend"><span>범례</span>${pats.map(p=>`<button class="exchip ex-k-${p}${X.hide.has(p)?' off':''}" data-exp="${p}" aria-pressed="${!X.hide.has(p)}" title="이 패턴 보이기/숨기기">${EX_P[p][1]} ${EX_P[p][0]}</button>`).join('')}`+
+    (many
+      ?`<details class="extoc"${X.tocOpen?' open':''}${exStale()?' style="opacity:.45"':''}><summary>코드 흐름 — 큰 단계 ${top.length}개${vis.length>top.length?` · 안쪽 ${vis.length-top.length}개`:''} <small>${X.tocOpen?'접기':'펼쳐서 단계별로 보기'}</small>${exOverall(X)}</summary>`+
+        `<div class="exrows" aria-label="코드 흐름 목차">${top.map(row).join('')}</div></details>`
+      :`<div class="exflow" aria-label="코드 흐름"${exStale()?' style="opacity:.45"':''}><span class="io">입력${D.input?` (${esc(D.input.type)})`:''}</span><span class="ar">→</span>${flow||'<span class="io">(보이는 청크 없음)</span>'}<span class="ar">→</span><span class="io">출력${D.output?` (${esc(D.output.type)})`:''}</span>${exOverall(X)}</div>`)+
+    `<div class="exlegend"><span>범례</span>${pats.map(p=>`<button class="exchip ex-k-${p}${X.hide.has(p)?' off':''}" data-exp="${p}" aria-pressed="${!X.hide.has(p)}" title="이 패턴 보이기/숨기기">${EX_P[p][1]} ${EX_P[p][0]} <b>${cnt(p)}</b></button>`).join('')}`+
     `<label><input type="checkbox" data-ex="sup"${X.sup?' checked':''}> 보조 코드 보기</label>`+
     `${D.input?`<span title="입력 예시">입력 예: <code>${esc(D.input.example)}</code></span>`:''}${D.output?`<span title="출력 예시">출력 예: <code>${esc(D.output.example)}</code></span>`:''}`+
     `${EX_LV[lvNow]!==D.level?`<button data-ex="retry" title="지금 고른 난이도로 다시 해설">난이도 ${esc(lvNow)}로 다시 해설</button>`:''}</div>`;
@@ -2854,8 +2875,9 @@ function exCardShow(id){
 }
 function exSelect(id,scroll){
   if(!S.ex) return; S.ex.sel=id;
-  $$('#paneA .extag.on, #exBar .exnode.on').forEach(e=>e.classList.remove('on'));
-  $$(`#paneA .extag[data-exc="${id}"], #exBar .exnode[data-exc="${id}"]`).forEach(e=>e.classList.add('on'));
+  $$('#paneA .extag.on, #exBar .exnode.on, #exBar .exrow.on').forEach(e=>e.classList.remove('on'));
+  $$(`#paneA .extag[data-exc="${id}"], #exBar .exnode[data-exc="${id}"], #exBar .exrow[data-exc="${id}"]`).forEach(e=>e.classList.add('on'));
+  const row=$(`#exBar .extoc[open] .exrow[data-exc="${id}"]`); if(row) row.scrollIntoView({block:'nearest'});   // 목차에서도 그 단계가 보이게
   exFocus(id);
   const c=exById(id);
   if(c&&scroll){const ln=$(`#paneA .ln[data-n="${exShownRange(c).startLine}"]`), pb=$('#paneA .pb');
@@ -2870,6 +2892,7 @@ $('#paneA .code').addEventListener('mouseout',e=>{if(e.target.closest('.exg [dat
 $('#paneA .code').addEventListener('focusin',e=>{const t=e.target.closest('.extag'); if(t&&S.ex) exFocus(t.dataset.exc)});
 $('#exBar').addEventListener('click',e=>{
   const n=e.target.closest('[data-exc]'); if(n){exSelect(n.dataset.exc,true); return}
+  const sm=e.target.closest('.exsum'); if(sm){sm.classList.toggle('open'); return}   // 긴 요약은 두 줄까지, 누르면 펼침
   const p=e.target.closest('[data-exp]'); if(p){const X=S.ex; X.hide.has(p.dataset.exp)?X.hide.delete(p.dataset.exp):X.hide.add(p.dataset.exp); if(X.sel&&!exVisible(exById(X.sel)))X.sel=null; exRender(); return}
   const b=e.target.closest('[data-ex]'); if(!b) return;
   const k=b.dataset.ex;
@@ -2877,11 +2900,12 @@ $('#exBar').addEventListener('click',e=>{
   else if(k==='retry') exStart(true);
   else if(k==='off') exOff();
 });
+$('#exBar').addEventListener('toggle',e=>{if(e.target.classList.contains('extoc')&&S.ex){S.ex.tocOpen=e.target.open; const sm=e.target.querySelector('summary small'); if(sm) sm.textContent=e.target.open?'접기':'펼쳐서 단계별로 보기'}},true);
 $('#exBar').addEventListener('change',e=>{if(e.target.dataset.ex==='sup'){S.ex.sup=e.target.checked; if(S.ex.sel&&!exVisible(exById(S.ex.sel)))S.ex.sel=null; exRender()}});
-$('#exCard').addEventListener('click',e=>{const a=e.target.closest('[data-exc]'); if(a){exSelect(a.dataset.exc,true); return} if(e.target.closest('[data-ex="close"]')){S.ex.sel=null; exFocus(null); exCardShow(null); $$('#paneA .extag.on, #exBar .exnode.on').forEach(x=>x.classList.remove('on'))}});
+$('#exCard').addEventListener('click',e=>{const a=e.target.closest('[data-exc]'); if(a){exSelect(a.dataset.exc,true); return} if(e.target.closest('[data-ex="close"]')){S.ex.sel=null; exFocus(null); exCardShow(null); $$('#paneA .extag.on, #exBar .exnode.on, #exBar .exrow.on').forEach(x=>x.classList.remove('on'))}});
 $('#exCard').addEventListener('keydown',e=>{const a=e.target.closest('a[data-exc]'); if(a&&e.key==='Enter'){e.preventDefault(); exSelect(a.dataset.exc,true)}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#exCard').hidden){S.ex.sel=null; exFocus(null); exCardShow(null)}});
-document.addEventListener('mousedown',e=>{if(!$('#exCard').hidden&&!e.target.closest('#exCard,.exg,#exBar,#exAsk')){S.ex.sel=null; exFocus(null); exCardShow(null); $$('#paneA .extag.on, #exBar .exnode.on').forEach(x=>x.classList.remove('on'))}});
+document.addEventListener('mousedown',e=>{if(!$('#exCard').hidden&&!e.target.closest('#exCard,.exg,#exBar,#exAsk')){S.ex.sel=null; exFocus(null); exCardShow(null); $$('#paneA .extag.on, #exBar .exnode.on, #exBar .exrow.on').forEach(x=>x.classList.remove('on'))}});
 $('#paneA .pb').addEventListener('scroll',()=>{if(!$('#exCard').hidden&&S.ex?.sel) exCardShow(S.ex.sel)});
 $('#level').addEventListener('change',()=>{if(S.ex&&S.ex.on) exBar()});   // 난이도가 바뀌면 '다시 해설' 버튼
 /* ---------- AI 코드 해설 (3단계): 해설 화면에서 AI에게 추가 질문 — 기존 대화(send → ask)에 청크 문맥을 붙여 보낸다 ---------- */
@@ -2917,7 +2941,7 @@ $('#exQGo').onclick=()=>{exAsk($('#exQ').value); $('#exQ').value=''};
 $('#exQ').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault(); exAsk($('#exQ').value); $('#exQ').value=''}});
 $('#exTo').addEventListener('click',e=>{if(e.target.closest('[data-exx]')) exUnselect()});
 $('#exTo').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.closest('[data-exx]')) exUnselect()});
-function exUnselect(){if(!S.ex) return; S.ex.sel=null; exFocus(null); exCardShow(null); $$('#paneA .extag.on, #exBar .exnode.on').forEach(x=>x.classList.remove('on')); exAskShow()}
+function exUnselect(){if(!S.ex) return; S.ex.sel=null; exFocus(null); exCardShow(null); $$('#paneA .extag.on, #exBar .exnode.on, #exBar .exrow.on').forEach(x=>x.classList.remove('on')); exAskShow()}
 $('#exCard').addEventListener('click',e=>{const q=e.target.closest('[data-exq]'); if(q) exAsk(q.dataset.exq,q.dataset.exqt)});
 /* ---------- AI 코드 해설 (4단계): 설명 카드 [복잡도]/[응용] 탭 — 2차 분석은 탭을 열 때(또는 설정에 따라 미리) 받는다 ---------- */
 function exAfterData(){            // 분석 결과가 들어온 뒤: 복잡도·응용을 이미 받았는지, 미리 받기 설정
