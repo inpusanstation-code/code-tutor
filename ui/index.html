@@ -179,7 +179,7 @@ body.ctrl .sym{cursor:pointer;text-decoration:underline;text-underline-offset:3p
 .extag.on{box-shadow:0 0 0 1px var(--exc)}
 .code.ex-dim .ln:not(.ex-in) .src{opacity:.32;transition:opacity .15s}
 .code.ex-dim .ln.ex-in{background:color-mix(in srgb,var(--exc,#5aa9ff) 7%,transparent)}
-.exbar{flex:none;border-bottom:1px solid var(--b);background:var(--p);padding:6px 10px;font-size:12px;max-height:40%;overflow:auto}
+.exbar{flex:none;border-top:1px solid var(--b);background:var(--p);padding:6px 10px;font-size:12px;max-height:40%;overflow:auto}
 .exbar[hidden]{display:none}
 .exbar .exsum{color:var(--t);margin-bottom:5px;line-height:1.5} .exbar .exsum small{color:var(--m)}
 .exflow{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:4px 0}
@@ -201,7 +201,7 @@ body.ctrl .sym{cursor:pointer;text-decoration:underline;text-underline-offset:3p
 #exCard .low{color:var(--gold,#ebcb8b)}
 #exCard dl{margin:0} #exCard dt{color:var(--m);font-size:11px;margin-top:7px} #exCard dd{margin:1px 0 0}
 #exCard dd.mono{font-family:Consolas,monospace;font-size:12px;background:#0f1115;border:1px solid var(--b);border-radius:4px;padding:3px 6px;white-space:pre-wrap;overflow-wrap:anywhere}
-.exask{flex:none;display:flex;gap:6px;align-items:center;padding:5px 10px;border-bottom:1px solid var(--b);background:var(--p);font-size:12px}
+.exask{flex:none;display:flex;gap:6px;align-items:center;padding:5px 10px;border-top:1px solid var(--b);background:var(--p);font-size:12px}
 .exask[hidden]{display:none} .exask input{flex:1;min-width:0}
 .exto{color:var(--m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%} .exto b{color:var(--exc,var(--t));font-weight:600}
 .exto .x{cursor:pointer;margin-left:4px;color:var(--m)} .exto .x:hover{color:var(--off)}
@@ -226,7 +226,7 @@ body.ctrl .sym{cursor:pointer;text-decoration:underline;text-underline-offset:3p
 .exmeas .warn{margin:6px 0;padding:6px 8px;border-radius:6px;background:rgba(235,203,139,.12);border:1px solid rgba(235,203,139,.5)}
 .exmeas .ok{color:var(--on)} .exmeas small{color:var(--m)}
 .exmeas table{border-collapse:collapse;font:11px Consolas,monospace;color:var(--m)} .exmeas td{padding:0 8px 0 0;text-align:right}
-.exwork{flex:none;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:5px 10px;border-bottom:1px solid var(--b);background:var(--p);font-size:12px}
+.exwork{flex:none;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:5px 10px;border-top:1px solid var(--b);background:var(--p);font-size:12px}
 .exwork[hidden]{display:none} .exwork .sep{width:1px;height:16px;background:var(--b)}
 .exwork .seg{display:inline-flex} .exwork .seg button{border-radius:0;margin-left:-1px} .exwork .seg button:first-child{border-radius:4px 0 0 4px} .exwork .seg button:last-child{border-radius:0 4px 4px 0}
 .exwork .seg button.on{background:#24527f;border-color:#3b7bc4}
@@ -460,10 +460,11 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
         <button id="fdPrev" title="이전 (Shift+Enter, Shift+F3)">↑</button><button id="fdNext" title="다음 (Enter, F3)">↓</button><button id="fdX" title="닫기 (Esc)">✕</button></div>
         <div class="fdrow" id="fdRepRow" hidden><span class="fdtog-sp"></span><input id="fdR" placeholder="바꿀 내용" spellcheck="false" title="Enter: 바꾸기 · Ctrl+Alt+Enter: 모두 바꾸기 · 정규식이면 $1, $2로 묶음을 넣을 수 있음"><button id="fdRep1" title="지금 항목 바꾸고 다음으로 (Enter)">바꾸기</button><button id="fdRepAll" title="모두 바꾸기 (Ctrl+Alt+Enter)">모두</button></div></div>
       <div class="pane" id="paneA"><div class="ph" title="더블클릭: 이 화면만 보기(분할 끄기)"><select class="vsel" id="vsA" data-pane="A"></select><span class="hint" id="paHint"></span></div>
+        <div class="pb"><div class="code"></div><textarea class="editor" hidden spellcheck="false"></textarea></div>
         <div class="exbar" id="exBar" hidden aria-live="polite"></div>
         <div class="exask" id="exAsk" hidden><span class="exto" id="exTo"></span><input id="exQ" placeholder="이해가 안 돼요? AI에게 물어보기 (Enter)" aria-label="해설에 대해 AI에게 질문"><button id="exQGo" class="pri">질문</button></div>
         <div class="exwork" id="exWork" hidden></div>
-        <div class="pb"><div class="code"></div><textarea class="editor" hidden spellcheck="false"></textarea></div></div>
+        </div>
       <div class="gut" id="gAB" hidden title="드래그해서 높이 조절 · 더블클릭하면 기본값"></div>
       <div class="pane" id="paneB" hidden><div class="ph" title="더블클릭: 이 화면만 보기(분할 끄기)"><select class="vsel" id="vsB" data-pane="B"></select><span class="hint" id="pbHint"></span></div>
         <div class="pb"><div class="code"></div><div class="ladder" id="ladderView" hidden><div id="simBar" hidden></div><div id="rungs"></div></div><div class="trace" id="traceView" hidden></div>
