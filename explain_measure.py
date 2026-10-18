@@ -149,3 +149,27 @@ def compare(py, code, code2, input_spec, timeout=30):
         return json.loads(r.stdout.decode("utf-8"))
     except Exception:
         return {"error": "동작 비교 프로세스가 비정상 종료했습니다 — " + (r.stderr.decode("utf-8", "ignore").strip()[-300:] or "출력 없음")}
+
+
+def measurable(code, input_spec):
+    """직접 확인해보기를 할 수 있는지 미리 확인 → (가능, 이유). 버튼을 누르기 전에 화면이 알려 주려고"""
+    import ast
+    import random
+    import complexity_probe as cp
+    try:
+        tree = ast.parse(code or "")
+    except SyntaxError:
+        return False, "코드에 문법 오류가 있어 실행해 볼 수 없어요"
+    if not any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) for n in tree.body):
+        return False, "함수(def)로 된 코드만 직접 확인할 수 있어요"
+    t = (input_spec or {}).get("type") or ""
+    types = cp.split_types(t)
+    if not types:
+        return False, "분석에 입력 형태가 없어 입력을 만들 수 없어요"
+    try:
+        cp.make_args(types, (input_spec or {}).get("example") or "", 3, random.Random(0), False)
+    except ValueError:
+        bad = next((x for x in types if cp.make_value(x, 3, random.Random(0), False) is None), t)
+        return False, (f"이 함수는 '{bad}' 같은 실제 파일·객체를 입력으로 받아서 자동으로 입력을 만들 수 없어요. "
+                       "직접 확인해보기는 리스트·문자열·숫자·딕셔너리처럼 만들 수 있는 입력에서만 됩니다")
+    return True, ""

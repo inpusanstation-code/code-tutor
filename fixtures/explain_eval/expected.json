@@ -112,6 +112,17 @@
         {"lines": [5, 5], "type": ["return"]}
       ]
     },
+    "group_rungs": {
+      "tags": ["목록 묶기(렁 만들기)", "init/return", "해시로 세기 오판 사례"],
+      "overall": "O(n)",
+      "chunks": [
+        {"lines": [2, 2], "type": ["init"]},
+        {"lines": [3, 3], "type": ["init"]},
+        {"lines": [4, 8], "type": ["iterate", "group"], "technique": ["linear_scan"], "time": "O(n)"},
+        {"lines": [6, 8], "type": ["filter", "accumulate", "group"]},
+        {"lines": [9, 9], "type": ["return"]}
+      ]
+    },
     "find_max": {
       "tags": ["누적(최댓값)", "필터"],
       "overall": "O(n)",

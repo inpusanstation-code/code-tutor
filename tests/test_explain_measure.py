@@ -81,6 +81,18 @@ class ProbeTest(unittest.TestCase):
         self.assertIn("자동으로 만들 수 없습니다", em.run(sys.executable, "def f(g):\n    return g\n", {"type": "Graph"})["error"])
 
 
+class MeasurableTest(unittest.TestCase):
+    def test_measurable(self):
+        f = "def f(xs):\n    return len(xs)\n"
+        self.assertEqual(em.measurable(f, {"type": "list[int]", "example": "[1]"}), (True, ""))
+        ok, why = em.measurable("def parse(page):\n    return page\n", {"type": "pdfplumber.Page", "example": ""})
+        self.assertFalse(ok)
+        self.assertIn("'pdfplumber.Page'", why)                      # 실제 파일·객체 입력은 미리 알림
+        self.assertIn("함수(def)", em.measurable("x = 1\n", {"type": "int"})[1])
+        self.assertIn("입력 형태가 없어", em.measurable(f, None)[1])
+        self.assertTrue(em.measurable("def top(s, n):\n    return s\n", {"type": "dict[str, int], int", "example": "{'a': 1}, 2"})[0])
+
+
 class ApiTest(unittest.TestCase):
     def setUp(self):
         import app
@@ -105,6 +117,8 @@ class ApiTest(unittest.TestCase):
         r = self.api.explain_measure(did, "중급", "c1")
         self.assertEqual((r["measured"], r["verdict"], r["chunk"]["measured"]), ("O(n)", "same", "O(n)"))
         self.assertEqual(r["python"], "테스트 파이썬")
+        g = self.api.explain_get(did, "중급")
+        self.assertEqual(g["data"]["measure"], {"ok": True, "reason": ""})   # 화면이 버튼을 켤지 미리 앎
 
 
 if __name__ == "__main__":

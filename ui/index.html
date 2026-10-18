@@ -2999,6 +2999,8 @@ $('#exCard').addEventListener('keydown',e=>{     // 탭: ←/→로 이동
 /* ---------- AI 코드 해설 (5단계): 복잡도 직접 확인해보기 — 함수를 입력 크기 10~10,000으로 실제 실행해 연산 횟수를 잰다 ---------- */
 function exMeasHtml(c){
   const M=(S.ex.meas||{})[c.id]||{}, beg=S.ex.data.level==='beginner';
+  const MS=S.ex.data.measure;       // 입력을 자동으로 만들 수 없는 함수 등: 누르기 전에 막고 이유를 알림
+  if(MS&&!MS.ok&&!M.data) return `<div class="exmeas"><div class="hd"><button disabled title="${esc(MS.reason)}">▶ 직접 확인해보기</button></div><p class="exnone">ⓘ ${esc(MS.reason)}</p></div>`;
   const btn=`<button data-ex="measure" title="이 코드를 실제로 실행해 입력이 커질 때 연산 횟수가 어떻게 느는지 잽니다 (파일 쓰기·네트워크·다른 프로그램 실행은 막힘)">${M.data?'↻ 다시 재기':'▶ 직접 확인해보기'}</button>`;
   if(M.loading) return `<div class="exmeas"><div class="hd" role="status"><span class="spin"></span> 입력 크기 10 → 100 → 1,000 → 10,000으로 실행해 재는 중… (최대 30초)</div></div>`;
   if(M.error) return `<div class="exmeas"><div class="hd">${btn}</div><p class="exnone" role="alert" style="color:var(--off)">⚠ ${esc(M.error)}</p></div>`;

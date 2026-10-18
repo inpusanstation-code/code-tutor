@@ -1755,7 +1755,7 @@ class Api:
             return {"error": err}
         if not analysis:
             return {"miss": True, "level": lv}
-        out = {"source": src.split(":")[0], "data": explain_schema.level_view(self._with_enrich(d, lv, analysis), lv)}
+        out = {"source": src.split(":")[0], "data": self._view(d, self._with_enrich(d, lv, analysis), lv)}
         if src.startswith("fixture:"):
             out["name"] = src.split(":", 1)[1]
         return out
@@ -1774,10 +1774,10 @@ class Api:
         if not force:
             merged = self._with_enrich(d, lv, analysis)
             if explain_schema.is_enriched(merged):
-                return {"data": explain_schema.level_view(merged, lv)}
+                return {"data": self._view(d, merged, lv)}
         if full is not None:                                   # 개발용 fixture: AI 없이 정답 그대로
             self._enrich_cache_put(d, lv, analysis, explain_schema.enrich_part(full))
-            return {"data": explain_schema.level_view(full, lv), "source": "fixture"}
+            return {"data": self._view(d, full, lv), "source": "fixture"}
         self._stops[jid] = False
         threading.Thread(target=self._run_enrich, args=(jid, d, lv, analysis), daemon=True).start()
         return {"started": True}
@@ -1810,6 +1810,13 @@ class Api:
     def _comment_syntax(lang):
         lang = (lang or "").lower()
         return BLOCK_COMMENT.get(lang, (LINE_COMMENT.get(lang, "//"), ""))
+
+    def _view(self, d, data, lv):
+        """화면에 보낼 해설: 레벨별 보기 + 직접 확인해보기를 할 수 있는지 (안 되면 이유)"""
+        v = explain_schema.level_view(data, lv)
+        ok, why = exmeasure.measurable(d["content"], data.get("input"))
+        v["measure"] = {"ok": ok, "reason": why}
+        return v
 
     def explain_comment_items(self, chunks, style, level):
         """[주석 달기] 미리보기 후보 — 청크 분석으로 조립 (AI 호출 없음)"""
@@ -2058,7 +2065,7 @@ class Api:
                     merged, errs = explain_schema.merge_enrich(analysis, data, n)
                     if not errs:
                         self._enrich_cache_put(d, lv, analysis, explain_schema.enrich_part(merged))
-                        self._js("onEnrichDone", jid, {"data": explain_schema.level_view(merged, lv), "retried": attempt > 0})
+                        self._js("onEnrichDone", jid, {"data": self._view(d, merged, lv), "retried": attempt > 0})
                         return
                 msgs = msgs[:1] + [{"role": "assistant", "content": raw[:10000]},
                                    {"role": "user", "content": explain_enrich_prompt.retry(errs)}]
@@ -2125,7 +2132,7 @@ class Api:
                     norm, errs = explain_schema.validate(data, n, code.split("\n"))
                     if not errs:
                         self._explain_cache_put(explain_schema.cache_key(code, lv, EXPLAIN_PROMPT_VERSION), d["id"], lv, norm)
-                        self._js("onExplainDone", jid, {"source": "ai", "data": explain_schema.level_view(norm, lv), "retried": attempt > 0})
+                        self._js("onExplainDone", jid, {"source": "ai", "data": self._view(d, norm, lv), "retried": attempt > 0})
                         return
                 msgs = msgs[:1] + [{"role": "assistant", "content": raw[:8000]},
                                    {"role": "user", "content": explain_prompt.retry(errs)}]
