@@ -173,10 +173,22 @@ class ExplainAITest(unittest.TestCase):
         self.assertIn("[질문 대상 범위: L4-L4]", msgs[-1]["content"])          # 청크 줄 범위
         self.assertIn("패턴: accumulate", msgs[-1]["content"])                  # 청크 분석 내용
 
+    def test_trace_error_question(self):
+        """실행 추적 오류 해설: 정해진 다섯 제목 원칙 + 오류 순간의 실제 값이 AI에 감"""
+        hint = "오류: KeyError: 'lee'\n오류 줄: L2\n오류 순간 변수:\n  k = 'lee'  (str)"
+        (fn, (qa,)), msgs = self.ask("trace_error", hint=hint, focus=[2, 2])
+        self.assertEqual(fn, "onDone")
+        self.assertIn("[실행 추적]에서 난 오류의 해설 요청", msgs[0]["content"])
+        for h in ("### 무슨 오류인가요", "### 왜 여기서 났나요", "### 어떻게 고치나요", "### 다시 만나지 않으려면", "### 스스로 확인해 보기"):
+            self.assertIn(h, msgs[0]["content"])
+        self.assertIn("k = 'lee'", msgs[-1]["content"])
+        self.assertNotIn("[해설] 화면에서 왔습니다", msgs[0]["content"])
+
     def test_normal_question_unchanged(self):
         (fn, _), msgs = self.ask(None)
         self.assertEqual(fn, "onDone")
         self.assertNotIn("[해설] 화면에서 왔습니다", msgs[0]["content"])       # 일반 대화는 그대로
+        self.assertNotIn("[실행 추적]에서 난 오류", msgs[0]["content"])
 
     def test_explain_question_level(self):
         _, beg = self.ask("explain", "초급")

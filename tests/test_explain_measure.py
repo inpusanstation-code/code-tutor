@@ -103,7 +103,7 @@ class ApiTest(unittest.TestCase):
         app.CFG_PATH.write_text(json.dumps({"ai_shared": True}), encoding="utf-8")
         app.init_db()
         self.api = app.Api.__new__(app.Api)
-        self.api._trace_python = lambda: (sys.executable, "테스트 파이썬")
+        self.api._trace_python = lambda *a: (sys.executable, "테스트 파이썬")
         os.environ[es.FIXTURE_ENV] = "1"
 
     def tearDown(self):

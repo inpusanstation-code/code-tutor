@@ -43,13 +43,13 @@
 - **API 키는 파일에 쓰지 않는다.** `load_cfg()`는 키를 포함한 내부용, `Api.get_config()`는 키를 뺀 화면용. 설정 파일은 `_write_cfg_file()`로만 쓴다 (키 제거). 화면에 키 값을 보내지 않는다 (끝 4글자만).
 - **`data/`, `.venv/`는 커밋하지 않는다** (`.gitignore`). `data/`에 설정과 학생 질문 기록이 있다.
 - **PLC에는 쓰지 않는다.** 모니터는 읽기 전용 — 실제 설비가 움직일 수 있다.
-- **실행 추적은 학생 코드를 실제로 실행한다.** 실행 전 `code_risks()`로 장비 통신·파일 삭제 등을 경고하고 확인받는 흐름을 유지한다.
+- **실행 추적은 학생 코드를 실제로 실행한다.** 실행 전 `code_risks()`로 장비 통신·파일 삭제 등을 경고하고 확인받는 흐름을 유지한다. 실행 파이썬은 `Api._trace_env(doc)`가 고른다: 문서 meta `trace_env`(직접 고름) → 원본 파일 근처 가상환경 → ModViz 선택 환경 → 앱 환경. 복잡도 확인·개선 제안 동작 비교도 같은 함수를 쓴다.
 - 예측 문제의 정답은 AI가 아니라 실제 실행(파이썬, `_check_quiz`) / 시뮬레이터(`runScenario`)로 정한다.
 - 주변 코드의 밀도와 스타일을 따른다: 짧은 한국어 주석, 긴 한 줄 JS, 외부 라이브러리 최소화 (highlight.js만 CDN).
 
 ## 검증 방법
 
-- AI 코드 해설: `python -m unittest tests.test_explain_schema tests.test_explain_ai tests.test_explain_eval tests.test_explain_measure tests.test_explain_edit tests.test_explain_fix tests.test_work_hist` (작업본 이력은 `node tests/exhist_test.js`도 함께 돈다) (임시 DB, 가짜 AI 서버 — 실제 키·설정 안 씀)
+- AI 코드 해설: `python -m unittest tests.test_explain_schema tests.test_explain_ai tests.test_explain_eval tests.test_explain_measure tests.test_explain_edit tests.test_explain_fix tests.test_work_hist tests.test_trace_env` (작업본 이력은 `node tests/exhist_test.js`도 함께 돈다) (임시 DB, 가짜 AI 서버 — 실제 키·설정 안 씀)
 - AI 코드 해설 품질(실제 AI 호출): `python eval_explain.py --delay 5` — 정답 샘플 `fixtures/explain_eval/`과의 일치율. 프롬프트를 고치면 전후를 비교
 
 - 문법: `python -c "import ast; ast.parse(open('app.py', encoding='utf-8').read())"`, JS는 `<script>` 본문을 뽑아 `node --check`

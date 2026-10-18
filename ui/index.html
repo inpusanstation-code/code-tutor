@@ -50,19 +50,19 @@ details summary{padding:5px 8px;cursor:pointer;color:#ebcb8b} details summary i{
 .ph .vsel option{background:var(--p2)} .ph .hint{margin-left:auto;opacity:.7}
 .pb{flex:1;overflow:auto;min-height:0;position:relative}
 
-.code{font:13px/1.6 Consolas,"D2Coding",monospace;padding:6px 0;min-width:max-content;tab-size:4}
+.code{font:var(--cfs,13px)/1.6 Consolas,"D2Coding",monospace;padding:6px 0;min-width:max-content;tab-size:4}
 .ln{display:flex;white-space:pre;transition:background .25s}
 input.clr.has-val{padding-right:28px!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='%23626a7c' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:right 9px center!important;background-size:11px 11px!important} input.clr.has-val.clr-hot{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='%23c8cfdc' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E")!important}   /* 검색 입력칸의 흐린 ✕ */
 .ln.cell{border-top:1px dashed #4c566a;margin-top:6px;padding-top:2px} .ln.cell .src,.ln.cell .src *{color:#88c0d0!important;font-weight:600}   /* Jupyter 노트북 셀 경계 '# %%' */
 body.wrap .code{min-width:0}
 body.wrap .ln .src{white-space:pre-wrap;overflow-wrap:anywhere;flex:1;min-width:0;padding-left:calc(var(--ind,0ch) + 2ch);text-indent:calc(-1 * (var(--ind,0ch) + 2ch))}
-.ln .no{width:54px;flex:none;text-align:right;padding-right:12px;color:#5a6274;cursor:pointer;user-select:none}
+.ln .no{width:calc(var(--cfs,13px)*4.15);flex:none;text-align:right;padding-right:12px;color:#5a6274;cursor:pointer;user-select:none}
 .ln .no:hover{color:var(--ac)} .ln .src{padding-right:30px;cursor:text}
 .ln.hl{background:var(--hl)} .ln.cur{background:var(--cur);box-shadow:inset 3px 0 rgb(var(--hlc))}
 .ln.sel .no{background:var(--sel);color:#fff} .ln.sel .src{background:rgba(var(--selc),calc(.12*var(--hlk)))}
 /* 편집 모드: 색칠된 코드 위에 글자가 투명한 입력층을 정확히 겹쳐 커서·선택만 보이게 */
-.editor{position:absolute;top:0;left:54px;z-index:2;margin:0;border:0;border-radius:0;resize:none;outline:none;overflow:hidden;
-  font:13px/1.6 Consolas,"D2Coding",monospace;tab-size:4;letter-spacing:0;padding:6px 30px 6px 0;
+.editor{position:absolute;top:0;left:calc(var(--cfs,13px)*4.15);z-index:2;margin:0;border:0;border-radius:0;resize:none;outline:none;overflow:hidden;
+  font:var(--cfs,13px)/1.6 Consolas,"D2Coding",monospace;tab-size:4;letter-spacing:0;padding:6px 30px 6px 0;
   background:transparent;color:transparent;caret-color:#f0f3f8;white-space:pre;-webkit-text-fill-color:transparent}
 .editor::selection{background:rgba(90,169,255,.38)}
 body.wrap .editor{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -397,6 +397,9 @@ body.sim #ladderView g[data-dev^="X"]:hover .hit{fill:rgba(61,220,132,.16)}
 .tr-bar{position:sticky;top:0;z-index:3;display:flex;gap:5px;align-items:center;flex-wrap:wrap;padding:5px 8px;background:var(--p);border-bottom:1px solid var(--b)}
 .tr-bar b{color:#88c0d0;margin-right:4px} .tr-bar button{padding:1px 8px} .tr-bar input[type=range]{flex:1;min-width:120px}
 .tr-bar .info{font:12px Consolas,monospace;color:var(--t);min-width:140px} .tr-bar .sp{flex:1}
+.tr-bar .trenv{font-size:11px;padding:1px 8px;border-radius:9px;border:1px solid var(--b);background:var(--p2);color:var(--t);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tr-bar .trenv.app{border-color:#a08a48;color:#ffd866} .tr-hint{padding:6px 10px;background:#3a3420;color:#ffe3a3;border-top:1px solid #a08a48;font-size:12px;display:flex;gap:8px;align-items:center}
+.tr-hint button{flex:none} #ctxMenu .envo small{display:block;color:var(--m);font-size:10.5px} #ctxMenu .envo.on{background:color-mix(in srgb,var(--ac) 18%,transparent)}
 .tr-what{padding:5px 10px;font-size:12.5px;background:#1d2633;border-bottom:1px solid var(--b)}
 .tr-what .ev{font:11px Consolas,monospace;border-radius:3px;padding:0 5px;margin-right:6px;background:var(--p2)}
 .tr-what .ev.call{color:#88c0d0} .tr-what .ev.return{color:#a3be8c} .tr-what .ev.exc{color:var(--off)}
@@ -415,7 +418,8 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
 .tr-out pre{margin:0;background:#0f1115;border:1px solid var(--b);border-radius:4px;padding:6px;min-height:40px;font:12px/1.5 Consolas,monospace;white-space:pre-wrap;word-break:break-all}
 .tr-out pre mark{background:rgba(var(--hlc),.35);color:inherit}
 .tr-out textarea{width:100%;height:60px;font:12px Consolas,monospace}
-.tr-err{padding:6px 10px;background:#3a1d20;color:#ffb3b3;border-top:1px solid #a04848;font:12px Consolas,monospace;white-space:pre-wrap}
+.tr-err{padding:6px 10px;background:#3a1d20;color:#ffb3b3;border-top:1px solid #a04848;font:12px Consolas,monospace;white-space:pre-wrap;display:flex;gap:8px;align-items:flex-start}
+.tr-err span{flex:1} .tr-err button{flex:none;font-family:inherit;border-color:#a04848;color:#ffd0d0}
 .tr-msg{padding:20px;color:var(--m);text-align:center;line-height:1.8}
 .ln.terr{background:rgba(224,108,117,.22)}
 </style>
@@ -563,6 +567,8 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
   <label>폴링 주기(초) <input name="plc_interval" type="number" step="0.1"></label>
   <hr>
   <label title="오른쪽 버튼을 누른 채 위아래(가로로 넘치는 곳은 좌우)로 움직이면 커서 아래 화면이 스크롤됩니다. 끌지 않고 누르면 원래 우클릭 메뉴가 뜹니다">우클릭 끌기 스크롤 <span class="mrow"><select name="drag_scroll" style="flex:1;min-width:0"><option value="follow">마우스를 내리면 페이지 아래로</option><option value="grab">마우스를 내리면 페이지 위로 (종이 잡아끌기)</option><option value="off">사용 안 함</option></select><select name="drag_scroll_speed"><option value="1">1배</option><option value="1.5">1.5배</option><option value="2">2배</option><option value="3">3배</option><option value="4">4배</option><option value="6">6배</option><option value="8">8배</option><option value="10">10배</option></select></span></label>
+  <label title="앱 화면 전체(글자·버튼·패널)를 함께 키우거나 줄입니다">앱 글자 크기 <select name="ui_zoom"><option value="80">80%</option><option value="90">90%</option><option value="100">100% (기본)</option><option value="110">110%</option><option value="125">125%</option><option value="150">150%</option><option value="175">175%</option></select></label>
+  <label title="코드 화면의 기본 글자 크기입니다. 코드 위에서 Ctrl+휠로 그때그때 바꿀 수 있고, Ctrl+0을 누르면 이 값으로 돌아옵니다">코드 글자 크기 <select name="code_font_size"><option value="10">10px</option><option value="11">11px</option><option value="12">12px</option><option value="13">13px (기본)</option><option value="14">14px</option><option value="15">15px</option><option value="16">16px</option><option value="18">18px</option><option value="20">20px</option><option value="22">22px</option><option value="24">24px</option></select></label>
   <label title="AI 답변이 나오는 동안 대화 화면을 어떻게 둘지 정합니다">AI 답변이 나오는 동안 <select name="ai_scroll"><option value="follow">나오는 끝부분을 따라 내려가기</option><option value="top">답변 첫 부분에 멈춰 두기</option></select></label>
   <label title="[해설]의 설명 카드 복잡도·응용 탭 내용을 언제 AI에게 받을지 정합니다. 미리 받으면 탭이 바로 열리지만 해설할 때마다 AI를 한 번 더 부릅니다">해설의 복잡도·응용 <select name="explain_prefetch"><option value="off">탭을 열 때 받기 (기본)</option><option value="on">해설 직후 뒤에서 미리 받기</option></select></label>
   <label title="원본 파일에 저장할 때, 손대기 전 최초 원본을 같은 폴더에 '파일이름.bak'으로 한 번만 남깁니다. 이미 .bak이 있으면 그것을 최초 원본으로 보고 덮어쓰지 않습니다. 이후 단계는 앱 안의 실행 취소로 되돌립니다">원본에 저장할 때 백업 <select name="save_backup"><option value="first">최초 원본을 .bak으로 1회만 보존 (이미 있으면 그대로)</option><option value="off">.bak 만들지 않기 (백업 없이 덮어씀)</option></select></label>
@@ -638,7 +644,8 @@ window.addEventListener('pywebviewready',async()=>{
   $('#lang').innerHTML=LANGS.map(l=>`<option>${l}</option>`).join('');
   $('#newLang').innerHTML='<option value="auto">자동 감지</option>'+LANGS.map(l=>`<option>${l}</option>`).join('');
   try{CFG=await A.get_config(); Object.assign(LAY,CFG.layout||{})}catch{}   // 시작할 때 설정을 읽어 둔다 (우클릭 끌기 스크롤 등)
-  applyLayout(); await showModel(); await loadDocs(); refreshRevCount();
+  applyLayout(); applyCodeFont(+CFG.code_font_size||13); if(+CFG.ui_zoom&&+CFG.ui_zoom!==100) A.set_ui_zoom(+CFG.ui_zoom);
+  await showModel(); await loadDocs(); refreshRevCount();
 });
 async function showModel(){const c=await A.get_config();CFG.drag_scroll=c.drag_scroll;CFG.drag_scroll_speed=c.drag_scroll_speed;CFG.ai_scroll=c.ai_scroll;$('#model').textContent=(c.provider==='ollama'?`Ollama · ${c.ollama_model}`:c.provider==='gemini'?`Gemini · ${c.gemini_model}`:`OpenAI 호환 · ${c.openai_model}`)+(c.ai_local?' · 로컬':' · 클라우드');$('#aiScope').hidden=true}
 window.addEventListener('focus',()=>{if(A&&!$('#dlgCfg').open)showModel()});   // ModViz에서 모델·우클릭 끌기 스크롤을 바꿨을 수 있음
@@ -970,7 +977,7 @@ function sizeEditor(){
   if(!S.editing) return;
   const ta=$('#paneA .editor'), code=$('#paneA .code');
   ta.style.height=code.offsetHeight+'px';
-  ta.style.width=(document.body.classList.contains('wrap')?code.clientWidth:code.scrollWidth)-54+'px';
+  ta.style.width=(document.body.classList.contains('wrap')?code.clientWidth:code.scrollWidth)-(code.querySelector('.ln .no')?.offsetWidth||54)+'px';
 }
 let editRaf=0;
 function editRender(){   // 입력할 때마다 아래 색칠 화면을 다시 그림
@@ -1932,7 +1939,10 @@ $('#cfgOk').onclick=async()=>{
   if(!m){toast('모델을 선택하세요');return}
   c[p+'_model']=m; c.vision_model=c.vision_provider?$('#vSel').value:'';
   if(c.vision_provider&&!c.vision_model){toast('이미지 인식 모델을 선택하세요');return}
+  const z0=+CFG.ui_zoom||100, f0=+CFG.code_font_size||13;
   const sr=await A.set_config(c); if(sr&&sr.error){alert(sr.error);return} if(sr) CFG=sr;
+  if((+c.ui_zoom||100)!==z0) A.set_ui_zoom(+c.ui_zoom||100);
+  if((+c.code_font_size||13)!==f0) applyCodeFont(+c.code_font_size||13);
   const es=$('#envSel');
   if(es.value&&es.value!==es.dataset.active){
     $('#envMsg').textContent='환경 시작 중… (처음엔 설치된 모듈 목록을 읽느라 시간이 걸립니다)';
@@ -2647,7 +2657,8 @@ async function traceRun(){
   }
   res.steps=st; T.busy=false; T.res=res; T.i=0;
   renderTrace();
-  if(res.error&&!st.length) toast(res.error,5000);
+  if(res.error&&!st.length&&!res.hint) toast(res.error,5000);
+  if(res.env&&res.env.note) toast(res.env.note,4500);
 }
 function traceClose(){
   S.trace=null; if(S.vb==='trace')S.vb='off'; if(S.va==='trace')S.va=isLad()?'ladder':'code';
@@ -2662,8 +2673,9 @@ function renderTrace(need){
   else if(need==='needInput') body=`<div class="tr-msg">이 코드에는 <b>input()</b>이 있습니다. 입력할 값을 적고 <b>실행</b>을 누르세요.</div><div style="padding:0 16px">${inBox}</div>`;
   else if(res) body=`<div class="tr-what" id="trWhat"></div><div class="tr-body">${T.own?`<div class="tr-src" id="trSrc">${codeHtml(T.code,'python').map((l,i)=>`<div class="tl" data-n="${i+1}"><span class="tn">${i+1}</span><span>${l||' '}</span></div>`).join('')}</div>`:''}`+
     `<div class="tr-vars" id="trVars"></div><div class="tr-out"><div class="tr-h">출력</div><pre id="trOut"></pre>${!T.own||/\binput\s*\(/.test(T.code)?inBox:''}</div></div>`+
-    (res.error?`<div class="tr-err">⚠ ${esc(res.error)}${res.error_line?` — L${res.error_line}`:''}</div>`:'');
-  v.innerHTML=`<div class="tr-bar"><b>실행 추적</b>${T.own?'<span class="badge">예측 문제 프로그램</span>':`<span class="badge" title="코드 탐색 환경의 파이썬으로 실행">${esc(res&&res.python||'')}</span>`}`+
+    (res.error?`<div class="tr-err"><span>⚠ ${esc(res.error)}${res.error_line?` — L${res.error_line}`:''}</span><button data-tr="errx" title="이 오류가 무엇인지, 왜 났는지, 어떻게 고치는지 AI가 [대화] 탭에서 자세히 설명합니다">🔍 오류 해설</button></div>`:'')+
+    (res.hint?`<div class="tr-hint"><span>💡 ${esc(res.hint)}</span><button data-tr="env">실행 환경 바꾸기</button></div>`:'');
+  v.innerHTML=`<div class="tr-bar"><b>실행 추적</b>${T.own?'<span class="badge">예측 문제 프로그램</span>':(res&&res.env?`<button class="trenv${res.env.source==='app'?' app':''}" data-tr="env" title="실행 환경: ${esc(res.env.name)}\n${esc(res.env.why)}\n누르면 다른 환경을 고릅니다">🐍 ${esc(res.env.name)} ▾</button>`:'')}`+
     `<button data-tr="first" title="처음 (Home)">⏮</button><button data-tr="prev" title="이전 단계 (←)">◀</button><input type="range" id="trR" min="0" max="${Math.max(0,n-1)}" value="${T.i}"${n?'':' disabled'}><button data-tr="next" title="다음 단계 (→)">▶</button><button data-tr="last" title="끝 (End)">⏭</button>`+
     `<span class="info" id="trInfo"></span><span class="sp"></span><button data-tr="run" class="pri" title="다시 실행 (입력값·편집 내용 반영)">실행</button>`+
     (T.own?'':'<button data-tr="ask" title="지금 단계의 변수 값을 붙여 AI에게 질문">이 단계 질문</button>')+'<button data-tr="close" title="실행 추적 닫기">✕</button></div>'+body;
@@ -2715,6 +2727,8 @@ $('#traceView').addEventListener('click',e=>{
   if(a==='close'){traceClose();return}
   if(a==='run'){const ta=$('#trIn');if(ta)T.stdin=ta.value;traceRun();return}
   if(a==='ask'){traceAsk();return}
+  if(a==='env'){traceEnvMenu(b);return}
+  if(a==='errx'){traceErrExplain();return}
   if(!n) return;
   T.i={first:0,prev:T.i-1,next:T.i+1,last:n-1}[a]; traceShow();
 });
@@ -3346,6 +3360,100 @@ async function exRestoreHist(){
   REP_UNDO.length=0; exOrigin();
   await exView(r.mode||'orig');
   toast(`이전 작업 기록을 불러왔습니다 — 실행 취소 ${h.pos}단계${h.dirty?' · 저장 안 된 변경 있음':''}`,3500);
+}
+/* ---------- 코드 글자 크기: 코드 위 Ctrl+휠로 1px씩 (이번 실행 동안), Ctrl+0은 설정의 기본값으로 ---------- */
+let CFS=13;
+function applyCodeFont(px,anchor){
+  const v=Math.min(36,Math.max(8,Math.round(px)||13)); if(v===CFS&&!anchor) {document.documentElement.style.setProperty('--cfs',v+'px'); return}
+  const pb=anchor&&anchor.pb, r=pb?(pb.scrollTop+anchor.y)/Math.max(1,pb.scrollHeight):0;   // 커서 아래 줄이 제자리에 있게
+  CFS=v; document.documentElement.style.setProperty('--cfs',v+'px');
+  if(pb) pb.scrollTop=r*pb.scrollHeight-anchor.y;
+  sizeEditor(); if(S.ex?.on){exPaint(); if(S.ex.sel) exCardShow(S.ex.sel)}
+}
+const codeDefault=()=>+CFG.code_font_size||13;
+addEventListener('wheel',e=>{
+  if(!e.ctrlKey) return; const pb=e.target.closest('.pb'); if(!pb||!pb.querySelector('.code')) return;   // 코드 화면 밖은 원래 동작
+  e.preventDefault(); const n=CFS+(e.deltaY<0?1:-1); if(n<8||n>36) return;
+  applyCodeFont(n,{pb,y:e.clientY-pb.getBoundingClientRect().top});
+  toast(`코드 글자 ${CFS}px${CFS!==codeDefault()?` · Ctrl+0: 기본 ${codeDefault()}px`:' (기본)'}`,1500);
+},{passive:false});
+addEventListener('keydown',e=>{
+  if(!(e.ctrlKey||e.metaKey)||e.key!=='0'||e.altKey||e.shiftKey) return;
+  if(e.target.closest&&e.target.closest('input,textarea:not(.editor),select,[contenteditable]')) return;
+  e.preventDefault(); applyCodeFont(codeDefault()); toast(`코드 글자 기본 크기 ${CFS}px`,1500);
+});
+/* ---------- 파일 이름 우클릭 (왼쪽 코드 목록·코드 위 제목): 원본 파일이 있는 폴더 열기 / 붙여넣은 코드는 [파일로 저장] ---------- */
+let DOCMENU=null;
+async function docMenu(e,id){
+  e.preventDefault(); e.stopPropagation(); hideMenu();
+  const d=S.docs.find(x=>x.id===id); if(!d) return;
+  const r=await A.doc_place(id); if(r.error){toast(r.error,3000); return}
+  DOCMENU={id,path:r.path};
+  const m=$('#ctxMenu');
+  m.innerHTML=`<div class="mh" title="${esc(r.path)}">${esc(r.path||d.title+' — 붙여넣은 코드 (파일 없음)')}</div>`+
+    (r.path?`<button data-dm="reveal"${r.dirExists?'':' disabled'}>📂 파일이 있는 폴더 열기${r.exists?'':r.dirExists?' <span style="color:var(--m)">(파일 없음 — 폴더만)</span>':''}</button>`+(r.github?'<small style="display:block;padding:2px 10px;color:var(--m)">GitHub에서 받아 앱이 보관 중인 사본 폴더입니다</small>':'')
+      :`<button data-dm="export">💾 파일로 저장…</button>`)+
+    `<button data-dm="copy">경로·이름 복사</button>`;
+  m.hidden=false;
+  const b=m.getBoundingClientRect();
+  m.style.left=Math.min(e.clientX,innerWidth-b.width-8)+'px'; m.style.top=Math.min(e.clientY,innerHeight-b.height-8)+'px';
+}
+$('#docs').addEventListener('contextmenu',e=>{const it=e.target.closest('.di[data-doc]'); if(it) docMenu(e,it.dataset.doc)});
+$('#docTitle').addEventListener('contextmenu',e=>{if(S.doc) docMenu(e,S.doc.id)});
+$('#ctxMenu').addEventListener('click',async e=>{
+  const b=e.target.closest('[data-dm]'); if(!b||!DOCMENU) return;
+  const {id,path}=DOCMENU, k=b.dataset.dm; DOCMENU=null; hideMenu();
+  if(k==='reveal'){const r=await A.reveal_doc(id); if(r.error) toast(r.error,3500); else if(!r.selected) toast('원본 파일이 없어 폴더만 열었습니다',3000); return}
+  if(k==='copy'){const d=S.docs.find(x=>x.id===id); try{await navigator.clipboard.writeText(path||d?.title||''); toast('복사했습니다')}catch{toast('복사 실패')} return}
+  if(k==='export'){
+    if(S.doc&&S.doc.id===id){$('#bExport').click(); return}          // 지금 연 문서면 [파일로 저장] 버튼과 똑같이
+    const out=await A.export_doc(id); if(out) toast('저장됨: '+out);
+  }
+});
+/* ---------- 실행 추적 환경 고르기 (문서마다 기억; 자동 = 파일 근처 가상환경 → ModViz 탐색 환경 → 앱 환경) ---------- */
+let ENVMENU=null;
+async function traceEnvMenu(btn){
+  if(!S.doc||(S.trace&&S.trace.own)) return;
+  const id=S.doc.id, info=await A.trace_env_info(id); hideMenu(); ENVMENU=id;
+  const cur=info.current, m=$('#ctxMenu');
+  m.innerHTML=`<div class="mh" title="${esc(cur.python)}">지금: ${esc(cur.name)} — ${esc(cur.why)}</div>`+
+    info.options.map(o=>`<button class="envo${o.choice===cur.choice?' on':''}" data-env="${esc(o.choice)}">${o.choice===cur.choice?'✓ ':''}${esc(o.name)}<small>${esc(o.desc)}</small></button>`).join('')+
+    `<hr><button class="envo" data-env="browse">📁 다른 가상환경 폴더 지정…<small>uv 프로젝트 폴더, .venv 폴더, python.exe</small></button>`;
+  m.hidden=false;
+  const r=btn.getBoundingClientRect(), b=m.getBoundingClientRect();
+  m.style.left=Math.min(r.left,innerWidth-b.width-8)+'px'; m.style.top=Math.min(r.bottom+4,innerHeight-b.height-8)+'px';
+}
+$('#ctxMenu').addEventListener('click',async e=>{
+  const b=e.target.closest('[data-env]'); if(!b||!ENVMENU) return;
+  const id=ENVMENU; ENVMENU=null; hideMenu();
+  const r=await A.trace_env_set(id,b.dataset.env);
+  if(r.cancelled) return; if(r.error){toast(r.error,5000); return}
+  toast(`실행 환경: ${r.current.name} — 이 코드에 기억합니다`,2500);
+  if(S.trace&&!S.trace.own&&S.doc&&S.doc.id===id) traceRun();      // 바꾼 환경으로 다시 실행
+});
+/* ---------- 실행 추적 오류 해설: 오류 순간의 실제 값(변수·호출 경로·출력)을 붙여 AI가 원인·이유·해결법을 정해진 순서로 설명 ---------- */
+function traceErrExplain(){
+  const T=S.trace, R=T&&T.res; if(!R||!R.error||!S.doc||S.pending) {if(S.pending) toast('AI가 답하는 중입니다 — 끝난 뒤 다시 눌러 주세요',2500); return}
+  const st=R.steps||[], fr=(R.error_frames||[]).slice(-1)[0], ex=st.map((x,j)=>[x,j]).filter(([x])=>x.ev==='exc');
+  const hit=[...ex].reverse().find(([x])=>fr&&x.l===fr[0]&&x.f===fr[1])||ex[ex.length-1];   // 예외가 처음 난 단계(바깥으로 퍼진 단계 말고)
+  const i=hit?hit[1]:Math.max(0,st.length-2);
+  const s=st[i], code=T.code.split('\n'), L=R.error_line||(s&&s.l);
+  if(s){T.i=i; traceShow()}
+  const vars=v=>Object.entries(v||{}).map(([k,[val,ty]])=>`  ${k} = ${val}  (${ty})`).join('\n');
+  const around=L?code.slice(Math.max(0,L-4),L+2).map((t,j)=>{const n=Math.max(0,L-4)+j+1; return `${n===L?'▶':' '}${String(n).padStart(4)}| ${t}`}).join('\n'):'';
+  const frames=(R.error_frames||[]).map(([l,f])=>`${f==='<module>'?'최상위':f+'()'} L${l}: ${(code[l-1]||'').trim()}`).join('\n  → ');
+  const text=[`오류: ${R.error}`, L?`오류 줄: L${L}`:'', around?`오류 줄 주변:\n${around}`:'',
+    frames?`오류까지 거쳐 온 줄(호출 경로):\n  ${frames}`:'',
+    s?`오류 순간 (${i+1}/${st.length}단계, ${s.f==='<module>'?'최상위':s.f+'()'}) 변수:\n${vars(s.v)||'  (없음)'}`:'',
+    s&&s.g&&Object.keys(s.g).length?`전역 변수:\n${vars(s.g)}`:'',
+    `그때까지의 출력:\n${(R.stdout||'').slice(-800)||'(없음)'}`, T.stdin?`input()에 넣은 값:\n${T.stdin.slice(0,400)}`:'',
+    R.env?`실행 환경: ${R.env.name} (${R.env.why})`:'', R.hint?`앱의 진단: ${R.hint}`:'',
+    T.own?`실행한 프로그램 (예측 문제 — 줄 번호는 이 프로그램 기준):\n${T.code.slice(0,3000)}`:''].filter(Boolean).join('\n\n');
+  S.hint={label:`실행 추적 오류 — ${R.error_type||R.error.split(':')[0]}`,text}; S.askMode='trace_error';
+  if(L&&!T.own){S.anchor=L; setFocus([L,L])}
+  setRt('chat'); S.replyTo=null; S.sel=null; renderTree(); renderChat();
+  $('#q').value=`실행 추적 중 난 오류 "${R.error.slice(0,120)}"${L?` (L${L})`:''}가 무슨 오류인지, 왜 났는지, 어떻게 고치는지 자세히 설명해줘`;
+  renderCtx(); send();
 }
 </script>
 </body>

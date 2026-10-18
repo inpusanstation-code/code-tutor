@@ -126,6 +126,7 @@ def main():
         result["error"] = "실행 단계가 %d개를 넘어 멈췄습니다 (무한 반복일 수 있음)" % max_steps
     except SyntaxError as e:
         result["error"] = "SyntaxError: %s (L%s)" % (e.msg, e.lineno)
+        result["error_type"] = type(e).__name__
         result["error_line"] = e.lineno
     except SystemExit as e:
         if e.code not in (None, 0):
@@ -134,6 +135,8 @@ def main():
         tb = traceback.extract_tb(sys.exc_info()[2])
         lines = [t.lineno for t in tb if t.filename == FN]
         result["error"] = "%s: %s" % (type(e).__name__, e)
+        result["error_type"] = type(e).__name__
+        result["error_frames"] = [[t.lineno, t.name] for t in tb if t.filename == FN][-8:]   # 오류까지 거쳐 온 학생 코드 줄 (오류 해설용)
         if lines:
             result["error_line"] = lines[-1]
     finally:

@@ -45,6 +45,7 @@ CFG_PATH = DATA / "config.json"
 FD = getattr(webview, "FileDialog", None)
 OPEN = FD.OPEN if FD else webview.OPEN_DIALOG
 SAVE = FD.SAVE if FD else webview.SAVE_DIALOG
+FOLDER_DLG = FD.FOLDER if FD else webview.FOLDER_DIALOG
 
 DEFAULT_CFG = {
     "provider": "ollama",
@@ -70,6 +71,8 @@ DEFAULT_CFG = {
     "save_backup": "first",     # 원본에 저장할 때 백업: first(처음 저장할 때 .bak 한 번) | off(만들지 않음)
     "explain_prefetch": "off",  # AI 코드 해설의 복잡도·응용: off(탭을 열 때 받기) | on(해설 직후 뒤에서 미리 받기)
     "work_history": "on",       # 해설 작업본의 실행 취소 기록을 앱을 다시 켜도 남길지: on | off(앱을 끄면 사라짐)
+    "ui_zoom": 100,             # 앱 전체 글자·화면 배율(%) — WebView2 확대 배율
+    "code_font_size": 13,       # 코드 화면 글자 크기 기본값(px) — Ctrl+휠로 그때그때 바꾸고 Ctrl+0으로 이 값으로
 }
 
 EXT = {".py": "python", ".pyw": "python", ".js": "javascript", ".mjs": "javascript", ".jsx": "javascript",
@@ -91,6 +94,27 @@ LEVELS = {
     "고급": "숙련된 학습자입니다. 설계 패턴, 성능과 복잡도, 엣지 케이스, 동시성과 자원 관리, "
            "더 나은 대안 구현을 중심으로 간결하고 깊게 설명하세요.",
 }
+# 실행 추적에서 난 오류의 해설 요청 (ask mode="trace_error") — 학생이 오류 자체를 공부하도록 정해진 순서로
+TRACE_ERROR = """
+
+## 이 질문은 [실행 추적]에서 난 오류의 해설 요청입니다 — 아래 원칙을 위 규칙보다 먼저 따르세요
+[참고 정보]에 오류 메시지, 오류 줄, 오류까지 거쳐 온 줄(호출 경로), 오류 순간의 변수 값, 그때까지의 출력이 있습니다. 이 실제 값을 근거로 답합니다.
+아래 다섯 제목을 그대로(### 제목) 이 순서로 씁니다:
+### 무슨 오류인가요
+오류 이름(예: KeyError)이 무슨 뜻인지, 파이썬이 어떤 상황에서 이 오류를 내는지 학생 수준에 맞게. 메시지의 각 부분이 무엇을 말하는지도 풀어 줍니다.
+### 왜 여기서 났나요
+오류 줄을 [[L번호]]로 가리키고, 오류 순간의 변수 값으로 원인을 설명합니다. 그 값이 어디서 어떻게 그렇게 되었는지 앞 줄로 거슬러 올라가 [[L번호]]로 짚습니다.
+호출 경로가 있으면 어느 함수 호출을 따라 여기까지 왔는지도. 값으로 확인되지 않는 부분은 추측이라고 밝힙니다.
+### 어떻게 고치나요
+고치는 방법 1~3가지와 각각 언제 알맞은지. 가장 알맞은 방법에는 바뀌는 줄만 보여 주는 짧은 수정 예시 코드를 붙입니다 (원본 코드는 앱이 바꾸지 않음).
+### 다시 만나지 않으려면
+이런 오류를 미리 막거나 빨리 찾는 습관 (예: 값 확인, 경계 조건, dict.get, 형 변환 확인 등) 2~3개.
+### 스스로 확인해 보기
+실행 추적에서 몇 단계·어느 변수를 보면 원인을 직접 확인할 수 있는지, 또는 생각해 볼 짧은 질문 하나.
+- ModuleNotFoundError·ImportError처럼 코드가 아니라 실행 환경 문제면 '무슨 오류인가요'에서 먼저 그렇다고 밝히고, 고치는 법은 실행 추적 막대의 [실행 환경]에서 그 프로젝트의 가상환경을 고르거나 프로젝트 폴더에서 uv sync(uv pip install 모듈)로 설치하는 것입니다.
+- 실행 단계 제한이나 시간 초과로 멈춘 경우는 무한 반복·긴 대기가 생긴 원인을 찾는 데 집중합니다.
+"""
+
 PLC_NOTE = ("이 코드는 미쓰비시 GX Works2 래더를 니모닉(IL)으로 옮긴 것입니다. 한 줄이 명령 하나이고 ';' 뒤는 노트(주석), "
             "'//' 줄은 행간 스테이트먼트입니다. PLC 스캔 사이클(입력 읽기 → 프로그램을 위에서 아래로 실행 → 출력 갱신), "
             "X(입력)/Y(출력)/M(내부 릴레이)/D(데이터 레지스터)/T(타이머)/C(카운터) 디바이스의 의미, a접점/b접점과 코일, "
@@ -1226,6 +1250,33 @@ class Api:
         with db() as c:
             return [dict(r) for r in c.execute("SELECT id,title,kind,lang,updated FROM docs ORDER BY updated DESC")]
 
+    def doc_place(self, doc_id):
+        """파일 이름 우클릭 메뉴용: 원본 파일 경로와 지금 있는지 (붙여넣기·샘플은 path 없음)"""
+        d = self._doc(doc_id)
+        if not d:
+            return {"error": "문서가 없습니다."}
+        meta = json.loads(d["meta"] or "{}")
+        p = Path(d["path"]) if d["path"] else None
+        return {"path": str(p) if p else "", "exists": bool(p and p.exists()), "dirExists": bool(p and p.parent.is_dir()),
+                "github": bool(meta.get("github")), "pdf": bool(meta.get("pdf"))}
+
+    def reveal_doc(self, doc_id):
+        """원본 파일이 있는 폴더를 탐색기로 열고 그 파일을 선택해 둔다 (파일이 없어졌으면 폴더만)"""
+        r = self.doc_place(doc_id)
+        if r.get("error") or not r["path"]:
+            return r if r.get("error") else {"error": "붙여넣은 코드라 원본 파일이 없습니다."}
+        p = Path(r["path"])
+        try:
+            if r["exists"]:
+                subprocess.Popen(f'explorer /select,"{p}"')     # 공백 있는 경로도 (목록 인자로 넘기면 따옴표 위치가 달라 폴더만 열림)
+            elif r["dirExists"]:
+                os.startfile(str(p.parent))
+            else:
+                return {"error": f"원본 파일과 폴더가 없습니다 (옮기거나 지웠을 수 있음)\n{p}"}
+        except OSError as e:
+            return {"error": f"폴더를 열지 못했습니다 — {e}"}
+        return {"ok": True, "selected": r["exists"]}
+
     def new_doc(self, title, content, lang):
         return self._create(title or "붙여넣은 코드", content, lang or "", "code", "", {})
 
@@ -1796,10 +1847,11 @@ class Api:
         data = full if full is not None else self._with_enrich(d, lv, analysis)
         if not data.get("input"):
             return {"error": "분석에 입력 형태가 없어 입력을 만들 수 없습니다 — [해설]을 다시 만들어 보세요."}
-        py, env = self._trace_python()
+        py, env = self._trace_python(d)
         res = exmeasure.run(py, d["content"], data["input"])
         if res.get("error"):
-            return {"error": res["error"], "python": env}
+            hint = self._env_hint(res["error"], env)
+            return {"error": res["error"] + (f"\n{hint}" if hint else ""), "python": env}
         chunk = next((c for c in data["chunks"] if c["id"] == chunk_id), None) if chunk_id else None
         out = exmeasure.analyze(res, (data.get("overall") or {}).get("time"), chunk)
         out.update(python=env, input=data["input"])
@@ -1896,7 +1948,7 @@ class Api:
         inp = self._fix_input(d, lv)
         if not inp:
             return {"status": "unknown", "note": "해설 분석에 입력 형태가 없어 실행해 볼 수 없습니다"}
-        py, env = self._trace_python()
+        py, env = self._trace_python(d)
         r = exmeasure.compare(py, d["content"], code2, inp)
         if r.get("error"):
             return {"status": "unknown", "note": r["error"]}
@@ -2369,7 +2421,7 @@ class Api:
 
     # 질문/답변
     def ask(self, qid, doc_id, question, level, parent_id=None, focus=None, plc=None, page=None, sel=None, hint=None, sim=None, mode=None):
-        """mode: None(일반 대화) | "explain"(해설 화면에서 한 질문 — 해설 답변 원칙을 덧붙임)"""
+        """mode: None(일반 대화) | "explain"(해설 화면에서 한 질문 — 해설 답변 원칙을 덧붙임) | "trace_error"(실행 추적 오류 해설)"""
         self._stops[qid] = False
         threading.Thread(target=self._run_ask, args=(qid, doc_id, question, level, parent_id, focus, plc, page, sel, hint, sim, mode),
                          daemon=True).start()
@@ -2404,7 +2456,7 @@ class Api:
                       + ((PDF_VEC_NOTE if json.loads(d["meta"] or "{}").get("pdf", {}).get("source") == "vector" else PDF_NOTE)
                          if d["lang"] == "ladder-pdf" else "")
                       + RULES.replace("{cats}", ", ".join(cats) or "(없음)")
-                      + (explain_prompt.CHAT if mode == "explain" else "")
+                      + (explain_prompt.CHAT if mode == "explain" else TRACE_ERROR if mode == "trace_error" else "")
                       + f"\n\n코드 제목: {d['title']}\n언어: {d['lang'] or '자동'}\n")
             local = is_local(cfg)
             msgs = []
@@ -2579,18 +2631,141 @@ class Api:
 
 
     # ---------- 실행 추적 (파이썬) ----------
-    def _trace_python(self):
-        """학생 코드는 코드 탐색 환경의 파이썬으로 실행 (설치한 라이브러리를 그대로 쓰도록)."""
+    def _trace_python(self, d=None):
+        """학생 코드를 실행할 파이썬 → (경로, 화면용 이름). 고르는 순서는 _trace_env"""
+        e = self._trace_env(d)
+        return e["python"], e["label"]
+
+    def _mv_envs(self):
+        """ModViz에 등록한 탐색 환경 [(env, 지금 선택된 것인지)] — 파이썬이 없어진 것은 뺌"""
         try:
             r = self._mv.env_list()
-            if r["ok"]:
-                act = r["data"]["active"]
-                e = next((e for e in r["data"]["envs"] if e["id"] == act), None)
-                if e and not e.get("builtin") and e.get("python") and Path(e["python"]).exists():
-                    return e["python"], e["name"]
-        except Exception:
-            pass
-        return sys.executable, "Code Tutor 앱 환경"
+        except Exception:  # noqa: BLE001  (시험용 Api 등 ModViz 엔진이 없을 때)
+            return []
+        if not r.get("ok"):
+            return []
+        act = r["data"]["active"]
+        return [(e, e["id"] == act) for e in r["data"]["envs"]
+                if not e.get("builtin") and e.get("python") and Path(e["python"]).is_file()]
+
+    @staticmethod
+    def _near_venv(d):
+        """원본 파일 폴더에서 위로 올라가며 가상환경(.venv·venv 등, pyvenv.cfg)을 찾음 → {python, venv, root} | None"""
+        if not d or not d.get("path"):
+            return None
+        meta = json.loads(d.get("meta") or "{}")
+        if meta.get("github") or meta.get("pdf"):              # GitHub 사본은 앱 data 폴더 안 → 앱 환경을 잘못 집지 않게
+            return None
+        cur = Path(d["path"]).parent
+        for _ in range(12):
+            if not cur.is_dir():
+                break
+            for n in (".venv", "venv", "env", ".env"):
+                v = cur / n
+                for c in (v / "Scripts" / "python.exe", v / "bin" / "python3", v / "bin" / "python"):
+                    if (v / "pyvenv.cfg").is_file() and c.is_file():
+                        return {"python": str(c), "venv": str(v), "root": str(cur)}
+            if cur.parent == cur:
+                break
+            cur = cur.parent
+        return None
+
+    @staticmethod
+    def _venv_version(venv):
+        cfg = modviz.read_pyvenv_cfg(Path(venv))
+        return cfg.get("version_info") or cfg.get("version") or ""
+
+    def _trace_env(self, d=None):
+        """실행 환경 고르기: ① 이 문서에 직접 고른 환경 ② 원본 파일 옆(위 폴더 포함) 가상환경
+        ③ ModViz에서 선택한 탐색 환경 ④ Code Tutor 앱 환경.  → {python, label, name, why, source, choice}"""
+        meta = json.loads((d or {}).get("meta") or "{}")
+        app_env = {"python": sys.executable, "name": "Code Tutor 앱 환경", "source": "app",
+                   "why": "앱에 딸린 파이썬 — 앱에 필요한 패키지만 있습니다"}
+        pick, note = meta.get("trace_env"), ""
+        if pick == "app":
+            e = {**app_env, "why": "이 코드에 직접 고른 환경"}
+        elif isinstance(pick, str) and pick.startswith("mv:"):
+            e = next(({"python": x["python"], "name": x["name"], "source": "mv", "why": "이 코드에 직접 고른 환경"}
+                      for x, _ in self._mv_envs() if x["id"] == pick[3:]), None)
+            note = "" if e else "직접 골랐던 환경을 찾을 수 없어 자동으로 골랐습니다"
+        elif isinstance(pick, str) and pick.startswith("py:"):
+            py = Path(pick[3:])
+            e = {"python": str(py), "name": self._env_name(py), "source": "path", "why": "이 코드에 직접 고른 환경"} if py.is_file() else None
+            note = "" if e else f"직접 골랐던 환경을 찾을 수 없어 자동으로 골랐습니다 ({py})"
+        else:
+            e = None
+        if e is None:
+            near = self._near_venv(d)
+            if near:
+                e = {"python": near["python"], "name": self._env_name(Path(near["python"])), "source": "near",
+                     "why": f"원본 파일 근처의 가상환경 ({near['venv']})"}
+            else:
+                act = next((x for x, on in self._mv_envs() if on), None)
+                e = ({"python": act["python"], "name": act["name"], "source": "mv", "why": "ModViz에서 선택한 탐색 환경"}
+                     if act else app_env)
+        e.update(choice=pick or "auto", note=note)
+        e["label"] = e["name"]
+        return e
+
+    def _env_name(self, py):
+        """python 경로 → '프로젝트/.venv · Python 3.11' (가상환경이면 프로젝트 폴더 이름)"""
+        py = Path(py)
+        venv = py.parent.parent if py.parent.name.lower() in ("scripts", "bin") else py.parent
+        if (venv / "pyvenv.cfg").is_file():
+            ver = self._venv_version(venv)
+            base = f"{venv.parent.name}/{venv.name}" if venv.name.lower() in (".venv", "venv", "env", ".env") else venv.name
+            return base + (f" · Python {ver}" if ver else "")
+        return str(py)
+
+    def trace_env_info(self, doc_id=None):
+        """실행 추적 화면의 환경 고르기: 지금 쓰는 환경과 고를 수 있는 것들"""
+        d = self._doc(doc_id) if doc_id else None
+        cur = self._trace_env(d)
+        near = self._near_venv(d)
+        opts = [{"choice": "auto", "name": "자동", "desc": "파일 근처 가상환경 → ModViz 탐색 환경 → 앱 환경 순서로"}]
+        if near:
+            opts.append({"choice": "py:" + near["python"], "name": self._env_name(Path(near["python"])), "desc": "원본 파일 근처"})
+        for x, on in self._mv_envs():
+            if not near or Path(x["python"]) != Path(near["python"]):
+                opts.append({"choice": "mv:" + x["id"], "name": x["name"], "desc": "ModViz 탐색 환경" + (" (선택됨)" if on else "")})
+        opts.append({"choice": "app", "name": "Code Tutor 앱 환경", "desc": "앱에 필요한 패키지만 있음"})
+        return {"current": {k: cur[k] for k in ("name", "why", "source", "choice", "note", "python")}, "options": opts,
+                "canPick": bool(d)}
+
+    def trace_env_set(self, doc_id, choice):
+        """이 문서의 실행 환경을 정한다: auto | app | mv:<id> | py:<python 경로> | browse(폴더 고르기)"""
+        d = self._doc(doc_id)
+        if not d:
+            return {"error": "문서가 없습니다."}
+        if choice == "browse":
+            res = self._window.create_file_dialog(FOLDER_DLG) if getattr(self, "_window", None) else None
+            if not res:
+                return {"cancelled": True}
+            try:
+                py, _venv, _root = modviz.find_interpreter(res if isinstance(res, str) else res[0])
+            except ValueError as e:
+                return {"error": str(e)}
+            choice = "py:" + str(py)
+        elif not (choice in ("auto", "app") or choice.startswith(("mv:", "py:"))):
+            return {"error": "알 수 없는 환경입니다."}
+        meta = json.loads(d["meta"] or "{}")
+        if choice == "auto":
+            meta.pop("trace_env", None)
+        else:
+            meta["trace_env"] = choice
+        with db() as c:                                        # 문서 순서(updated)는 그대로
+            c.execute("UPDATE docs SET meta=? WHERE id=?", (json.dumps(meta, ensure_ascii=False), doc_id))
+        return self.trace_env_info(doc_id)
+
+    @staticmethod
+    def _env_hint(err, name):
+        """실행 오류가 '모듈 없음'이면 고치는 법 안내"""
+        m = re.search(r"No module named '([^']+)'", err or "")
+        if not m:
+            return ""
+        mod = m.group(1).split(".")[0]
+        return (f"이 환경({name})에 '{mod}' 모듈이 없습니다 — [실행 환경]에서 이 프로젝트의 가상환경을 고르거나, "
+                f"프로젝트 폴더에서 'uv sync'(또는 'uv pip install {mod}')로 설치하세요.")
 
     def _run_tracer(self, py, code, stdin="", max_steps=3000, cwd=None, timeout=10, isolated=False):
         flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if platform.system() == "Windows" else {}
@@ -2616,9 +2791,10 @@ class Api:
         return code_risks(code or "")
 
     def trace_run(self, code, stdin="", doc_id=None):
-        py, env_name = self._trace_python()
-        cwd = None
         d = self._doc(doc_id) if doc_id else None
+        env = self._trace_env(d)
+        py, env_name = env["python"], env["label"]
+        cwd = None
         if d and d["path"] and Path(d["path"]).parent.is_dir():
             cwd = str(Path(d["path"]).parent)       # 상대 경로 파일을 읽는 코드도 그대로 동작하도록
         try:
@@ -2627,6 +2803,10 @@ class Api:
             code = symbols._notebook_safe(code)
         res = self._run_tracer(py, code, stdin, 3000, cwd)
         res["python"] = env_name
+        res["env"] = {k: env[k] for k in ("name", "why", "source", "choice", "note")}
+        hint = self._env_hint(res.get("error"), env_name)
+        if hint:
+            res["hint"] = hint
         return res
 
     # ---------- 퀴즈 · 결과 예측 ----------
@@ -3088,6 +3268,23 @@ class Api:
         return {"rungs": ladder.rungs(text), "devices": ladder.devices(text)}
 
     # 설정
+    def set_ui_zoom(self, pct):
+        """앱 전체 글자·화면 배율 — WebView2 확대 배율(ZoomFactor)을 바꾼다 (모든 요소가 함께 커져 위치 계산이 어긋나지 않음)"""
+        try:
+            f = min(200, max(70, float(pct))) / 100
+        except (TypeError, ValueError):
+            return {"error": "배율 값이 올바르지 않습니다."}
+        form = getattr(getattr(self, "_window", None), "native", None)
+        wv = getattr(form, "webview", None)
+        if wv is None:
+            return {"error": "창이 아직 준비되지 않았습니다."}
+        try:
+            from System import Action  # pythonnet (pywebview Windows)
+            form.Invoke(Action(lambda: setattr(wv, "ZoomFactor", f)))
+        except Exception as e:  # noqa: BLE001
+            return {"error": f"배율을 바꾸지 못했습니다 — {e}"}
+        return {"ok": True, "zoom": round(f * 100)}
+
     def get_config(self):
         """화면용 설정 — API 키 값은 보내지 않고 저장 여부·출처·끝 4글자만."""
         c = load_cfg()

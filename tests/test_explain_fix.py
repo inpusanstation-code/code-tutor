@@ -90,7 +90,7 @@ class FixApiTest(unittest.TestCase):
         app.load_cfg = lambda: {**app.DEFAULT_CFG, "provider": "openai", "openai_url": url, "openai_key": "x", "openai_model": "m"}
         self.api = app.Api.__new__(app.Api)
         self.api._stops, self.api._window = {}, None
-        self.api._trace_python = lambda: (sys.executable, "테스트 파이썬")
+        self.api._trace_python = lambda *a: (sys.executable, "테스트 파이썬")
         self.events = []
         self.api._js = lambda fn, *a: self.events.append((fn, a))
         name, self.code, _ = es.fixtures()[0]                       # even_square_sum (분석 = fixture → 입력 형태 있음)
