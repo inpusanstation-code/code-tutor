@@ -99,7 +99,8 @@ a.ref:hover,a.ref.on{background:rgba(var(--hlc),.4)} a.ref.on{outline:1px solid 
 .annot button{padding:1px 8px;font-size:11px;min-width:64px}
 .annot .ap.on{background:#3a2a1c;border-color:#b07a3a;color:#ffcf99}
 .annot .ai.applied span{color:#a3be8c} .annot .ai.applied span::before{content:'✓ ';color:#a3be8c}
-.meta{display:flex;gap:6px;align-items:center;padding:5px 10px;border-top:1px solid var(--b);font-size:11px;color:var(--m)}
+.meta{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;padding:5px 10px;border-top:1px solid var(--b);font-size:11px;color:var(--m)}
+.meta>*{flex:none;white-space:nowrap} .meta>.sp{flex:1 1 0}   /* 좁으면 버튼이 다음 줄로 — 범주·날짜가 한 글자씩 세로로 깨지지 않게 */
 .meta .cat{color:#ebcb8b;cursor:pointer} .meta button.on{border-color:var(--hlc,#ebcb8b);color:var(--hlc,#ebcb8b)} .meta .sp{flex:1} .meta button{padding:1px 7px;font-size:11px}
 .kids{margin:-6px 0 12px 10px;font-size:12px;color:var(--m)} .kids a{color:var(--ac);cursor:pointer;margin-right:10px}
 .spin{display:inline-block;width:10px;height:10px;border:2px solid var(--ac);border-top-color:transparent;border-radius:50%;animation:sp 1s linear infinite;margin-right:6px}
