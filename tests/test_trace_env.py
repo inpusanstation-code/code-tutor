@@ -86,6 +86,48 @@ class TraceEnvTest(unittest.TestCase):
         r = self.api._run_tracer(sys.executable, "import time\n# import pandas\ntime.sleep(5)\n", timeout=1)
         self.assertIn("1초 안에 끝나지 않아", r["error"])
 
+    def test_long_value_details(self):
+        """잘린(…) 변수 값은 전체 보기 글을 따로 — 같은 값은 한 번만, 짧은 값은 없음"""
+        code = "nums = list(range(300))\nx = 1\ny = 2\n"
+        r = self.api._run_tracer(sys.executable, code)
+        last = r["steps"][-1]["v"]
+        self.assertTrue(last["nums"][0].endswith("…"))
+        full = r["details"][last["nums"][2]]
+        self.assertIn("길이 300", full)
+        self.assertIn("299", full)                                     # 끝 값까지
+        self.assertEqual(len(last["x"]), 2)                            # 짧은 값은 키 없음
+        self.assertEqual(len(r["details"]), 1)                          # 여러 단계에 같은 값 → 하나
+
+    @unittest.skipUnless(__import__("importlib").util.find_spec("numpy"), "numpy 없음")
+    def test_numpy_short_repr_has_details(self):
+        """numpy가 스스로 '...'로 줄인 짧은 repr(label_train 같은 것)도 전체 보기"""
+        r = self.api._run_tracer(sys.executable, "import numpy as np\nlab = np.arange(5000) % 10\nsmall = np.array([1, 2])\n")
+        v = r["steps"][-1]["v"]
+        self.assertIn("...", v["lab"][0])
+        self.assertFalse(v["lab"][0].endswith("…"))
+        self.assertIn("shape=(5000,)", r["details"][v["lab"][2]])
+        self.assertIn("min=0  max=9", r["details"][v["lab"][2]])
+        self.assertEqual(len(v["small"]), 3)                          # 작은 배열도 모양·통계 보기
+
+    @unittest.skipUnless(__import__("importlib").util.find_spec("numpy"), "numpy 없음")
+    def test_numpy_stack_slices_and_images(self):
+        """여러 장짜리 배열(500×28×28): 앞 3장은 생략 없이 + 흑백 그림, 2차원 배열도 그림"""
+        r = self.api._run_tracer(sys.executable, "import numpy as np\nimgs = (np.arange(500 * 28 * 28) % 256).astype(np.uint8).reshape(500, 28, 28)\n"
+                                                 "one = imgs[1].astype(float) / 255\n")
+        v = r["steps"][-1]["v"]
+        t = r["details"][v["imgs"][2]]
+        self.assertIn("── [0]  28×28 ──", t)
+        self.assertIn("── [2]  28×28 ──", t)
+        self.assertIn("나머지 [3]~[499] (497개)는 생략", t)
+        first = t.split("── [0]  28×28 ──")[1].split("── [1]")[0]
+        self.assertNotIn("...", first)                                 # 한 장 안에서는 생략 없음
+        ims = r["detail_imgs"][v["imgs"][2]]
+        self.assertEqual([n for n, _ in ims], ["[0]", "[1]", "[2]"])
+        png = __import__("base64").b64decode(ims[0][1])
+        self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertEqual(__import__("struct").unpack(">II", png[16:24]), (28, 28))   # 가로·세로
+        self.assertEqual([n for n, _ in r["detail_imgs"][v["one"][2]]], ["그림"])   # 실수 배열도 0~255로 늘려 그림
+
     def test_pasted_code(self):
         did = self.api.new_doc("p", "print(1)\n", "python")["id"]
         r = self.api.trace_run("print(1)\n", "", did)

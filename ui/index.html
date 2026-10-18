@@ -418,6 +418,16 @@ table.vt tr.chg td{background:rgba(var(--hlc),.16)} table.vt tr.new td{backgroun
 .tr-out pre{margin:0;background:#0f1115;border:1px solid var(--b);border-radius:4px;padding:6px;min-height:40px;font:12px/1.5 Consolas,monospace;white-space:pre-wrap;word-break:break-all}
 .tr-out pre mark{background:rgba(var(--hlc),.35);color:inherit}
 .tr-out textarea{width:100%;height:60px;font:12px Consolas,monospace}
+.vt td.more{cursor:zoom-in;text-decoration:underline dotted color-mix(in srgb,var(--m) 70%,transparent);text-underline-offset:3px} .vt td.more:hover{background:color-mix(in srgb,var(--ac) 12%,transparent)}
+#trDetail{position:fixed;z-index:30;width:min(720px,92vw);height:min(60vh,520px);min-width:280px;min-height:140px;resize:both;overflow:hidden;display:flex;flex-direction:column;background:var(--p);border:1px solid var(--b);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.55)}
+#trDetail[hidden]{display:none} #trDetail .hd{display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--b);font-size:12.5px;cursor:move;user-select:none;flex:none}
+#trDetail .hd button{cursor:pointer} #trDetail.max{left:12px!important;top:12px!important;width:calc(100vw - 24px)!important;height:calc(100vh - 24px)!important;resize:none}
+body.trd-drag,body.trd-drag *{cursor:move!important;user-select:none!important}
+#trDetail .hd b{font-family:Consolas,monospace;color:var(--t)} #trDetail .hd small{color:var(--m)} #trDetail .hd .sp{flex:1}
+#trDetail .trd-imgs{flex:none;display:flex;gap:10px;padding:8px 10px;overflow-x:auto;border-bottom:1px solid var(--b)}
+#trDetail figure{margin:0;text-align:center;flex:none} #trDetail figure img{display:block;height:112px;min-width:40px;image-rendering:pixelated;background:#000;border:1px solid var(--b)}
+#trDetail figcaption{font:11px Consolas,monospace;color:var(--m);margin-top:3px}
+#trDetail pre{margin:0;padding:8px 10px;overflow:auto;font:12px/1.5 Consolas,"D2Coding",monospace;white-space:pre;color:#cdd3de;flex:1}
 .tr-figs{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px} .tr-figs img{max-width:100%;max-height:260px;background:#fff;border:1px solid var(--b);border-radius:4px;cursor:zoom-in}
 .tr-figs img.big{max-height:none;cursor:zoom-out}
 .tr-err{padding:6px 10px;background:#3a1d20;color:#ffb3b3;border-top:1px solid #a04848;font:12px Consolas,monospace;white-space:pre-wrap;display:flex;gap:8px;align-items:flex-start}
@@ -2698,7 +2708,8 @@ function traceShow(){
   $('#trWhat').innerHTML=`<span class="ev ${s.ev}">${{line:'실행',call:'호출',return:'반환',exc:'예외',end:'끝'}[s.ev]}</span>${esc(what)}`;
   let pv=null;   // 같은 함수 호출 안의 바로 앞 단계와 비교해 바뀐 변수 표시
   for(let k=T.i-1;k>=0;k--){if(st[k].d===s.d&&st[k].f===s.f){pv=st[k].v;break}if(st[k].d<s.d)break}
-  const rows=(v,pv)=>Object.entries(v||{}).map(([k,[val,ty]])=>`<tr class="${pv&&!(k in pv)?'new':pv&&pv[k][0]!==val?'chg':''}"><td class="k">${esc(k)}</td><td>${esc(val)}</td><td class="t">${esc(ty)}</td></tr>`).join('');
+  const rows=(v,pv)=>Object.entries(v||{}).map(([k,[val,ty,dk]])=>`<tr class="${pv&&!(k in pv)?'new':pv&&pv[k][0]!==val?'chg':''}"><td class="k">${esc(k)}</td>`+
+    (dk?`<td class="more" data-trd="${esc(dk)}" data-trk="${esc(k)}" data-trt="${esc(ty)}" title="눌러서 전체 값 보기">${esc(val)}</td>`:`<td>${esc(val)}</td>`)+`<td class="t">${esc(ty)}</td></tr>`).join('');
   let h=`<div class="tr-h">${s.f==='<module>'?'변수':`지역 변수 — ${esc(s.f)}()`}</div><table class="vt">${rows(s.v,pv)||'<tr><td class="t">(없음)</td></tr>'}</table>`;
   if(s.g&&Object.keys(s.g).length) h+=`<div class="tr-h">전역 변수</div><table class="vt">${rows(s.g,null)}</table>`;
   if(s.st&&s.st.length) h+=`<div class="tr-h">호출 스택</div><div class="stk">${s.st.map(([f,l])=>`<div>${f==='<module>'?'최상위':esc(f)+'()'} · L${l}</div>`).join('')}</div>`;
@@ -2728,6 +2739,7 @@ function traceAsk(){
 }
 $('#traceView').addEventListener('click',e=>{
   const fg=e.target.closest('[data-trfig]'); if(fg){fg.classList.toggle('big'); return}   // 그림 크게/작게
+  const dt=e.target.closest('[data-trd]'); if(dt){trDetailShow(dt); return}               // 잘린 변수 값 전체 보기
   const b=e.target.closest('[data-tr]'), T=S.trace; if(!b||!T) return;
   const a=b.dataset.tr, n=T.res?T.res.steps.length:0;
   if(a==='close'){traceClose();return}
@@ -3461,6 +3473,44 @@ function traceErrExplain(){
   $('#q').value=`실행 추적 중 난 오류 "${R.error.slice(0,120)}"${L?` (L${L})`:''}가 무슨 오류인지, 왜 났는지, 어떻게 고치는지 자세히 설명해줘`;
   renderCtx(); send();
 }
+/* ---------- 실행 추적: 잘린 변수 값(…)을 누르면 전체 값을 떠 있는 상자로 (tracer가 모아 둔 details) ---------- */
+function trDetailShow(td){
+  const T=S.trace, txt=T&&T.res&&T.res.details&&T.res.details[td.dataset.trd]; if(txt==null) return;
+  let box=$('#trDetail');
+  if(!box){box=document.createElement('div'); box.id='trDetail'; box.hidden=true; box.setAttribute('role','dialog'); document.body.appendChild(box); TRD_RO.observe(box);
+    box.addEventListener('click',async e=>{const b=e.target.closest('[data-trdx]'); if(!b) return;
+      if(b.dataset.trdx==='close') box.hidden=true;
+      else if(b.dataset.trdx==='max') trDetailMax(box);
+      else{try{await navigator.clipboard.writeText(box.querySelector('pre').textContent); toast('복사했습니다',1500)}catch{toast('복사 실패')}}})}
+  box.setAttribute('aria-label',`${td.dataset.trk} 전체 값`);
+  box.innerHTML=`<div class="hd"><b>${esc(td.dataset.trk)}</b><small>${esc(td.dataset.trt)} · ${txt.length.toLocaleString()}글자</small><span class="sp"></span><button data-trdx="max" title="크게 / 원래대로 (제목 줄 더블클릭)">${box.classList.contains('max')?'❐':'□'}</button><button data-trdx="copy">복사</button><button data-trdx="close" title="닫기 (Esc)">✕</button></div>${(()=>{const im=(T.res.detail_imgs||{})[td.dataset.trd]; return im&&im.length?`<div class="trd-imgs">${im.map(([n,b])=>`<figure><img src="data:image/png;base64,${b}" alt="${esc(td.dataset.trk)} ${esc(n)} 그림"><figcaption>${esc(td.dataset.trk)}${n==='그림'?'':esc(n)}</figcaption></figure>`).join('')}</div>`:''})()}<pre>${esc(txt)}</pre>`;
+  box.hidden=false;
+  if(TRD.w){box.style.width=TRD.w+'px'; box.style.height=TRD.h+'px'}       // 옮기거나 크기를 바꿨으면 그대로 다시 열림
+  const r=td.getBoundingClientRect(), b=box.getBoundingClientRect();
+  if(TRD.x!=null){box.style.left=TRD.x+'px'; box.style.top=TRD.y+'px'; trDetailClamp(box)}
+  else{box.style.left=Math.max(8,Math.min(r.left,innerWidth-b.width-8))+'px';
+    box.style.top=(r.bottom+b.height+8<innerHeight?r.bottom+4:Math.max(8,r.top-b.height-4))+'px'}
+}
+/* 일반 창처럼: 제목 줄을 끌어 옮기기, 오른쪽 아래 모서리로 크기 조절, 제목 줄 더블클릭으로 크게 — 위치·크기는 이번 실행 동안 기억 */
+const TRD={x:null,y:null,w:0,h:0};
+function trDetailClamp(box){const b=box.getBoundingClientRect();
+  box.style.left=Math.max(0,Math.min(b.left,innerWidth-80))+'px'; box.style.top=Math.max(0,Math.min(b.top,innerHeight-40))+'px'}   // 제목 줄은 화면 안에
+function trDetailMax(box){box.classList.toggle('max'); const m=box.querySelector('[data-trdx="max"]'); if(m) m.textContent=box.classList.contains('max')?'❐':'□'}
+document.addEventListener('mousedown',e=>{
+  const hd=e.target.closest('#trDetail .hd'); if(!hd||e.button!==0||e.target.closest('button')) return;
+  const box=$('#trDetail'); if(box.classList.contains('max')) return;
+  const b=box.getBoundingClientRect(), dx=e.clientX-b.left, dy=e.clientY-b.top; e.preventDefault();
+  document.body.classList.add('trd-drag');
+  const mv=ev=>{box.style.left=Math.max(0,Math.min(ev.clientX-dx,innerWidth-80))+'px'; box.style.top=Math.max(0,Math.min(ev.clientY-dy,innerHeight-40))+'px'};
+  const up=()=>{removeEventListener('mousemove',mv); removeEventListener('mouseup',up); document.body.classList.remove('trd-drag');
+    const r=box.getBoundingClientRect(); TRD.x=r.left; TRD.y=r.top};
+  addEventListener('mousemove',mv); addEventListener('mouseup',up);
+});
+document.addEventListener('dblclick',e=>{const hd=e.target.closest('#trDetail .hd'); if(hd&&!e.target.closest('button')) trDetailMax($('#trDetail'))});
+const TRD_RO=new ResizeObserver(es=>{for(const x of es){const box=x.target; if(box.hidden||box.classList.contains('max')) continue;
+  const r=box.getBoundingClientRect(); if(r.width&&r.height){TRD.w=Math.round(r.width); TRD.h=Math.round(r.height)}}});
+document.addEventListener('mousedown',e=>{const b=$('#trDetail'); if(b&&!b.hidden&&!e.target.closest('#trDetail,[data-trd]')) b.hidden=true});
+addEventListener('keydown',e=>{const b=$('#trDetail'); if(e.key==='Escape'&&b&&!b.hidden){b.hidden=true; e.stopPropagation()}},true);
 </script>
 </body>
 </html>
