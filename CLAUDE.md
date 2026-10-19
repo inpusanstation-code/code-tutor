@@ -33,7 +33,7 @@
 | `explain_fix_prompt.py` | AI 코드 개선 제안 프롬프트(버전 따로) — 결과는 줄 범위 수정 덩어리. 앱은 덩어리마다 diff·문법 검사·수정 전후 동작 비교(`complexity_probe.py`의 compare 모드, 같은 안전장치)를 붙이고, 화면에서 수락한 것만 작업본 이력에 넣는다 |
 | `work_store.py` | 해설 작업본 실행 취소 이력을 앱을 다시 켜도 쓰게 저장하는 형식(zlib 압축 JSON, 문서당 2MB·전체 50MB·30일). DB 표 `work_hist`(문서별 1행)에 기준 지문(파일 바이트 또는 앱 안 내용)과 함께 저장하고, 다시 열 때 지문이 다르면(앱 밖 수정) 폐기, 깨졌으면 무시. 설정 `work_history` |
 
-- 백엔드 → 화면 알림: `Api._js("함수명", 인자…)` → `window.함수명(...)` (예: `onChunk`, `onDone`, `onPlc`)
+- 백엔드 → 화면 알림: `Api._js("함수명", 인자…)` → `window.함수명(...)` (예: `onChunk`, `onDone`, `onPlc`). `_js`는 줄에 넣고 전용 스레드(`_js_pump`)가 순서대로 보낸다 — 부른 스레드는 화면을 기다리지 않음(같은 답변의 밀린 onChunk는 합침). AI 스트리밍 중 창 전환에서 멈추던 원인이라 `evaluate_js`를 다른 스레드에서 직접 부르지 않는다. 화면은 onChunk를 모아 0.12초마다 그린다
 - 긴 작업(AI 답변, PDF 판독)은 스레드에서 돌리고 `_js`로 진행 상황을 보낸다
 - AI가 코드 위치를 `[[L12-18]]`로 표시하면 화면이 하이라이트·이동한다 (`RULES`, `REF_RE`)
 - DB 스키마 변경은 `init_db()`에서 `CREATE TABLE IF NOT EXISTS` / `ALTER TABLE ADD COLUMN`으로 (기존 사용자 DB 유지)
@@ -46,11 +46,12 @@
 - **PLC에는 쓰지 않는다.** 모니터는 읽기 전용 — 실제 설비가 움직일 수 있다.
 - **실행 추적은 학생 코드를 실제로 실행한다.** 실행 전 `code_risks()`로 장비 통신·파일 삭제 등을 경고하고 확인받는 흐름을 유지한다. 실행 파이썬은 `Api._trace_env(doc)`가 고른다: 문서 meta `trace_env`(직접 고름) → 원본 파일 근처 가상환경 → ModViz 선택 환경 → 앱 환경. 복잡도 확인·개선 제안 동작 비교도 같은 함수를 쓴다.
 - 예측 문제의 정답은 AI가 아니라 실제 실행(파이썬, `_check_quiz`) / 시뮬레이터(`runScenario`)로 정한다.
+- **창을 앞으로 가져올 때는 `modviz.bring_to_front(w)`** (그 창 UI 스레드에서 BeginInvoke). pywebview의 `w.on_top`·`w.restore()`를 JS API 스레드에서 쓰지 않는다 — `set_on_top`은 UI 스레드를 거치지 않고 TopMost를 바꿔 마우스 입력이 한 창에 붙잡히거나 '응답 없음'이 된다. ModViz 창 이동(`open_modviz`)은 바로 돌아오고 뒤에서 한 번에 하나씩(마지막 요청만), 환경별 분석 프로세스는 `modviz.App._pool`(최근 3개)·`Api._probes`(3개)로 재사용한다
 - 주변 코드의 밀도와 스타일을 따른다: 짧은 한국어 주석, 긴 한 줄 JS, 외부 라이브러리 최소화 (highlight.js만 CDN).
 
 ## 검증 방법
 
-- AI 코드 해설: `python -m unittest tests.test_explain_schema tests.test_explain_ai tests.test_explain_eval tests.test_explain_measure tests.test_explain_edit tests.test_explain_fix tests.test_work_hist tests.test_trace_env tests.test_office` (작업본 이력은 `node tests/exhist_test.js`도 함께 돈다) (임시 DB, 가짜 AI 서버 — 실제 키·설정 안 씀)
+- AI 코드 해설: `python -m unittest tests.test_explain_schema tests.test_explain_ai tests.test_explain_eval tests.test_explain_measure tests.test_explain_edit tests.test_explain_fix tests.test_work_hist tests.test_trace_env tests.test_office tests.test_mv_pool` (작업본 이력은 `node tests/exhist_test.js`도 함께 돈다) (임시 DB, 가짜 AI 서버 — 실제 키·설정 안 씀)
 - AI 코드 해설 품질(실제 AI 호출): `python eval_explain.py --delay 5` — 정답 샘플 `fixtures/explain_eval/`과의 일치율. 프롬프트를 고치면 전후를 비교
 
 - 문법: `python -c "import ast; ast.parse(open('app.py', encoding='utf-8').read())"`, JS는 `<script>` 본문을 뽑아 `node --check`

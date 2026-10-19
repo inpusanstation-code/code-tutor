@@ -2628,6 +2628,31 @@ def self_python():
     return str(p)
 
 
+def bring_to_front(w):
+    """pywebview 창을 앞으로. Windows에서는 반드시 그 창의 UI 스레드에서(BeginInvoke, 기다리지 않음) —
+    다른 스레드에서 on_top(TopMost)·restore를 바꾸면 마우스 입력이 한 창에 붙잡히거나 UI 스레드와 엉켜 '응답 없음'이 될 수 있다.
+    최소화된 창만 되돌리고(최대화는 그대로), 항상 위(TopMost)는 건드리지 않는다."""
+    form = getattr(w, "native", None)
+    if form is not None and IS_WIN:
+        try:
+            from System import Action  # pythonnet (pywebview Windows)
+            from System.Windows.Forms import FormWindowState
+
+            def act():
+                if form.WindowState == FormWindowState.Minimized:
+                    form.WindowState = FormWindowState.Normal
+                form.Activate()
+                form.BringToFront()
+            form.BeginInvoke(Action(act))
+            return
+        except Exception:
+            pass
+    try:
+        w.show()
+    except Exception:
+        pass
+
+
 def local_backend():
     """'기본 파이썬' 분석기. 창이 있는 이 프로세스 안에서 모듈을 import하면, import가 멈추거나 오래 붙잡는 모듈
     (GUI·하드웨어·무거운 확장 모듈)에 창까지 '응답 없음'이 되고 import한 것이 계속 쌓인다 → 같은 파이썬을 별도
@@ -2778,8 +2803,20 @@ class App:
         self._window = None
         self._env_id = "local"
         self._backend = local_backend()
+        self._pool = collections.OrderedDict([("local", self._backend)])   # 환경 id → 분석 프로세스 (최근 것 POOL_MAX개)
         self._pending_env = self._cfg.get("active_env") or None
-        atexit.register(lambda: self._backend.close())
+        atexit.register(self.close_all)
+
+    POOL_MAX = 3      # 환경을 오가도 다시 띄우지 않고 쓰는 분석 프로세스 수 (무거운 라이브러리를 불러 둔 프로세스는 메모리를 많이 씀)
+
+    def close_all(self):
+        """이 엔진의 분석 프로세스 모두 끄기 (창을 닫거나 앱을 끝낼 때)"""
+        for b in list(self._pool.values()) + [self._backend]:
+            try:
+                b.close()
+            except Exception:
+                pass
+        self._pool.clear()
 
     def _fresh(self):
         """설정을 파일에서 새로 읽는다 (Code Tutor 등 다른 곳에서 바꿨을 수 있음)."""
@@ -2798,24 +2835,43 @@ class App:
         return next((e for e in self._envs() if e["id"] == eid), None)
 
     def _activate(self, eid):
-        if eid in (None, "", "local"):
-            new, eid = local_backend(), "local"
-        else:
+        eid = "local" if eid in (None, "", "local") else eid
+        new = self._pool.get(eid)                # 전에 쓴 환경이면 그 프로세스를 그대로 (import·목록을 다시 하지 않음)
+        if eid != "local":
             env = self._env_by_id(eid)
             if env is None:
                 raise ValueError("등록되지 않은 환경입니다.")
             if not Path(env["python"]).exists():
                 raise ValueError(f"파이썬을 찾을 수 없습니다: {env['python']}\n가상환경을 지웠거나 옮겼다면 환경을 다시 추가하세요.")
-            new = WorkerBackend(env["python"], env.get("root"))
-            new.call("scan", [False])          # 시작 + 목록 준비 (실패하면 예외)
+            if new is not None and getattr(new, "python", None) != str(env["python"]):
+                new = None                       # 같은 id인데 파이썬이 바뀜
+            if new is None:
+                new = WorkerBackend(env["python"], env.get("root"))
+                new.call("scan", [False])        # 시작 + 목록 준비 (실패하면 예외)
+        elif new is None:
+            new = local_backend()
         with self._lock:
             old, self._backend, self._env_id = self._backend, new, eid
             try:
                 self._edit(lambda c: c.__setitem__("active_env", None if eid == "local" else eid))
             except Exception:
                 pass
-        if old is not new:
-            old.close()
+            self._pool[eid] = new
+            self._pool.move_to_end(eid)
+            drop = []
+            while len(self._pool) > self.POOL_MAX:   # 오래 안 쓴 환경의 프로세스부터 끔 (지금 것은 남김)
+                k, b = next(iter(self._pool.items()))
+                if b is new:
+                    self._pool.move_to_end(k)
+                    continue
+                drop.append(self._pool.pop(k))
+        if old is not new and all(b is not old for b in self._pool.values()):
+            drop.append(old)
+        for b in drop:
+            try:
+                b.close()
+            except Exception:
+                pass
 
     def _call(self, method, *args):
         if self._pending_env:

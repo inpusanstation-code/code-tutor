@@ -1,6 +1,7 @@
 """Code Tutor — 코드/래더를 AI와 대화하며 이해하는 학습용 리뷰 어시스턴트 (pywebview)."""
 import ast
 import base64
+import collections
 import difflib
 import hashlib
 import json
@@ -1223,17 +1224,42 @@ class Api:
         self._extra_apps = []    # ModViz 창에서 쓰는 엔진
         self._mv_win = None      # 열려 있는 ModViz 창 (하나만 유지)
         self._mv_app = None
+        self._mv_req, self._mv_busy, self._mv_req_lock = None, False, threading.Lock()   # ModViz 이동 요청 (마지막 것만)
+        self._jsq, self._jsq_cv, self._jsq_thread = collections.deque(), threading.Condition(), None   # 화면 호출 줄 (_js)
         WAIT_NOTIFY[0] = lambda info: self._js("onAiWait", info)     # 서버 붐빔 재시도 안내
         threading.Thread(target=self._init_envs, daemon=True).start()
 
     def _js(self, fn, *args):
+        """화면 함수 호출을 줄 세워 전용 스레드가 순서대로 보낸다 — 부른 쪽(AI 스트리밍 등)은 화면을 기다리지 않음.
+        evaluate_js는 화면(UI 스레드)이 처리할 때까지 기다리므로, 화면이 바쁠 때 직접 부르면 AI 스레드와 창 전환이 같이 묶여 멈출 수 있다.
+        같은 답변의 onChunk가 밀려 있으면 하나로 합친다."""
         if self._window is None:
             return
-        a = ",".join(json.dumps(x, ensure_ascii=False) for x in args)
-        try:
-            self._window.evaluate_js(f"window.{fn}&&window.{fn}({a})")
-        except Exception:
-            pass
+        with self._jsq_cv:
+            q = self._jsq
+            if fn == "onChunk" and q and q[-1][0] == "onChunk" and q[-1][1][0] == args[0]:
+                q[-1] = ("onChunk", (args[0], q[-1][1][1] + args[1]))
+            else:
+                q.append((fn, args))
+            if not self._jsq_thread:
+                self._jsq_thread = threading.Thread(target=self._js_pump, daemon=True)
+                self._jsq_thread.start()
+            self._jsq_cv.notify()
+
+    def _js_pump(self):
+        while True:
+            with self._jsq_cv:
+                while not self._jsq:
+                    self._jsq_cv.wait()
+                fn, args = self._jsq.popleft()
+            w = self._window
+            if w is None:
+                continue
+            a = ",".join(json.dumps(x, ensure_ascii=False) for x in args)
+            try:
+                w.evaluate_js(f"window.{fn}&&window.{fn}({a})")
+            except Exception:
+                pass
 
     def _doc(self, doc_id):
         with db() as c:
@@ -1589,29 +1615,87 @@ class Api:
             r["syms"] = r["syms"] + file_refs(content or "")
         return r
 
+    PROBE_MAX = 3     # 대체 탐색용으로 띄워 두는 환경별 작업 프로세스 수 (넘으면 오래 안 쓴 것부터 끔)
+
     def _probe(self, env):
-        """대체 탐색용 작업 프로세스 (환경마다 하나, 목록 읽기 없이 바로 조회)."""
-        b = self._probes.get(env["id"])
+        """대체 탐색용 작업 프로세스 (환경마다 하나, 목록 읽기 없이 바로 조회).
+        탐색 엔진이 이미 그 환경 프로세스를 들고 있으면 그것을 같이 쓴다 (같은 환경을 두 번 띄우지 않게)"""
+        shared = self._mv._pool.get(env["id"])
+        if shared is not None:
+            return shared
+        b = self._probes.pop(env["id"], None)
         if b is None:
             b = modviz.local_backend() if env.get("builtin") else modviz.WorkerBackend(env["python"], env.get("root"))
-            self._probes[env["id"]] = b
+        self._probes[env["id"]] = b                      # 최근에 쓴 것이 뒤로
+        while len(self._probes) > self.PROBE_MAX:
+            k = next(iter(self._probes))
+            try:
+                self._probes.pop(k).close()
+            except Exception:
+                pass
         return b
 
-    def symbol_lookup(self, dotted):
+    @staticmethod
+    def _env_has(py, top):
+        """그 파이썬 환경에 top 패키지가 설치돼 있는지 파일로만 확인 (프로세스를 띄우지 않음). 판단할 수 없으면 True"""
+        if top in getattr(sys, "stdlib_module_names", ()) or top in sys.builtin_module_names:
+            return True                                    # 표준 라이브러리(json, os …)는 어느 환경에나 있음
+        py = Path(py)
+        base = py.parent.parent if py.parent.name.lower() in ("scripts", "bin") else py.parent
+        sites = [base / "Lib" / "site-packages"] + list((base / "lib").glob("python3*/site-packages"))
+        sites = [x for x in sites if x.is_dir()]
+        if not sites:
+            return True
+        low = top.lower()
+        for sp in sites:
+            if (sp / top).is_dir() or (sp / (top + ".py")).is_file() or any(sp.glob(top + ".*.pyd")) or any(sp.glob(top + "*.so")):
+                return True
+            for f in sp.glob("*.pth"):                     # 편집 모드 설치 등 경로를 덧붙인 경우는 판단 불가 → 띄워서 확인
+                if low.replace("_", "-") in f.name.lower().replace("_", "-"):
+                    return True
+        return False
+
+    def symbol_lookup(self, dotted, doc_id=None):
+        """이름의 정의 찾기: ① 이 파일의 실행 환경(파일 근처 .venv 등) ② 지금 탐색 환경 ③ 그 이름이 설치된 다른 등록 환경"""
         envs = self.env_list()
         envs = envs["data"] if envs["ok"] else {"active": "local", "envs": []}
         act = envs["active"]
         info = lambda e: {"id": e["id"], "name": e["name"], "version": e.get("version", "")}
         cur = next((e for e in envs["envs"] if e["id"] == act), None)
+        top = dotted.lstrip(".").split(".")[0]
+        same = lambda a, b: os.path.normcase(str(a)) == os.path.normcase(str(b))
+        d = self._doc(doc_id) if doc_id else None
+        te = self._trace_env(d) if d else None
+        own = None
+        if te and te["source"] != "app" and not (cur and same(cur["python"], te["python"])):
+            own = next((e for e in envs["envs"] if not e.get("builtin") and same(e["python"], te["python"])), None)
+            if own is None:                                # 파일 근처 가상환경이 목록에 없으면 등록 (파일을 열 때 자동 연결과 같음)
+                try:
+                    reg = self._mv.env_add(te["python"])
+                    if reg.get("ok"):
+                        envs2 = self.env_list()["data"]["envs"]
+                        own = next((e for e in envs2 if e["id"] == reg["data"]["id"]), None)
+                except Exception:
+                    own = None
+        if own is not None and self._env_has(own["python"], top):
+            try:
+                dd = self._probe(own).call("lookup", [dotted])
+                dd["env"] = info(own)
+                return {"ok": True, "data": dd}
+            except Exception:
+                pass                                       # 이 파일 환경에 없으면 아래 순서대로
         r = self._mv.lookup(dotted)
         if r["ok"]:
             r["data"]["env"] = info(cur) if cur else None
             return r
         if "찾지 못했습니다" not in r.get("error", ""):
             return r
-        # 현재 환경에 없는 라이브러리 → 다른 등록 환경(전역 파이썬, 프로젝트 .venv 등)에서 찾기
+        # 현재 환경에 없는 라이브러리 → 다른 등록 환경(전역 파이썬, 프로젝트 .venv 등) 중 그 패키지가 설치된 곳에서만 찾기
         tried = [cur["name"]] if cur else []
-        for e in sorted((e for e in envs["envs"] if e["id"] != act), key=lambda e: e.get("builtin", False)):
+        others = [e for e in envs["envs"] if e["id"] != act and (own is None or e["id"] != own["id"])]
+        for e in sorted(others, key=lambda e: e.get("builtin", False)):
+            if not e.get("builtin") and not self._env_has(e["python"], top):
+                continue                                   # 설치돼 있지 않은 환경은 프로세스를 띄우지 않음
             try:
                 d = self._probe(e).call("lookup", [dotted])
             except Exception:
@@ -1628,42 +1712,21 @@ class Api:
         w = self._window
         if w is None:
             raise ValueError("Code Tutor 창을 찾을 수 없습니다.")
-        w.restore()
-        w.on_top = True
-        w.on_top = False
+        modviz.bring_to_front(w)            # UI 스레드에서 (다른 스레드에서 on_top을 바꾸면 입력이 엉키거나 멈춤)
 
     def open_modviz(self, module, member=None, env_id=None):
-        """ModViz 창에서 module을 열고 member를 선택. 이미 열린 ModViz 창이 있으면 그 창을 재사용한다."""
+        """ModViz 창에서 module을 열고 member를 선택. 이미 열린 ModViz 창이 있으면 그 창을 재사용한다.
+        재사용할 때는 바로 돌아오고, 환경 바꾸기·이동은 뒤에서 한 번에 하나씩 (여러 번 눌러도 마지막 요청만)"""
         want = env_id or self._mv.env_list()["data"]["active"]
         w, mv = self._mv_win, self._mv_app
         if w is not None and mv is not None:
-            try:
-                cur = mv._pending_env or mv._env_id
-                switched = False
-                if want != cur:
-                    r = mv.env_select(want)          # 그 창의 탐색 환경도 바꿈
-                    switched = bool(r.get("ok"))
-                if not module:                       # 그냥 열기: 보던 화면 그대로 앞으로
-                    if switched:
-                        w.evaluate_js("window.mvNavigate(null,null,true); true")
-                    w.restore()
-                    w.on_top = True
-                    w.on_top = False
-                    return {"reused": True}
-                w.evaluate_js(f"window.mvNavigate({json.dumps(module)},{json.dumps(member or None)},{json.dumps(switched)}); true")
-                try:
-                    w.set_title(f"ModViz — {module}" if module else "ModViz")
-                except Exception:
-                    pass
-                try:                                 # 앞으로 가져오기
-                    w.restore()
-                    w.on_top = True
-                    w.on_top = False
-                except Exception:
-                    pass
-                return {"reused": True}
-            except Exception:
-                self._mv_win = self._mv_app = None    # 창이 이미 닫혔으면 새로 연다
+            modviz.bring_to_front(w)                  # 누르자마자 앞으로 (UI 스레드에서, 기다리지 않음)
+            with self._mv_req_lock:
+                self._mv_req = (module, member, want)
+                if not self._mv_busy:
+                    self._mv_busy = True
+                    threading.Thread(target=self._mv_navigate_loop, daemon=True).start()
+            return {"reused": True}
         mv = modviz.App()
         mv._pending_env = None if want == "local" else want
         mv._host = {"name": "Code Tutor", "focus": self._focus_main}   # ModViz 왼쪽 위 'Code Tutor' 버튼 → 이 창을 앞으로
@@ -1678,7 +1741,8 @@ class Api:
             if self._mv_win is w:
                 self._mv_win = self._mv_app = None
             try:
-                mv._backend.close()
+                mv.close_all()
+                self._extra_apps.remove(mv)
             except Exception:
                 pass
         try:
@@ -1687,10 +1751,38 @@ class Api:
             pass
         return {"reused": False}
 
+    def _mv_navigate_loop(self):
+        """열려 있는 ModViz 창: 환경 바꾸기 → 모듈 이동. 처리하는 동안 새 요청이 오면 마지막 것만 이어서"""
+        while True:
+            with self._mv_req_lock:
+                req, self._mv_req = self._mv_req, None
+                if req is None:
+                    self._mv_busy = False
+                    return
+            module, member, want = req
+            w, mv = self._mv_win, self._mv_app
+            if w is None or mv is None:
+                continue
+            try:
+                switched = False
+                if want != (mv._pending_env or mv._env_id):
+                    switched = bool(mv.env_select(want).get("ok"))   # 그 창의 탐색 환경도 바꿈 (전에 쓴 환경이면 프로세스 재사용)
+                if module or switched:
+                    w.evaluate_js(f"window.mvNavigate({json.dumps(module or None)},{json.dumps(member or None)},{json.dumps(switched)}); true")
+                if module:
+                    w.set_title(f"ModViz — {module}")
+            except Exception:  # noqa: BLE001  (창이 닫히는 중 등)
+                pass
+
     def shutdown(self):
-        for b in list(self._probes.values()) + [a._backend for a in self._extra_apps] + [self._mv._backend]:
+        for b in list(self._probes.values()):
             try:
                 b.close()
+            except Exception:
+                pass
+        for a in self._extra_apps + [self._mv]:
+            try:
+                a.close_all()
             except Exception:
                 pass
 

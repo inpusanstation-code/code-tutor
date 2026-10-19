@@ -1401,7 +1401,7 @@ async function peekLib(el,k,t,line){
   const rel=t.startsWith('.'), srcFirst=rel||!!S.doc.github||!!S.doc.path;
   let src=null, r=null;
   if(srcFirst){const s=await A.source_lookup(S.doc.id,t); if(!s.error) src=s}
-  if(!src&&!rel) r=await A.symbol_lookup(t);
+  if(!src&&!rel) r=await A.symbol_lookup(t,S.doc.id);     // 이 파일의 환경(파일 근처 .venv 등)부터
   if(!src&&!srcFirst&&(!r||!r.ok)){const s=await A.source_lookup(S.doc.id,t); if(!s.error) src=s}
   if(!S.peek||S.peek.target!==t) return;
   if(src){peekSrc(el,src);return}
@@ -1814,12 +1814,19 @@ async function send(){
 $('#bSend').onclick=send;
 $('#q').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
 $('#bStop').onclick=()=>S.pending&&A.stop(S.pending.id);
+// 답변 조각은 모으기만 하고 화면은 0.12초에 한 번만 다시 그림 (조각마다 전체 답변을 다시 그리면 긴 답변에서 화면이 막힘)
+let PEND_T=0;
 window.onChunk=(qid,t)=>{
   const P=S.pending; if(!P||P.id!==qid) return; P.answer+=t;
+  if(!PEND_T) PEND_T=setTimeout(pendFlush,120);
+};
+function pendFlush(){
+  PEND_T=0; const P=S.pending; if(!P) return;
   const refs=parseRefs(P.answer); if(refs.length>P.nref){refs.slice(P.nref).forEach(onNewRef);P.nref=refs.length;markRefs(refs)}
   updatePending();
-};
+}
 window.onDone=qa=>{
+  clearTimeout(PEND_T); PEND_T=0;
   S.pending=null; $('#bStop').hidden=true; $('#bSend').disabled=false;
   S.qa.push(qa); S.sel=qa.id; S.replyTo=qa.id; S.focus=null; markFocus();
   renderTree(); renderChat(); renderCtx(); markRefs(parseRefs(qa.answer));
