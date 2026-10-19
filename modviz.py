@@ -163,7 +163,8 @@ class Member:
     in_all: bool = False
     ispkg: bool = False
     static_kind: str = ""
-    inherited_from: str = ""
+    inherited_from: str = ""     # 상속 멤버면 정의된 부모 클래스 이름 (직접 정의면 "")
+    inherited_module: str = ""   #   그 부모 클래스의 모듈 (keras.src.engine.training 같은 내부 모듈일 수 있음)
     sig: str = ""
     summary: str = ""
     import_from: str = ""
@@ -399,6 +400,14 @@ def list_submodules(mod, private=False):
     return out
 
 
+def unwrapped(f):
+    """functools.wraps로 감싼 함수 → 원래 함수 (getsourcelines는 풀어 보는데 getsourcefile은 안 풀어서 파일·줄이 엇갈림)"""
+    try:
+        return inspect.unwrap(f) if f is not None else f
+    except Exception:
+        return f
+
+
 def class_members(cls, private=False, inherited=False, parent: Member | None = None):
     try:
         names = dir(cls) if inherited else list(vars(cls))
@@ -407,8 +416,12 @@ def class_members(cls, private=False, inherited=False, parent: Member | None = N
     mro = getattr(cls, "__mro__", (cls,))
     out = []
     for n in sorted(set(names)):
+        # 정의한 클래스 = MRO에서 처음 나오는 곳 (오버라이드는 가장 가까운 자식 것 하나만)
+        owner = next((b for b in mro if n in getattr(b, "__dict__", {})), cls)
+        if owner is object:                       # object의 멤버는 빼기
+            continue
         if n.startswith("__") and n.endswith("__"):
-            if n not in KEEP_DUNDER:
+            if n not in KEEP_DUNDER or (owner is not cls and n != "__init__"):   # 상속한 내부용 __x__는 빼고 __init__만
                 continue
         elif n.startswith("_") and not private:
             continue
@@ -429,10 +442,10 @@ def class_members(cls, private=False, inherited=False, parent: Member | None = N
             kind = {"function": "method", "module": "data"}.get(k, k)
             if static_kind:
                 kind = "method"
-        owner = next((b for b in mro if n in getattr(b, "__dict__", {})), cls)
         m = Member(n, f"{cls.__module__}.{cls.__qualname__}.{n}", kind, obj,
                    module=cls.__module__, owner_cls=cls, static_kind=static_kind,
-                   inherited_from="" if owner is cls else owner.__qualname__)
+                   inherited_from="" if owner is cls else owner.__qualname__,
+                   inherited_module="" if owner is cls else (owner.__module__ or ""))
         if parent is not None:
             m.import_from = parent.import_from or parent.module
             m.access = f"{parent.access or parent.name}.{n}"
@@ -1812,7 +1825,7 @@ class Core:
         return {"id": m.id, "name": m.name, "qualname": m.qualname, "kind": m.kind,
                 "label": KINDS.get(m.kind, m.kind), "sig": sig, "summary": m.summary,
                 "external": m.external, "in_all": m.in_all, "ispkg": m.ispkg,
-                "static": m.static_kind, "inherited": m.inherited_from,
+                "static": m.static_kind, "inherited": m.inherited_from, "inherited_mod": m.inherited_module,
                 "expandable": expandable}
 
     def _get(self, mid) -> Member:
@@ -1912,7 +1925,13 @@ class Core:
         m = self._get(mid)
         priv, rex, inh = self._opts(opts)
         if m.kind in ("class", "exception"):
-            return [self._node(x) for x in class_members(m.obj, priv, inh, parent=m)]
+            cache = self.__dict__.setdefault("_cls_kids", {})   # 클래스별 멤버 목록 (상속 멤버를 MRO로 모으는 비용을 한 번만)
+            key = (mid, priv, inh)
+            if key not in cache:
+                if len(cache) > 400:
+                    cache.clear()
+                cache[key] = [self._node(x) for x in class_members(m.obj, priv, inh, parent=m)]
+            return cache[key]
         if m.kind == "module":
             try:
                 with quiet():
@@ -2024,6 +2043,7 @@ class Core:
                     pass
             return d
         target = getattr(o, "fget", None) if m.kind == "property" else o
+        target = unwrapped(target)                   # 데코레이터로 감싼 함수(keras compile 등)는 원래 정의 위치로
         d["has_source"] = False
         try:
             d["location"] = {"file": inspect.getsourcefile(target),
@@ -2176,7 +2196,7 @@ class Core:
     def source(self, mid):
         m = self._get(mid)
         o = m.obj
-        target = getattr(o, "fget", o) if m.kind == "property" else o
+        target = unwrapped(getattr(o, "fget", o) if m.kind == "property" else o)
         if m.src is not None and m.src.get("file") and not m.src.get("binary"):     # 소스에서 읽은 항목
             path = m.src["file"]
             all_lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
@@ -3535,6 +3555,7 @@ button.mchip:hover{border-color:var(--accent);color:var(--accent)}
 .tree-col{display:flex;flex-direction:column;border-right:1px solid var(--line);min-height:0;background:var(--panel)}
 .tree-tools{padding:12px 12px 8px}
 .tree-tools .search{margin:0}
+.tn-inh{color:var(--faint);font-size:11px;flex:none}
 #tree{flex:1;overflow-y:auto;overflow-x:hidden;padding:0 6px 20px;outline:0}   /* 가로 스크롤 없이 세로로만 */
 .tg-head{display:flex;align-items:center;gap:7px;width:100%;border:0;background:transparent;padding:10px 8px 6px;color:var(--muted);font-size:12.5px;font-weight:600;text-align:left}
 .tg-head:hover{color:var(--text)}
@@ -3833,7 +3854,7 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
       <div class="toggles" title="표시 범위">
         <label class="tg"><input type="checkbox" id="opt-private"><span>비공개 포함</span></label>
         <label class="tg" title="이 모듈이 다른 모듈에서 가져와 다시 내보이는 이름(re-export)도 보여 줍니다. 예: 패키지 __init__.py의 from .core import Engine → 패키지에서 Engine이 보임. 끄면 이 모듈 파일 안에서 직접 정의한 것만 보입니다. 이런 항목에는 ↗ 표시가 붙습니다."><input type="checkbox" id="opt-reexport" checked><span>가져온 이름 포함</span></label>
-        <label class="tg"><input type="checkbox" id="opt-inherited"><span>상속 멤버</span></label>
+        <label class="tg" title="클래스를 펼칠 때 부모 클래스에서 물려받은 멤버(예: Sequential의 compile·fit)도 보이고 거르기에서도 찾습니다 (기본 켜짐). 끄면 그 클래스 본문에 직접 정의한 멤버만"><input type="checkbox" id="opt-inherited" checked><span>상속 멤버</span></label>
       </div>
       <button class="icon" id="btn-settings" title="설정 (AI · 우클릭 끌기 스크롤)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></button>
       <button class="icon" id="btn-theme" title="밝은/어두운 테마"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg></button>
@@ -3955,7 +3976,7 @@ const KIND = {
 const CATS = ["전체", "서드파티", "표준", "빌트인", "로컬"];
 const S = {
   rows: [], cat: "전체", q: "", mod: null, tab: "overview", sel: null, selNode: null,
-  opts: {private: false, reexport: true, inherited: false},
+  opts: {private: false, reexport: true, inherited: true},    // 상속 멤버는 기본으로 보임 (compile·fit 같은 부모 클래스 메서드)
   history: [], nodes: new Map(), detailCache: new Map(), pydoc: null, cheat: null,
   map: {focus: null, expanded: new Set(), data: null}, inh: {ref: null},
   envs: [], env: "local", mapNav: {hist: [], pos: -1}, inhNav: {hist: [], pos: -1}, parent: new Map(), detHist: ["@module"], detPos: 0,
@@ -4286,20 +4307,20 @@ function renderOverview() {
 /* ── tree ── */
 const CARET = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>';
 const shortSig = n => n.kind === "data" ? n.sig.replace(/^\w+ = /, "= ") : n.kind === "module" ? (n.ispkg ? "패키지" : "") : n.sig;
-function hlName(name) {             // 거르기 글자를 이름 안에서 표시
-  const f = ($("#tfilter").value || "").trim().toLowerCase(); const i = f ? name.toLowerCase().indexOf(f) : -1;
+function hlName(name) {             // 거르기 글자를 이름 안에서 표시 ('keras.la'처럼 점으로 따라가면 마지막 조각)
+  const f = ($("#tfilter").value || "").trim().toLowerCase().split(".").pop(); const i = f ? name.toLowerCase().indexOf(f) : -1;
   return i < 0 ? esc(name) : esc(name.slice(0, i)) + "<mark>" + esc(name.slice(i, i + f.length)) + "</mark>" + esc(name.slice(i + f.length));
 }
 function treeRow(n, depth) {
   const w = document.createElement("div"); w.className = "tn"; w.dataset.id = n.id;
-  const tags = [n.static ? n.static : "", n.inherited ? "← " + n.inherited : ""].filter(Boolean).join(" ");
-  w.innerHTML = `<div class="tn-row${S.sel === n.id ? " sel" : ""}" data-id="${n.id}" style="padding-left:${6 + depth * 16}px"><span class="car${n.expandable ? "" : " none"}">${CARET}</span>${glyph(n.kind)}<span class="tn-name" title="${esc(n.name)}">${hlName(n.name)}</span>${n.external ? '<span class="tn-ext" title="다른 모듈에서 가져와 다시 내보이는 항목 (re-export)">↗</span>' : ""}${tags ? `<span class="tn-ext">${esc(tags)}</span>` : ""}<span class="tn-sig">${esc(shortSig(n))}</span></div><div class="tn-kids"></div>`;
+  const tags = n.static || "";
+  w.innerHTML = `<div class="tn-row${S.sel === n.id ? " sel" : ""}" data-id="${n.id}" style="padding-left:${6 + depth * 16}px"><span class="car${n.expandable ? "" : " none"}">${CARET}</span>${glyph(n.kind)}<span class="tn-name" title="${esc(n.name)}">${hlName(n.name)}</span>${n.external ? '<span class="tn-ext" title="다른 모듈에서 가져와 다시 내보이는 항목 (re-export)">↗</span>' : ""}${tags ? `<span class="tn-ext">${esc(tags)}</span>` : ""}${n.inherited ? `<span class="tn-inh" title="${esc((n.inherited_mod ? n.inherited_mod + "." : "") + n.inherited)}에 정의된 멤버">(${esc(n.inherited)}에서 상속)</span>` : ""}<span class="tn-sig">${esc(shortSig(n))}</span></div><div class="tn-kids"></div>`;
   return w;
 }
 let treeSeq = 0, treeTimer = 0;
 /* 구조 탭 왼쪽 목록 너비 = 지금 보이는 멤버 이름(밝은 글자) 중 가장 긴 것 + 약 2cm. 흐린 글자(시그니처·패키지·classmethod 같은 표시)와
-   묶음 제목은 재지 않는다 — 넘치는 시그니처는 …로 줄어듦. 거르기·접기로 짧아지면 좁아짐. 최소 260px, 최대 화면의 55% */
-const TREE_FIT = {w: 0, raf: 0, SPARE: 76};               // 76px ≈ 2cm
+   묶음 제목은 재지 않는다 — 넘치는 시그니처는 …로 줄어듦. 거르기·접기로 짧아지면 좁아짐(최소 폭까지). 최소 340px(이름이 짧아도 이만큼은), 최대 화면의 55% */
+const TREE_FIT = {w: 0, raf: 0, SPARE: 76, MIN: 340};     // 76px ≈ 2cm, MIN: 이름이 짧아도 확보하는 폭
 function fitTree() {
   cancelAnimationFrame(TREE_FIT.raf);
   TREE_FIT.raf = requestAnimationFrame(() => {
@@ -4312,7 +4333,7 @@ function fitTree() {
       need = Math.max(need, nm.getBoundingClientRect().left - L + nm.scrollWidth);   // 이름 끝 (…로 줄기 전 원래 너비)
     }
     if (!need) return;
-    const w = Math.round(Math.min(Math.max(320, lay.clientWidth * 0.55), Math.max(260, need + TREE_FIT.SPARE)));
+    const w = Math.round(Math.min(Math.max(TREE_FIT.MIN, lay.clientWidth * 0.55), Math.max(TREE_FIT.MIN, need + TREE_FIT.SPARE)));
     if (w !== TREE_FIT.w) { TREE_FIT.w = w; lay.style.setProperty("--tree-w", w + "px"); }
   });
 }
@@ -4322,6 +4343,7 @@ if (document.fonts) document.fonts.ready.then(fitTree);   // 코드 글꼴이 �
 function renderTree() {
   if (!S.mod) return;
   const f = $("#tfilter").value.trim().toLowerCase();
+  if (f.includes(".")) { clearTimeout(treeTimer); drawPath(f); return; }   // 'keras.' → keras를 열어 하위 멤버, 'keras.la' → 그중 la가 든 것
   drawTree(f, null);
   clearTimeout(treeTimer);
   if (!f) return;
@@ -4333,6 +4355,83 @@ function renderTree() {
     if (seq !== treeSeq || $("#tfilter").value.trim().toLowerCase() !== f) return;
     drawTree(f, hits);
   }, 180);
+}
+/* 점으로 따라가며 거르기: 'keras.' → keras 펼쳐 하위 전부, 'keras.layers.De' → keras › layers 안에서 'de'가 든 멤버.
+   앞의 조각은 이름이 정확히 같은 멤버(대소문자 무시), 마지막 조각은 거르기 글자. 지금 모듈 이름으로 시작하면 그 부분은 건너뜀 */
+/* Tab 자동완성: 지금 거르기 결과의 후보(마지막 단계 이름들)를 기억해 두었다가
+   후보가 하나면 그 이름으로, 여럿이면 입력한 글자로 시작하는 후보들의 공통 앞부분까지 채움. 이미 다 채운 이름이 펼칠 수 있으면 Tab 한 번 더 → '.' */
+let TREE_CANDS = {q: "", list: []};
+function setCands(list) { TREE_CANDS = {q: $("#tfilter").value.trim().toLowerCase(), list: list.map(c => ({name: c.name, exp: !!c.expandable}))}; }
+function treeTab(e) {
+  if (e.key !== "Tab" || e.shiftKey || e.ctrlKey || e.altKey || e.isComposing) return;
+  const inp = e.target, raw = inp.value.trim(); if (!raw) return;
+  e.preventDefault();                                      // 거르기 중에는 Tab으로 칸을 벗어나지 않음
+  if (TREE_CANDS.q !== raw.toLowerCase()) { toast("후보를 찾는 중입니다 — 잠시 뒤 다시 Tab"); return; }
+  const cut = raw.lastIndexOf(".") + 1, base = raw.slice(0, cut), seg = raw.slice(cut), low = seg.toLowerCase();
+  const L = TREE_CANDS.list;
+  const exact = L.find(c => c.name.toLowerCase() === low);
+  let to = null;
+  if (exact && (L.length === 1 || !L.some(c => c !== exact && c.name.toLowerCase().startsWith(low)))) {
+    if (exact.exp) to = base + exact.name + ".";          // 다 채운 이름 → 그 안으로
+    else if (exact.name !== seg) to = base + exact.name;
+  } else if (L.length === 1) to = base + L[0].name;        // 하나 남음 (가운데 글자로 걸러졌어도)
+  else {
+    const pre = L.filter(c => c.name.toLowerCase().startsWith(low)).map(c => c.name);
+    if (pre.length === 1) to = base + pre[0];
+    else if (pre.length > 1) {                             // 공통 앞부분까지
+      let k = seg.length;
+      while (k < pre[0].length && pre.every(n => n[k] && n[k].toLowerCase() === pre[0][k].toLowerCase())) k++;
+      if (k > seg.length) to = base + pre[0].slice(0, k);
+    }
+    if (to == null) toast(L.length ? `후보 ${L.length}개 — 더 입력해서 좁혀 주세요` : "후보가 없습니다");
+  }
+  if (to != null && to !== raw) { inp.value = to; inp.dispatchEvent(new Event("input", {bubbles: true})); }
+}
+async function drawPath(f) {
+  const seq = ++treeSeq;
+  const mod = S.mod.name.toLowerCase();
+  if (f.startsWith(mod + ".")) f = f.slice(mod.length + 1);
+  const parts = f.split("."), last = parts.pop();
+  const root = $("#tree"), msg = (box, t, depth) => box.insertAdjacentHTML("beforeend", `<div class="tn-msg" style="padding-left:${22 + depth * 16}px">${t}</div>`);
+  if (!parts.length) { drawTree(last, null); return; }
+  let hit = null;
+  for (const g of S.mod.groups) { const n = g.items.find(x => x.name.toLowerCase() === parts[0]); if (n) { hit = [g, n]; break; } }
+  root.innerHTML = "";
+  if (!hit) { setCands([]); root.innerHTML = `<div class="hint" style="padding:12px">'${esc(parts[0])}' 멤버가 없습니다.</div>`; return; }
+  const ge = document.createElement("div"); ge.className = "tg-group";
+  ge.innerHTML = `<button class="tg-head"><span class="car">${CARET.replace('width="10"', 'width="9"')}</span>${glyph(hit[0].kind)}${esc(hit[0].label)}</button><div class="tg-body"></div>`;
+  root.appendChild(ge);
+  let cur = treeRow(hit[1], 0), depth = 1;
+  ge.querySelector(".tg-body").appendChild(cur);
+  const kidsOf = async tn => {                              // 펼쳐서 자식 노드 받기 (구조 탭 ▸와 같은 호출)
+    const n = S.nodes.get(tn.dataset.id) || hit[1];
+    if (!n.expandable) return null;
+    const items = await busy(call("children", tn.dataset.id, S.opts));
+    if (seq !== treeSeq) return undefined;
+    items.forEach(c => { if (!c.note) { S.nodes.set(c.id, c); S.parent.set(c.id, tn.dataset.id); } });
+    return items.filter(c => !c.note);
+  };
+  const openWith = (tn, rows) => {                          // 일부만 펼친 상태 (▸를 다시 누르면 전체로)
+    tn.classList.add("open"); tn.dataset.partial = "1"; delete tn.dataset.loaded;
+    const kids = tn.querySelector(".tn-kids"); kids.innerHTML = ""; rows.forEach(r => kids.appendChild(r)); return kids;
+  };
+  try {
+    for (const seg of parts.slice(1)) {
+      const items = await kidsOf(cur); if (items === undefined) return;
+      const next = items && items.find(c => c.name.toLowerCase() === seg);
+      if (!next) { setCands([]); msg(openWith(cur, []), `'${esc(seg)}' 멤버가 없습니다`, depth); return; }
+      const row = treeRow(next, depth); openWith(cur, [row]); cur = row; depth++;
+    }
+    const items = await kidsOf(cur); if (items === undefined) return;
+    if (items === null) { setCands([]); msg(openWith(cur, []), "하위 멤버가 없는 항목입니다", depth); return; }
+    const shown = items.filter(c => c.name.toLowerCase().includes(last))
+      .sort((a, b) => (b.name.toLowerCase().startsWith(last) - a.name.toLowerCase().startsWith(last)));   // 그 글자로 시작하는 것 먼저
+    const kids = openWith(cur, shown.map(c => treeRow(c, depth)));
+    setCands(shown);
+    if (!shown.length) msg(kids, last ? `'${esc(last)}'가 든 하위 멤버가 없습니다` : "공개 멤버가 없습니다", depth);
+  } catch (e) {
+    if (seq === treeSeq) msg(openWith(cur, []), `불러오지 못했습니다: ${esc(e.message)}`, depth);
+  }
 }
 function addHits(tn, hits, depth) {     // 일치한 자식만 펼쳐서 보여줌 (다시 펼치면 전체 목록)
   const id = tn.dataset.id, kids = tn.querySelector(".tn-kids");
@@ -4347,6 +4446,7 @@ function addHits(tn, hits, depth) {     // 일치한 자식만 펼쳐서 보여�
 function drawTree(f, hits) {
   const root = $("#tree"); root.innerHTML = "";
   $("#tree-scope").innerHTML = `${glyph("module")}<button class="linkbtn" data-modcard title="모듈 전체 정보 보기">${esc(S.mod.name)}</button><span class="spacer"></span>${S.mod.parent ? `<button class="btn sm ghost" data-open="${esc(S.mod.parent)}" title="${esc(S.mod.parent)} 패키지 열기">▲ 상위 패키지</button>` : ""}<button class="btn sm ghost" data-collapse title="펼친 항목 모두 접기">모두 접기</button>`;
+  setCands(f ? S.mod.groups.flatMap(g => g.items.filter(n => n.name.toLowerCase().includes(f))) : []);
   for (const g of S.mod.groups) {
     const items = f ? g.items.filter(n => n.name.toLowerCase().includes(f) || (hits && hits[n.id])) : g.items;
     if (!items.length) continue;
@@ -4530,7 +4630,7 @@ function renderDetail(d) {
   if (d.static) flags.push(d.static);
   if (d.external) flags.push("다른 모듈에서 가져옴");
   if (d.in_all) flags.push("__all__ 공개 API");
-  if (d.inherited) flags.push("상속: " + d.inherited);
+  if (d.inherited) flags.push(d.inherited + "에서 상속");
   if (d.writable === false) flags.push("읽기 전용");
   const isCls = d.kind === "class" || d.kind === "exception";
   let h = `<article class="det"><header class="det-head">${glyph(d.kind, "lg")}<div class="det-title"><h2>${esc(d.name)}</h2>
@@ -4538,6 +4638,7 @@ function renderDetail(d) {
     <div class="qual">${esc(d.qualname)}${d.location ? ` · ${esc(shortPath(d.location.file))}:${d.location.line}` : ""}</div></div></header>
   <div class="det-actions">
     ${d.kind === "module" && !d.no_open ? `<button class="btn primary sm" data-open="${esc(d.qualname)}">이 모듈 열기</button>` : ""}
+    ${d.inherited && d.inherited_mod ? `<button class="btn sm" data-open="${esc(d.inherited_mod)}" data-mem="${esc(d.inherited)}" title="${esc(d.inherited_mod)}.${esc(d.inherited)} — 이 멤버가 실제로 정의된 부모 클래스로 이동 (공개 API에 없는 내부 클래스여도)">▲ ${esc(d.inherited)} 클래스로</button>` : ""}
     ${d.has_source ? `<button class="btn sm" data-source="${d.id}">소스 보기</button>` : ""}
     ${isCls ? `<button class="btn sm" data-classmap="${d.id}">클래스 맵</button><button class="btn sm" data-inherit="${d.id}">상속도</button>` : ""}
     ${d.owner ? `<button class="btn sm" data-inherit="${d.owner.id}">${esc(d.owner.name)} 상속도</button>` : ""}
@@ -4948,7 +5049,7 @@ function inhClick(e, dbl) {
   const c = S.inh.classes.get(g.dataset.cid); if (!c) return;
   if (dbl) { loadInherit(c.id); return; }
   S.inh.sel = c.id; $$("#inhvp .mn.sel").forEach(x => x.classList.remove("sel")); g.classList.add("sel");
-  infoCard($("#inhinfo"), {kind: c.kind, name: c.name, qualname: `${c.module}.${c.name}`, summary: c.summary, label: KIND[c.kind].l}, `<button class="btn sm" data-inherit="${c.id}">이 클래스 기준으로 보기</button>${c.module !== S.mod.name ? `<button class="btn sm" data-open="${esc(c.module)}">${esc(c.module)} 열기</button>` : ""}`);
+  infoCard($("#inhinfo"), {kind: c.kind, name: c.name, qualname: `${c.module}.${c.name}`, summary: c.summary, label: KIND[c.kind].l}, `<button class="btn sm" data-inherit="${c.id}">이 클래스 기준으로 보기</button>${c.module !== S.mod.name ? `<button class="btn sm" data-open="${esc(c.module)}" data-mem="${esc(c.name)}" title="${esc(c.module)}.${esc(c.name)} (내부 클래스여도 열 수 있음)">이 클래스 열기</button>` : ""}`);
 }
 
 /* ── cheatsheet / docs ── */
@@ -5601,6 +5702,7 @@ function wire() {
   document.addEventListener("click", () => toggleEnvMenu(false));
   $("#ai-open-settings").onclick = () => openSettings(S.ai.pid);
   $("#tfilter").addEventListener("input", renderTree);
+  $("#tfilter").addEventListener("keydown", treeTab);
   $("#pane-tree").addEventListener("mouseup", e => { if (e.button === 3) { e.preventDefault(); goDet(-1); } else if (e.button === 4) { e.preventDefault(); goDet(1); } });
 
   $("#tree").addEventListener("click", e => {
@@ -5642,7 +5744,7 @@ function wire() {
     const t = e.target.closest("[data-open],[data-reveal],[data-source],[data-inherit],[data-classmap],[data-ai],[data-copy],[data-copytext],[data-detail],[data-jump],[data-settings],[data-atabx],[data-atab],[data-ahist],[data-qadel],[data-pid],[data-t]");
     if (!t) return;
     const ds = t.dataset;
-    if (ds.open !== undefined) { closeModal(); openModule(ds.open); }
+    if (ds.open !== undefined) { closeModal(); ds.mem ? openModuleMember(ds.open, ds.mem) : openModule(ds.open); }   // data-mem: 그 모듈의 멤버(클래스)까지
     else if (ds.reveal) reveal(ds.reveal);
     else if (ds.source) showSource(ds.source);
     else if (ds.inherit) loadInherit(ds.inherit);
