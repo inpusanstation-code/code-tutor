@@ -3531,11 +3531,11 @@ button.mchip:hover{border-color:var(--accent);color:var(--accent)}
 .t-k{color:var(--t-k)} .t-s{color:var(--t-s)} .t-n{color:var(--t-n)} .t-c{color:var(--t-c);font-style:italic} .t-f{color:var(--t-f);font-weight:600} .t-b{color:var(--t-b)} .t-d{color:var(--t-d)} .t-pr{color:var(--t-pr);user-select:none} .t-call{color:var(--t-call)}
 
 /* ── structure tree ── */
-.tree-layout{display:grid;grid-template-columns:minmax(300px,400px) minmax(0,1fr);height:100%}
+.tree-layout{display:grid;grid-template-columns:var(--tree-w,340px) minmax(0,1fr);height:100%}   /* --tree-w: 가장 긴 멤버 이름에 맞춤 (fitTree) */
 .tree-col{display:flex;flex-direction:column;border-right:1px solid var(--line);min-height:0;background:var(--panel)}
 .tree-tools{padding:12px 12px 8px}
 .tree-tools .search{margin:0}
-#tree{flex:1;overflow:auto;padding:0 6px 20px;outline:0}
+#tree{flex:1;overflow-y:auto;overflow-x:hidden;padding:0 6px 20px;outline:0}   /* 가로 스크롤 없이 세로로만 */
 .tg-head{display:flex;align-items:center;gap:7px;width:100%;border:0;background:transparent;padding:10px 8px 6px;color:var(--muted);font-size:12.5px;font-weight:600;text-align:left}
 .tg-head:hover{color:var(--text)}
 .tg-head .cnt{margin-left:auto;font-weight:500;color:var(--faint);font-variant-numeric:tabular-nums}
@@ -3549,9 +3549,9 @@ button.mchip:hover{border-color:var(--accent);color:var(--accent)}
 .tn-row .car:hover{background:var(--line);color:var(--text)}
 .tn-row .car.none{visibility:hidden}
 .tn.open > .tn-row .car{transform:rotate(90deg)}
-.tn-name{font-family:var(--font-mono);font-size:13px;flex:none}
+.tn-name{font-family:var(--font-mono);font-size:13px;flex:none;max-width:calc(var(--tree-w,340px) - 80px);overflow:hidden;text-overflow:ellipsis}   /* 이름은 줄지 않음 — 상한(화면 55%)을 넘는 아주 긴 이름만 … */
 .tn-name mark{background:rgba(255,200,60,.35);color:inherit;border-radius:2px;padding:0 1px}
-.tn-sig{font-family:var(--font-mono);font-size:11.5px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;min-width:0}
+.tn-sig{font-family:var(--font-mono);font-size:11.5px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}   /* 남는 자리만 시그니처 */
 .tn-ext{color:var(--faint);font-size:11px;flex:none}
 .tn-kids{display:none}
 .tn.open > .tn-kids{display:block}
@@ -4175,6 +4175,7 @@ function setTab(t) {
   S.tab = t;
   $$(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
   $$(".pane").forEach(p => p.classList.toggle("on", p.id === "pane-" + t));
+  if (t === "tree") fitTree();                             // 안 보일 때 그려 둔 목록은 보일 때 너비를 잼
   if (!S.mod) return;
   if (t === "map" && !S.map.data) loadMap(null);
   if (t === "map" && S.map.data && !S.map.fitted) { S.map.pz.fit(); S.map.fitted = true; }
@@ -4292,10 +4293,32 @@ function hlName(name) {             // 거르기 글자를 이름 안에서 표�
 function treeRow(n, depth) {
   const w = document.createElement("div"); w.className = "tn"; w.dataset.id = n.id;
   const tags = [n.static ? n.static : "", n.inherited ? "← " + n.inherited : ""].filter(Boolean).join(" ");
-  w.innerHTML = `<div class="tn-row${S.sel === n.id ? " sel" : ""}" data-id="${n.id}" style="padding-left:${6 + depth * 16}px"><span class="car${n.expandable ? "" : " none"}">${CARET}</span>${glyph(n.kind)}<span class="tn-name">${hlName(n.name)}</span>${n.external ? '<span class="tn-ext" title="다른 모듈에서 가져와 다시 내보이는 항목 (re-export)">↗</span>' : ""}${tags ? `<span class="tn-ext">${esc(tags)}</span>` : ""}<span class="tn-sig">${esc(shortSig(n))}</span></div><div class="tn-kids"></div>`;
+  w.innerHTML = `<div class="tn-row${S.sel === n.id ? " sel" : ""}" data-id="${n.id}" style="padding-left:${6 + depth * 16}px"><span class="car${n.expandable ? "" : " none"}">${CARET}</span>${glyph(n.kind)}<span class="tn-name" title="${esc(n.name)}">${hlName(n.name)}</span>${n.external ? '<span class="tn-ext" title="다른 모듈에서 가져와 다시 내보이는 항목 (re-export)">↗</span>' : ""}${tags ? `<span class="tn-ext">${esc(tags)}</span>` : ""}<span class="tn-sig">${esc(shortSig(n))}</span></div><div class="tn-kids"></div>`;
   return w;
 }
 let treeSeq = 0, treeTimer = 0;
+/* 구조 탭 왼쪽 목록 너비 = 지금 보이는 멤버 이름(밝은 글자) 중 가장 긴 것 + 약 2cm. 흐린 글자(시그니처·패키지·classmethod 같은 표시)와
+   묶음 제목은 재지 않는다 — 넘치는 시그니처는 …로 줄어듦. 거르기·접기로 짧아지면 좁아짐. 최소 260px, 최대 화면의 55% */
+const TREE_FIT = {w: 0, raf: 0, SPARE: 76};               // 76px ≈ 2cm
+function fitTree() {
+  cancelAnimationFrame(TREE_FIT.raf);
+  TREE_FIT.raf = requestAnimationFrame(() => {
+    const tree = $("#tree"), lay = $("#pane-tree .tree-layout");
+    if (!tree || !lay || !tree.offsetParent) return;        // 구조 탭이 안 보이면 탭을 열 때 다시
+    const L = tree.getBoundingClientRect().left;
+    let need = 0;
+    for (const nm of tree.querySelectorAll(".tn-row .tn-name")) {
+      if (!nm.offsetParent) continue;                        // 접힌 항목 안쪽
+      need = Math.max(need, nm.getBoundingClientRect().left - L + nm.scrollWidth);   // 이름 끝 (…로 줄기 전 원래 너비)
+    }
+    if (!need) return;
+    const w = Math.round(Math.min(Math.max(320, lay.clientWidth * 0.55), Math.max(260, need + TREE_FIT.SPARE)));
+    if (w !== TREE_FIT.w) { TREE_FIT.w = w; lay.style.setProperty("--tree-w", w + "px"); }
+  });
+}
+new MutationObserver(fitTree).observe(document.getElementById("tree"), {childList: true, subtree: true, attributes: true, attributeFilter: ["class"]});
+addEventListener("resize", fitTree);
+if (document.fonts) document.fonts.ready.then(fitTree);   // 코드 글꼴이 늦게 오면 이름 너비가 바뀜
 function renderTree() {
   if (!S.mod) return;
   const f = $("#tfilter").value.trim().toLowerCase();
