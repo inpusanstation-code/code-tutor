@@ -1420,6 +1420,7 @@ async function peekLib(el,k,t,line){
     ${d.doc&&d.doc.trim()!==d.summary?`<details><summary>설명 전체</summary><pre>${esc(d.doc)}</pre></details>`:''}
     <div class="pk-loc">${loc}</div>
     <div class="pk-env">탐색 환경: ${esc(d.env?d.env.name:'Code Tutor 앱 환경')} · Python ${esc(d.python)} · <span title="${esc(d.executable)}">${esc(d.executable)}</span></div>
+    ${d.via?`<div class="pk-note"><b>${esc(d.via.func.split('.').pop())}</b>는 함수라서, 그 함수가 돌려주는 <b>${esc(d.via.public||d.via.type)}</b>에서 찾았습니다 (문서의 반환 설명 기준)</div>`:''}
     ${d.fallback_from?`<div class="pk-note">현재 탐색 환경 <b>${esc(d.fallback_from)}</b>에는 없어서 <b>${esc(d.env.name)}</b>에서 찾았습니다.</div>`:''}`;
   $('#peek').insertAdjacentHTML('beforeend',`<div class="pk-f">${d.location?'<button class="pri" data-pk="src">소스 열기</button>':''}<button data-pk="mv">ModViz에서 탐색</button><button data-pk="ai">AI에게 묻기</button>${d.fallback_from?'<button data-pk="useenv">이 환경을 기본으로</button>':''}</div>`);
   placePeek(el);

@@ -47,6 +47,38 @@ class PoolTest(unittest.TestCase):
             p.wait(timeout=10)                             # 정말 끝남
 
 
+class ReturnTypeTest(unittest.TestCase):
+    """x = MobileNetV2(...) 처럼 대문자 이름이 '객체를 돌려주는 함수'일 때 x.layers → 반환 타입(keras.Model)의 멤버로"""
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        (self.tmp / "fakelib.py").write_text(
+            'class Model:\n    """모델"""\n    @property\n    def layers(self):\n        """층 목록"""\n        return []\n\n'
+            'def MakeNet(size=3):\n    """망을 만든다.\n\n    Returns:\n      A `fakelib.Model` instance.\n    """\n    return Model()\n\n'
+            'def numpy_style():\n    """배열\n\n    Returns\n    -------\n    out : Model\n        결과\n    """\n\n'
+            'def sphinx_style():\n    """:rtype: fakelib.Model"""\n\n'
+            'def nothing():\n    """설명만"""\n', encoding="utf-8")
+        sys.path.insert(0, str(self.tmp))
+
+    def tearDown(self):
+        sys.path.remove(str(self.tmp))
+        sys.modules.pop("fakelib", None)
+
+    def test_doc_return_types(self):
+        import fakelib
+        for f in (fakelib.MakeNet, fakelib.numpy_style, fakelib.sphinx_style):
+            self.assertIs(modviz.return_type(f), fakelib.Model, f.__name__)
+        self.assertIsNone(modviz.return_type(fakelib.nothing))
+
+    def test_lookup_through_return_type(self):
+        d = modviz.Core().lookup("fakelib.MakeNet.layers")
+        self.assertEqual((d["kind"], d["member"]), ("property", "Model.layers"))
+        self.assertEqual(d["via"]["func"], "fakelib.MakeNet")
+        self.assertEqual(d["via"]["public"], "fakelib.Model")
+        with self.assertRaises(ValueError) as e:
+            modviz.Core().lookup("fakelib.nothing.layers")
+        self.assertIn("함수라서", str(e.exception))
+
+
 class EnvHasTest(unittest.TestCase):
     def test_env_has(self):
         import app

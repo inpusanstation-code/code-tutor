@@ -37,6 +37,7 @@ import re
 import reprlib
 import subprocess
 import sys
+import tempfile
 import sysconfig
 import textwrap
 import threading
@@ -1417,6 +1418,129 @@ def _hist_find(h, hid):
     return next((e for e in h if e.get("id") == hid), None)
 
 
+# ════════════════════════════════════════════════════════════════════
+#  실습 모드: 고른 멤버로 직접 코드를 짜 보며 배우기 — AI는 가이드(무엇을·왜)와 코드 읽어 주기(Ctrl+/)만, 정답 코드는 쓰지 않음
+#  ~/.modviz/practice.json  {멤버 경로: {code, brief, ctx, guides:[{at,text,code}], level, ts}}
+# ════════════════════════════════════════════════════════════════════
+PRACTICE_MAX = 100             # 기억할 실습(멤버) 수 — 넘으면 오래 안 연 것부터
+PRACTICE_CODE_MAX = 200_000    # 실습 코드 한 개 최대 글자
+_PRACTICE_LOCK = threading.RLock()
+PRACTICE_LEVELS = {"beginner": "입문 — 함수·클래스 정도만 아는 학생. 용어는 처음 나올 때 풀어서, 한 번에 한 가지씩",
+                   "intermediate": "중급 — 파이썬에 익숙한 개발자. 문법 설명은 빼고 설계·연계·함정 중심으로"}
+
+PRACTICE_BRIEF = """너는 학생이 `{title}`을(를) 직접 코드로 써 보며 익히도록 돕는 코딩 코치다.
+위 소스 맥락(시그니처·docstring·소스)을 근거로 쓰고, 맥락에 없는 내용은 추측이라고 밝힌다. 학생 수준: {level}
+아래 제목을 그대로(## 제목) 이 순서로 쓴다.
+
+## 이걸로 무엇을 만들 수 있나
+이 멤버로 만들 수 있는 결과물 2~3가지와, 실행하면 나오는 결과(출력 예시).
+
+## 현업에서는 이렇게 쓴다
+실제 업무·프로젝트에서 자주 쓰는 방식 2~3가지와 그렇게 쓰는 이유.
+
+## 인자: 어떤 타입을 넣어야 하나
+표(매개변수 | 넣을 타입 | 예시 값 | 왜 그 타입인가). 잘못된 타입·값을 넣으면 무슨 일이 나는지.
+
+## 반환값: 무엇이 돌아오나
+반환 타입과 그 이유, 받은 값을 다음 코드에서 어떻게 이어서 쓰는지.
+
+## 반복문·조건문은 이렇게
+이 멤버를 쓸 때 반복문·조건문을 어디에, 왜, 어떤 모양으로 두면 좋은지 — 짧은 코드 조각과 함께.
+
+## 함께 쓰는 함수
+앞뒤로 같이 쓰는 함수·메서드와 연결 순서 (예: A로 준비 → 이 멤버 → B로 결과 처리)와 짧은 예시.
+
+## 자주 나는 오류와 버그
+오류 이름과 메시지 예, 어디서 왜 나는지, 고치는 법. 오류는 안 나지만 결과가 틀리는 버그도.
+
+## 실습 과제
+학생이 직접 짤 과제 하나를 단계 3~5개로 (단계마다 무엇을, 왜). 정답 코드는 쓰지 않는다.
+
+## 시작 코드
+```python 블록 하나만: 필요한 import, 함수·변수 틀, 단계마다 `# TODO 1: …` 주석. TODO 자리는 pass나 빈 값으로 두어 그대로 실행해도 오류가 나지 않게. 20~40줄.
+"""
+
+PRACTICE_GUIDE = """너는 학생 옆에서 코드를 읽어 주는 코딩 코치다. 학생은 `{title}`을(를) 익히려고 아래 과제를 직접 짜는 중이다.
+정답 전체 코드를 써 주지 말고, 학생이 다음 한 걸음을 스스로 쓰게 이끈다. 줄을 가리킬 때는 L12처럼 쓴다. 학생 수준: {level}
+
+[과제]
+{task}
+
+[학생 코드 — 줄 번호 붙음, 커서는 L{cursor}]
+{code}
+
+[마지막 실행 결과]
+{run}
+
+아래 제목을 그대로(## 제목) 이 순서로, 짧고 구체적으로 쓴다.
+## 지금 상태
+지금 코드가 하는 일과 과제 중 어디까지 왔는지 (✅ 된 단계 / ⬜ 남은 단계).
+## 다음에 할 일
+바로 다음에 쓸 것 1~2가지와 왜 필요한지. 필요하면 3줄 이하의 힌트 조각만.
+## 부족하거나 틀린 부분
+인자 타입·반환값·반복문·조건문·함께 쓰는 함수 관점에서 고칠 곳과 이유 (줄 번호). 없으면 '없음'.
+## 오류·버그
+실행 결과에 오류가 있으면: 무슨 오류인지, 어느 줄에서 왜 났는지, 어떻게 고치는지. 오류가 없거나 실행 전이면 실행하면 날 수 있는 버그를 미리 짚는다.
+## 스스로 확인해 보기
+학생이 실행해서 확인할 것 하나.
+"""
+
+# 실행 전에 알릴 코드 (파일 삭제·프로그램 실행·네트워크·장비 통신 등) — 실제로 실행되므로
+PRACTICE_RISKS = [
+    (r"\b(os\.(remove|unlink|rmdir|removedirs|rename|replace)|shutil\.(rmtree|move|copy\w*))\s*\(", "파일·폴더를 지우거나 옮깁니다"),
+    (r"\.(unlink|rmdir|write_text|write_bytes)\s*\(", "파일을 지우거나 덮어씁니다"),
+    (r"open\s*\([^)]*['\"][wax]b?\+?['\"]", "파일을 새로 쓰거나 덮어씁니다"),
+    (r"\b(subprocess\.|os\.system|os\.popen|os\.exec\w*|os\.spawn\w*)", "다른 프로그램을 실행합니다"),
+    (r"\b(socket\.|requests\.(post|put|delete|patch)|urllib\.request\.urlopen|smtplib|ftplib|paramiko)", "네트워크로 보내거나 받습니다"),
+    (r"\b(pymcprotocol|pymodbus|serial\.Serial|snap7|opcua|pyads)", "장비(PLC·시리얼)와 통신합니다"),
+]
+
+
+def _practice_file():
+    return CONFIG_DIR / "practice.json"
+
+
+def practice_all():
+    try:
+        d = json.loads(_practice_file().read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def practice_edit(fn):
+    with _PRACTICE_LOCK:
+        d = practice_all()
+        r = fn(d)
+        if len(d) > PRACTICE_MAX:
+            for k in sorted(d, key=lambda k: d[k].get("ts", 0))[:len(d) - PRACTICE_MAX]:
+                d.pop(k, None)
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = _practice_file().with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, _practice_file())
+        return r
+
+
+def practice_task(brief):
+    """실습 가이드에서 '## 실습 과제' 부분만 (Ctrl+/ 가이드에 넘길 과제)"""
+    m = re.search(r"^##\s*실습 과제\s*\n(.*?)(?=^##\s|\Z)", brief or "", re.S | re.M)
+    return (m.group(1).strip() if m else (brief or "").strip())[:3000] or "(아직 과제가 없음 — 학생이 이 멤버를 자유롭게 써 보는 중)"
+
+
+def practice_risks(code):
+    out = []
+    for i, line in enumerate((code or "").split("\n"), 1):
+        if line.lstrip().startswith("#"):
+            continue
+        for pat, why in PRACTICE_RISKS:
+            if re.search(pat, line):
+                out.append(f"L{i}: {why} — {line.strip()[:80]}")
+                break
+    return out[:20]
+
+
+
 def _hist_summary(e):
     d = {k: e.get(k) for k in HIST_SUMMARY}
     d["nqa"] = len(e.get("qa") or [])
@@ -1751,6 +1875,31 @@ def _resolve_dotted(d):
     return o
 
 
+def doc_return_type(fn):
+    """docstring의 반환 설명에서 클래스 찾기 — Google('Returns:\n  A `keras.Model` instance.'), NumPy('Returns\n---\nout : ndarray'),
+    Sphinx(':rtype: pandas.DataFrame'). 백틱 안 이름 → 'x : 타입' → 점이 든 이름·대문자로 시작하는 이름 순으로, 실제 클래스로 풀리는 첫 것"""
+    doc = inspect.getdoc(fn) or ""
+    m = re.search(r"^:r(?:eturn)?type:\s*(.+)$", doc, re.M)
+    sec = m.group(1) if m else ""
+    if not sec:
+        m = re.search(r"^(?:Returns?|Yields?)\s*:?\s*\n(?:\s*-{3,}\s*\n)?(.*?)(?:\n\s*\n|\n\S[^\n]*:\s*\n|\Z)", doc, re.S | re.M)
+        sec = m.group(1) if m else ""
+    if not sec:
+        return None
+    cands = re.findall(r"`+~?([\w.]+)`+", sec)
+    cands += re.findall(r"^\s*\w+\s*:\s*([\w.]+)", sec, re.M)
+    cands += re.findall(r"\b([A-Za-z_][\w]*\.[\w.]*[A-Za-z_]\w*|[A-Z][A-Za-z0-9_]+)\b", sec)
+    home = sys.modules.get(getattr(fn, "__module__", "") or "")
+    for c in dict.fromkeys(cands):
+        try:
+            t = _resolve_dotted(c) if "." in c else getattr(home, c, None) or getattr(importlib.import_module("builtins"), c, None)
+        except Exception:
+            t = None
+        if isinstance(t, type) and t is not type(None):
+            return t
+    return None
+
+
 def return_type(fn):
     """호출 결과의 타입: 클래스면 그 클래스, 함수면 반환 타입 표기 → 알려진 표."""
     if isinstance(fn, type):
@@ -1777,7 +1926,7 @@ def return_type(fn):
         except Exception:
             ann = None
     if ann is None or ann is inspect.Signature.empty:
-        return None
+        return doc_return_type(fn)                      # 표기가 없으면 docstring의 Returns 부분
     args = [a for a in getattr(ann, "__args__", ()) or () if a is not type(None)]
     if getattr(ann, "__origin__", None) is not None and args and not isinstance(ann.__origin__, type):
         ann = args[0]                                   # Optional[X] / Union[X, None] → X
@@ -2128,13 +2277,21 @@ class Core:
         if mod is None:
             raise ValueError(f"'{dotted}'을(를) 이 환경에서 찾지 못했습니다 — 설치되지 않았거나 import에 실패했습니다.\n{err}")
         obj = mod
+        via = None
         for k, a in enumerate(rest):
             call = a.endswith("()")
             name = a[:-2] if call else a
             try:
                 obj = getattr(obj, name)
             except AttributeError:
-                raise ValueError(f"'{'.'.join([modname] + rest[:k])}'에 '{name}'이(가) 없습니다.") from None
+                # x = MobileNetV2(...) 처럼 대문자 이름이 사실 '객체를 만들어 돌려주는 함수'면 → 그 함수가 돌려주는 타입에서 찾기
+                rt = return_type(obj) if callable(obj) and not isinstance(obj, type) and not inspect.ismodule(obj) else None
+                if rt is None or not hasattr(rt, name):
+                    raise ValueError(f"'{'.'.join([modname] + rest[:k])}'에 '{name}'이(가) 없습니다."
+                                     + (f"\n'{'.'.join([modname] + rest[:k])}'은(는) 함수라서, 그 결과에 '{name}'이 있는지는 실행해 봐야 알 수 있습니다." if callable(obj) and not isinstance(obj, type) else "")) from None
+                via = {"func": ".".join([modname] + rest[:k]), "type": f"{rt.__module__}.{rt.__qualname__}",
+                       "public": next((f"{top}.{rt.__qualname__}" for top in [modname.split(".")[0]] if getattr(sys.modules.get(top), rt.__qualname__, None) is rt), "")}
+                obj = getattr(rt, name)
             if call:  # 'sqlite3.connect()' — 그 호출이 돌려주는 값의 타입으로 이동
                 rt = return_type(obj)
                 if rt is None:
@@ -2142,7 +2299,7 @@ class Core:
                                      f"(반환 타입 표기가 없는 함수). '{name}' 자체를 확인해 보세요.")
                 obj = rt
         kind = classify(obj)
-        target = getattr(obj, "fget", obj) if kind == "property" else obj
+        target = unwrapped(getattr(obj, "fget", obj) if kind == "property" else obj)   # 데코레이터로 감싼 함수는 원래 정의 위치로
         doc = safe_doc(target) if kind != "data" else safe_doc(type(obj))
         loc = None
         try:
@@ -2176,7 +2333,7 @@ class Core:
         except Exception:
             pass
         member = ".".join(rest)
-        if "()" in dotted:  # 호출 결과를 거친 경로 → ModViz에서 열 수 있는 실제 위치(모듈 + 클래스.멤버)로
+        if "()" in dotted or via:  # 호출 결과를 거친 경로 → ModViz에서 열 수 있는 실제 위치(모듈 + 클래스.멤버)로
             oc = getattr(target, "__objclass__", None)
             rm = getattr(oc, "__module__", None) or getattr(target, "__module__", None)
             qn = getattr(target, "__qualname__", None)
@@ -2191,6 +2348,7 @@ class Core:
             "summary": first_line(doc), "doc": doc[:4000], "location": loc,
             "defined_in": defined_in or modname, "version": version,
             "builtin": modname == "builtins", "python": platform.python_version(), "executable": sys.executable,
+            "via": via,      # 함수의 반환 타입을 거쳐 찾았으면 {func, type, public}
         }
 
     def source(self, mid):
@@ -2823,7 +2981,8 @@ class App:
         self._window = None
         self._env_id = "local"
         self._backend = local_backend()
-        self._pool = collections.OrderedDict([("local", self._backend)])   # 환경 id → 분석 프로세스 (최근 것 POOL_MAX개)
+        self._pool = collections.OrderedDict([("local", self._backend)])
+        self._act_lock = threading.RLock()   # 환경 켜기는 한 번에 하나씩 (_activate)   # 환경 id → 분석 프로세스 (최근 것 POOL_MAX개)
         self._pending_env = self._cfg.get("active_env") or None
         atexit.register(self.close_all)
 
@@ -2855,7 +3014,15 @@ class App:
         return next((e for e in self._envs() if e["id"] == eid), None)
 
     def _activate(self, eid):
+        # 동시에 두 곳에서 환경을 켜면(파일 열 때 자동 연결 + 바로 이름 조회 등) 같은 환경 프로세스를 두 개 띄우고
+        # 하나를 끄면서 그걸 쓰던 조회가 '분석 프로세스가 종료됐습니다'로 실패 → 한 번에 하나씩, 뒤에 온 쪽은 먼저 띄운 것을 재사용
+        with self._act_lock:
+            return self._activate_locked(eid)
+
+    def _activate_locked(self, eid):
         eid = "local" if eid in (None, "", "local") else eid
+        if eid == self._env_id and self._backend is self._pool.get(eid):
+            return
         new = self._pool.get(eid)                # 전에 쓴 환경이면 그 프로세스를 그대로 (import·목록을 다시 하지 않음)
         if eid != "local":
             env = self._env_by_id(eid)
@@ -2894,14 +3061,16 @@ class App:
                 pass
 
     def _call(self, method, *args):
-        if self._pending_env:
-            eid, self._pending_env = self._pending_env, None
-            try:
-                self._activate(eid)
-            except Exception as e:
-                self._cfg["active_env"] = None
-                self._startup_warning = f"저장된 가상환경을 시작하지 못해 기본 파이썬으로 열었습니다.\n{e}"
-        return self._backend.call(method, list(args))
+        with self._act_lock:     # 환경을 켜는 중이면(저장된 환경·env_select) 다 켜질 때까지 기다렸다가 새 프로세스를 씀 — 분석 호출 자체는 잠그지 않음
+            if self._pending_env:
+                eid, self._pending_env = self._pending_env, None
+                try:
+                    self._activate(eid)
+                except Exception as e:
+                    self._cfg["active_env"] = None
+                    self._startup_warning = f"저장된 가상환경을 시작하지 못해 기본 파이썬으로 열었습니다.\n{e}"
+            backend = self._backend
+        return backend.call(method, list(args))
 
     @_wrap
     def env_list(self):
@@ -3258,6 +3427,106 @@ class App:
         threading.Thread(target=run, daemon=True).start()
         return jid
 
+    # ── 실습 모드 ───────────────────────────────────────────────
+    @_wrap
+    def practice_load(self, key):
+        e = practice_all().get(key)
+        if e:
+            practice_edit(lambda d: d.get(key, {}).__setitem__("ts", time.time()))
+        return {k: v for k, v in (e or {}).items() if k != "ctx"}
+
+    @_wrap
+    def practice_save(self, key, code):
+        if not key:
+            return False
+        code = (code or "")[:PRACTICE_CODE_MAX]
+        practice_edit(lambda d: d.setdefault(key, {"key": key}).update(code=code, ts=time.time()))
+        return True
+
+    @_wrap
+    def practice_brief(self, pid, model, mid=None, level="beginner"):
+        """고른 멤버(없으면 모듈)의 실습 가이드: 무엇을 만들 수 있나·현업 활용·인자/반환 타입과 이유·반복문·조건문·연계 함수·오류와 버그·과제·시작 코드"""
+        model = (model or "").strip()
+        if not model:
+            raise AIError("모델을 선택하거나 입력하세요.")
+        r = self._prov(pid)
+        if PROVIDERS[pid]["needs_key"] and not r["key"]:
+            raise AIError("API 키가 없습니다. [AI 설정]에서 키를 입력하세요.")
+        level = level if level in PRACTICE_LEVELS else "beginner"
+        tp0 = self._call("ai_prompt", mid, "", "learn", level)
+        title, ctx = tp0["title"], tp0.get("ctx") or ""
+        tp = {"title": title, "system": SYSTEM_PROMPT,
+              "prompt": ctx + "\n\n" + "─" * 30 + "\n" + PRACTICE_BRIEF.format(title=title, level=PRACTICE_LEVELS[level])}
+
+        def save(job):
+            practice_edit(lambda d: d.setdefault(title, {"key": title}).update(
+                brief=job["text"], ctx=ctx[:HIST_CTX], module=tp0.get("module", ""), kind=tp0.get("kind", ""),
+                level=level, model=model, at=time.strftime("%Y-%m-%d %H:%M"), ts=time.time()))
+        return {"job": self._spawn(pid, model, r, tp, save), "key": title}
+
+    @_wrap
+    def practice_guide(self, pid, model, key, code, cursor=1, run=None, level="beginner"):
+        """Ctrl+/ — 학생이 지금까지 쓴 코드와 마지막 실행 결과를 읽고 다음 할 일·부족한 점·오류를 짚는다 (정답은 쓰지 않음)"""
+        model = (model or "").strip()
+        if not model:
+            raise AIError("모델을 선택하거나 입력하세요.")
+        if not (code or "").strip():
+            raise ValueError("아직 쓴 코드가 없습니다 — 시작 코드를 넣거나 몇 줄 써 본 뒤 Ctrl+/를 누르세요.")
+        r = self._prov(pid)
+        if PROVIDERS[pid]["needs_key"] and not r["key"]:
+            raise AIError("API 키가 없습니다. [AI 설정]에서 키를 입력하세요.")
+        level = level if level in PRACTICE_LEVELS else "beginner"
+        ent = practice_all().get(key) or {}
+        ctx = ent.get("ctx") or f"[실습 대상: `{key}` — 소스 맥락 없음]"
+        lines = (code or "")[:PRACTICE_CODE_MAX].split("\n")
+        numbered = "\n".join(f"{i:>4}| {l}" for i, l in enumerate(lines, 1))
+        if run:
+            out = (run.get("stdout") or "")[-2500:]
+            err = (run.get("stderr") or "")[-3000:]
+            run_txt = (f"종료 코드 {run.get('code')}{' (시간 초과로 멈춤)' if run.get('timeout') else ''}"
+                       f"{' · 실행한 뒤 코드를 고침' if run.get('stale') else ''}\n[출력]\n{out or '(없음)'}\n[오류]\n{err or '(없음)'}")
+        else:
+            run_txt = "(아직 실행하지 않음)"
+        tp = {"title": key, "system": SYSTEM_PROMPT,
+              "prompt": ctx + "\n\n" + "─" * 30 + "\n" + PRACTICE_GUIDE.format(
+                  title=key, level=PRACTICE_LEVELS[level], task=practice_task(ent.get("brief")),
+                  cursor=int(cursor or 1), code=numbered, run=run_txt)}
+
+        def save(job):
+            def f(d):
+                e = d.setdefault(key, {"key": key})
+                e.setdefault("guides", []).append({"at": time.strftime("%m-%d %H:%M"), "text": job["text"], "lines": len(lines)})
+                e["guides"] = e["guides"][-20:]
+                e["ts"] = time.time()
+            practice_edit(f)
+        return {"job": self._spawn(pid, model, r, tp, save), "key": key}
+
+    @_wrap
+    def practice_risks(self, code):
+        return practice_risks(code)
+
+    @_wrap
+    def practice_run(self, code, timeout=30):
+        """실습 코드를 지금 탐색 환경의 파이썬으로 실행 (임시 폴더, 화면 없는 matplotlib, input() 없음, 시간 제한)"""
+        py = getattr(self._backend, "python", None) or self_python()
+        d = Path(tempfile.gettempdir()) / "modviz_practice"
+        d.mkdir(exist_ok=True)
+        f = d / "practice.py"
+        f.write_text(code or "", encoding="utf-8")
+        env = dict(_clean_env(), MPLBACKEND="Agg")
+        t0 = time.time()
+        try:
+            r = subprocess.run([py, "-u", str(f)], cwd=str(d), input=b"", capture_output=True, timeout=max(3, min(int(timeout or 30), 120)),
+                               env=env, **_popen_flags())
+            out, err, rc, to = r.stdout, r.stderr, r.returncode, False
+        except subprocess.TimeoutExpired as e:
+            out, err, rc, to = e.stdout or b"", e.stderr or b"", None, True
+        dec = lambda b: (b or b"").decode("utf-8", "replace").replace("\r\n", "\n")
+        err_s = dec(err)
+        lines = re.findall(r'File "[^"]*practice\.py", line (\d+)', err_s)
+        return {"stdout": dec(out)[-20000:], "stderr": err_s[-20000:], "code": rc, "timeout": to,
+                "secs": round(time.time() - t0, 2), "python": py, "error_line": int(lines[-1]) if lines else None}
+
     @_wrap
     def ai_poll(self, jid, offset=0):
         job = self._jobs.get(jid)
@@ -3549,6 +3818,41 @@ button.mchip:hover{border-color:var(--accent);color:var(--accent)}
 .code.wrap .cl{padding-left:calc((var(--i) + 4) * 1ch + 4px)}
 .code.wrap .cl.wr{border-left-color:color-mix(in srgb,var(--accent) 45%,transparent);background:linear-gradient(var(--sunk),var(--sunk)) 0 0/100% 1lh no-repeat,url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 3v5.5h9M9 5.5l3 3-3 3' fill='none' stroke='%238a95a8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") calc((var(--i) + 1.3) * 1ch + 4px) 0.22lh/1.5ch 1lh repeat-y}
 .t-k{color:var(--t-k)} .t-s{color:var(--t-s)} .t-n{color:var(--t-n)} .t-c{color:var(--t-c);font-style:italic} .t-f{color:var(--t-f);font-weight:600} .t-b{color:var(--t-b)} .t-d{color:var(--t-d)} .t-pr{color:var(--t-pr);user-select:none} .t-call{color:var(--t-call)}
+
+/* ── 실습 모드: 왼쪽 가이드 · 오른쪽 VS Code 비슷한 편집기 + 아래 패널(AI 가이드·출력) + 상태 줄 ── */
+#pane-practice{overflow:hidden}
+.pr{display:grid;grid-template-columns:minmax(320px,40%) minmax(0,1fr);height:100%}
+.pr-left{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);background:var(--panel)}
+.pr-head{display:flex;align-items:center;gap:8px;padding:12px 16px 4px}
+.pr-head .tt{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pr-tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 6px;flex:none}
+.pr-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 16px 10px;border-bottom:1px solid var(--line-soft)}
+.pr-acts .st,.vs-ptabs .st{font-size:12px;color:var(--muted)}
+.pr-brief{flex:1;overflow:auto;padding:12px 18px 30px}
+.pr-right{display:grid;grid-template-rows:auto minmax(0,1fr) minmax(150px,36%) auto;min-height:0;min-width:0}
+.vs-tabs{display:flex;align-items:center;gap:6px;padding:0 8px 0 0;background:var(--panel);border-bottom:1px solid var(--line);height:38px}
+.vs-tab{display:flex;align-items:center;gap:6px;height:100%;padding:0 14px;background:var(--sunk);border-right:1px solid var(--line);border-top:2px solid var(--accent);font-size:13px}
+.vs-dirty{color:var(--muted);font-size:11px}
+.vs-tabs kbd{font:10.5px var(--font-mono);opacity:.75;margin-left:4px}
+.vs{overflow:auto;background:var(--sunk);position:relative;min-height:0}
+.vs-inner{display:flex;min-width:max-content;min-height:100%}
+.vs-gut{position:sticky;left:0;z-index:2;flex:none;padding:8px 0;min-width:52px;text-align:right;background:var(--sunk);color:var(--faint);font:13.5px/20px var(--font-mono);user-select:none}
+.vs-gut div{padding:0 14px 0 8px;height:20px} .vs-gut .on{color:var(--text)} .vs-gut .err{color:#fff;background:color-mix(in srgb,#e5534b 70%,transparent)}
+.vs-code{position:relative;flex:1;min-width:300px}
+.vs-hl,#pr-ta{margin:0;padding:8px 40px 8px 6px;font:13.5px/20px var(--font-mono);tab-size:4;white-space:pre;letter-spacing:0;border:0}
+.vs-hl{pointer-events:none;color:var(--text);min-height:100%;box-sizing:border-box}
+#pr-ta{position:absolute;inset:0;width:100%;height:100%;resize:none;outline:none;overflow:hidden;background:transparent;color:transparent;caret-color:var(--text);-webkit-text-fill-color:transparent;box-sizing:border-box}
+#pr-ta::selection{background:rgba(90,169,255,.35)}
+.vs-cur{position:absolute;left:0;right:0;height:20px;background:color-mix(in srgb,var(--text) 5%,transparent);border-top:1px solid color-mix(in srgb,var(--text) 8%,transparent);border-bottom:1px solid color-mix(in srgb,var(--text) 8%,transparent);pointer-events:none;box-sizing:border-box}
+.vs-panel{display:flex;flex-direction:column;min-height:0;border-top:1px solid var(--line);background:var(--panel)}
+.vs-ptabs{display:flex;align-items:center;gap:2px;padding:0 10px;border-bottom:1px solid var(--line-soft);height:32px}
+.vs-ptabs button{background:none;border:0;border-bottom:1px solid transparent;color:var(--muted);font-size:11.5px;letter-spacing:.04em;padding:7px 10px;text-transform:uppercase}
+.vs-ptabs button.on{color:var(--text);border-bottom-color:var(--text)}
+.vs-pbody{flex:1;overflow:auto;padding:10px 16px 20px;margin:0}
+.vs-out{font:12.5px/1.5 var(--font-mono);white-space:pre-wrap;color:var(--text)} .vs-out .err{color:#f48771} .vs-out .meta{color:var(--muted)}
+.vs-status{display:flex;gap:14px;align-items:center;padding:0 12px;height:24px;background:color-mix(in srgb,var(--accent) 75%,#000);color:#fff;font-size:11.5px;white-space:nowrap;overflow:hidden}
+.vs-status .sp{flex:1}
+a.prl{color:var(--accent);cursor:pointer;font-family:var(--font-mono);text-decoration:underline dotted}
 
 /* ── structure tree ── */
 .tree-layout{display:grid;grid-template-columns:var(--tree-w,340px) minmax(0,1fr);height:100%}   /* --tree-w: 가장 긴 멤버 이름에 맞춤 (fitTree) */
@@ -3846,7 +4150,7 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
 
   <main id="main">
     <header id="top">
-      <button class="icon" id="back" title="뒤로 (Alt+←)" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <button class="icon" id="back" title="뒤로 (Alt+←)" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button><button class="icon" id="fwd" title="앞으로 (Alt+→)" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></button>
       <nav class="crumbs" id="crumbs"></nav>
       <div class="badges" id="badges"></div>
       <div class="spacer"></div>
@@ -3868,6 +4172,7 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
       <button class="tab" data-tab="cheat">치트시트</button>
       <button class="tab" data-tab="docs">문서 전문</button>
       <button class="tab" data-tab="ai">AI 해설</button>
+      <button class="tab" data-tab="practice" title="고른 멤버로 직접 코드를 짜 보며 배우기 — AI 실습 가이드, Ctrl+/로 내 코드 읽어 주기">실습</button>
     </nav>
     <section id="view">
       <div class="pane on scroll" id="pane-overview"></div>
@@ -3950,6 +4255,23 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
             <div class="ai-head"><span class="tt" id="ai-title">아직 생성한 해설이 없습니다</span><span class="st" id="ai-status"></span><div class="spacer"></div><button class="btn sm ghost" id="ai-copy" disabled>Markdown 복사</button><button class="icon" id="ai-close" title="해설 닫기" disabled>✕</button></div>
             <div id="ai-body" class="md"></div>
             <div class="ai-ask" id="ai-ask" hidden><textarea class="field" id="ai-askq" rows="1" placeholder="이 해설에 대해 더 묻기 (Enter: 보내기 · Shift+Enter: 줄바꿈)"></textarea><button class="btn primary" id="ai-asksend">질문</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="pane" id="pane-practice">
+        <div class="pr">
+          <div class="pr-left">
+            <div class="pr-head"><span class="pr-tag">실습 대상</span><span class="tt mono" id="pr-title">—</span></div>
+            <div class="pr-acts"><button class="btn primary sm" id="pr-brief" title="이 멤버로 무엇을 만들 수 있는지, 현업 활용, 인자·반환 타입과 이유, 반복문·조건문, 함께 쓰는 함수, 오류·버그, 실습 과제와 시작 코드">실습 가이드 만들기</button><button class="btn sm" id="pr-stop" disabled>중지</button><button class="btn sm ghost" id="pr-starter" disabled title="가이드의 시작 코드를 편집기에 넣기 (지금 코드는 실행 취소 Ctrl+Z로 되돌릴 수 있음)">시작 코드 넣기</button><span class="st" id="pr-status"></span></div>
+            <div id="pr-brief-body" class="md pr-brief"></div>
+          </div>
+          <div class="pr-right">
+            <div class="vs-tabs"><span class="vs-tab"><span class="vs-py">🐍</span><b id="pr-fname">practice.py</b><span class="vs-dirty" id="pr-dirty" hidden>●</span></span><span class="spacer"></span><button class="btn sm" id="pr-run" title="지금 탐색 환경의 파이썬으로 실행 (Ctrl+Enter · F5)">▶ 실행</button><button class="btn sm primary" id="pr-guide" title="AI가 지금까지 쓴 코드와 실행 결과를 읽고 다음 할 일·부족한 점·오류를 짚어 줍니다 (Ctrl+/)">💡 AI 가이드 <kbd>Ctrl+/</kbd></button></div>
+            <div class="vs" id="pr-ed"><div class="vs-inner"><div class="vs-gut" id="pr-gut"></div><div class="vs-code"><div class="vs-cur" id="pr-cur"></div><pre class="vs-hl" id="pr-hl"></pre><textarea id="pr-ta" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" aria-label="실습 코드 편집기"></textarea></div></div></div>
+            <div class="vs-panel"><div class="vs-ptabs"><button data-pp="guide" class="on">AI 가이드</button><button data-pp="out">출력</button><span class="spacer"></span><span class="st" id="pr-gstatus"></span></div>
+              <div id="pr-guide-body" class="md vs-pbody"><div class="hint">코드를 쓰다가 <b>Ctrl+/</b>를 누르면 AI가 지금까지 쓴 코드를 읽고 무엇을 해야 하는지, 무엇이 부족한지 알려 줍니다.</div></div>
+              <pre id="pr-out" class="vs-pbody vs-out" hidden></pre></div>
+            <div class="vs-status" id="pr-sb"></div>
           </div>
         </div>
       </div>
@@ -4204,6 +4526,7 @@ function setTab(t) {
   if (t === "cheat" && !S.cheat) loadCheat();
   if (t === "docs" && S.pydoc === null) loadPydoc();
   if (t === "ai") renderAiTarget();
+  if (t === "practice") prOpen();
   if (t === "tree" && !$("#tree").children.length) renderTree();
 }
 async function openModule(name, push = true, keepTab = true) {
@@ -4214,10 +4537,12 @@ async function openModule(name, push = true, keepTab = true) {
   try {
     const data = await busy(call("load", name, S.opts));
     if (push && S.mod && S.mod.name !== data.name) S.history.push(S.mod.name);
+    if (S.mod && S.mod.name !== data.name) $("#tfilter").value = "";   // 다른 모듈이면 거르기 글자는 비움 (이전 모듈의 경로로 찾지 않게)
     S.mod = data; S.sel = null; S.selNode = null; S.nodes.clear(); S.detailCache.clear();
     S.parent = new Map(); S.detHist = ["@module"]; S.detPos = 0;
     S.pydoc = null; S.cheat = null; S.map = {focus: null, expanded: new Set(), data: null, pz: S.map.pz}; S.inh.ref = null; S.mapNav = {hist: [], pos: -1}; S.inhNav = {hist: [], pos: -1};
     data.groups.forEach(g => g.items.forEach(n => S.nodes.set(n.id, n)));
+    navRecord("@module");
     $$(".tab").forEach(b => b.disabled = false);
     renderHeader(); renderOverview(); renderList();
     $("#tree").innerHTML = ""; showModuleCard(false);
@@ -4239,7 +4564,7 @@ function renderHeader() {
     return (i ? '<span class="sep">.</span>' : "") + (i === parts.length - 1 ? `<span class="cur">${esc(p)}</span>` : `<button data-open="${esc(full)}" title="${esc(full)} 열기">${esc(p)}</button>`);
   }).join("");
   $("#badges").innerHTML = (m.version ? `<span class="pill v">v${esc(m.version)}</span>` : "") + `<span class="pill">${esc(m.category)}</span><span class="pill">${esc(m.kind)}</span>` + (curEnv() && !curEnv().builtin ? `<span class="pill env" title="${esc(curEnv().python)}">${esc(curEnv().name)} · ${esc(curEnv().version)}</span>` : "");
-  $("#back").disabled = !S.history.length;
+  navBtns();
   document.title = `ModViz — ${m.name}`;
 }
 
@@ -4391,6 +4716,7 @@ async function drawPath(f) {
   const seq = ++treeSeq;
   const mod = S.mod.name.toLowerCase();
   if (f.startsWith(mod + ".")) f = f.slice(mod.length + 1);
+  treeScope();
   const parts = f.split("."), last = parts.pop();
   const root = $("#tree"), msg = (box, t, depth) => box.insertAdjacentHTML("beforeend", `<div class="tn-msg" style="padding-left:${22 + depth * 16}px">${t}</div>`);
   if (!parts.length) { drawTree(last, null); return; }
@@ -4443,9 +4769,12 @@ function addHits(tn, hits, depth) {     // 일치한 자식만 펼쳐서 보여�
     if (c.hits) addHits(row, c.hits, depth + 1);
   });
 }
+function treeScope() {                   // 목록 위 모듈 이름·버튼 줄
+  $("#tree-scope").innerHTML = `${glyph("module")}<button class="linkbtn" data-modcard title="모듈 전체 정보 보기">${esc(S.mod.name)}</button><span class="spacer"></span>${S.mod.parent ? `<button class="btn sm ghost" data-open="${esc(S.mod.parent)}" title="${esc(S.mod.parent)} 패키지 열기">▲ 상위 패키지</button>` : ""}<button class="btn sm ghost" data-collapse title="펼친 항목 모두 접기">모두 접기</button>`;
+}
 function drawTree(f, hits) {
   const root = $("#tree"); root.innerHTML = "";
-  $("#tree-scope").innerHTML = `${glyph("module")}<button class="linkbtn" data-modcard title="모듈 전체 정보 보기">${esc(S.mod.name)}</button><span class="spacer"></span>${S.mod.parent ? `<button class="btn sm ghost" data-open="${esc(S.mod.parent)}" title="${esc(S.mod.parent)} 패키지 열기">▲ 상위 패키지</button>` : ""}<button class="btn sm ghost" data-collapse title="펼친 항목 모두 접기">모두 접기</button>`;
+  treeScope();
   setCands(f ? S.mod.groups.flatMap(g => g.items.filter(n => n.name.toLowerCase().includes(f))) : []);
   for (const g of S.mod.groups) {
     const items = f ? g.items.filter(n => n.name.toLowerCase().includes(f) || (hits && hits[n.id])) : g.items;
@@ -4499,17 +4828,42 @@ async function selectNode(id, {scroll = false, switchTab = false, hist = true} =
     $("#detail").innerHTML = detNav(id) + renderDetail(d); $("#detail").scrollTop = 0;
   } catch (e) { $("#detail").innerHTML = detNav(id) + `<div class="det"><div class="errbox">${esc(e.message)}</div></div>`; }
 }
-function pushDetHist(id) {
-  if (S.detHist[S.detPos] === id) return;
-  S.detHist = S.detHist.slice(0, S.detPos + 1); S.detHist.push(id);
-  if (S.detHist.length > 200) S.detHist.shift();
-  S.detPos = S.detHist.length - 1;
+/* 뒤로·앞으로: 본 멤버(모듈 카드 포함)를 모듈이 바뀌어도 이어지는 한 줄 기록으로. 항목 = {모듈, id, 모듈 안 경로(keras.Sequential.compile)}.
+   다른 모듈의 항목으로 가면 그 모듈을 다시 열고 경로로 찾아 선택 (모듈을 다시 열면 id가 바뀌므로) */
+const NAV = {hist: [], pos: -1, busy: false};
+function pathOf(id) { return chainOf(id).map(i => (S.nodes.get(i) || {}).name).filter(Boolean).join("."); }
+function navRecord(id) {
+  if (NAV.busy || !S.mod) return;
+  const e = {mod: S.mod.name, id, path: id === "@module" ? "" : pathOf(id)};
+  const cur = NAV.hist[NAV.pos];
+  if (cur && cur.mod === e.mod && (cur.id === id || (e.path && cur.path === e.path))) { NAV.hist[NAV.pos] = e; return; }
+  NAV.hist = NAV.hist.slice(0, NAV.pos + 1); NAV.hist.push(e);
+  if (NAV.hist.length > 300) NAV.hist.shift();
+  NAV.pos = NAV.hist.length - 1; navBtns();
 }
+function navBtns() {
+  const b = $("#back"), f = $("#fwd"); if (!b || !f) return;
+  const lab = e => e ? `${e.mod}${e.path ? " › " + e.path : ""}` : "";
+  b.disabled = NAV.pos <= 0; f.disabled = NAV.pos >= NAV.hist.length - 1;
+  b.title = `뒤로 (Alt+←)${NAV.pos > 0 ? "\n" + lab(NAV.hist[NAV.pos - 1]) : ""}`;
+  f.title = `앞으로 (Alt+→)${NAV.pos < NAV.hist.length - 1 ? "\n" + lab(NAV.hist[NAV.pos + 1]) : ""}`;
+  $$("#detail [data-detnav]").forEach(x => x.disabled = x.dataset.detnav === "-1" ? NAV.pos <= 0 : NAV.pos >= NAV.hist.length - 1);
+}
+function pushDetHist(id) { navRecord(id); }
 function goDet(delta) {
-  const p = S.detPos + delta;
-  if (p < 0 || p >= S.detHist.length) return false;
-  S.detPos = p; const id = S.detHist[p];
-  if (id === "@module") showModuleCard(false); else selectNode(id, {hist: false, scroll: true});
+  const p = NAV.pos + delta;
+  if (NAV.busy || p < 0 || p >= NAV.hist.length) return false;
+  NAV.pos = p; NAV.busy = true; navBtns();
+  const e = NAV.hist[p];
+  (async () => {
+    try {
+      if (!S.mod || S.mod.name !== e.mod) await openModule(e.mod, false);
+      if (!S.mod || S.mod.name !== e.mod) return;
+      if (e.id === "@module") { if (S.tab !== "tree" && S.tab !== "overview") setTab("tree"); showModuleCard(false); return; }
+      if (S.nodes.has(e.id) && pathOf(e.id) === e.path) await selectNode(e.id, {hist: false, scroll: true, switchTab: true});
+      else if (!(await resolveMember(e.path))) toast(`'${e.mod} › ${e.path}'을(를) 다시 찾지 못했습니다`, true);
+    } finally { NAV.busy = false; navBtns(); }
+  })();
   return true;
 }
 function chainOf(id) {
@@ -4521,7 +4875,7 @@ const NAV_L = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" strok
 const NAV_R = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>';
 function detNav(id) {
   const parts = S.mod.name.split(".");
-  let h = `<div class="det-nav"><button class="icon" data-detnav="-1" title="이전 항목 (Alt+←)"${S.detPos > 0 ? "" : " disabled"}>${NAV_L}</button><button class="icon" data-detnav="1" title="다음 항목 (Alt+→)"${S.detPos < S.detHist.length - 1 ? "" : " disabled"}>${NAV_R}</button><nav class="dcrumbs">`;
+  let h = `<div class="det-nav"><button class="icon" data-detnav="-1" title="이전 항목 (Alt+←)"${NAV.pos > 0 ? "" : " disabled"}>${NAV_L}</button><button class="icon" data-detnav="1" title="다음 항목 (Alt+→)"${NAV.pos < NAV.hist.length - 1 ? "" : " disabled"}>${NAV_R}</button><nav class="dcrumbs">`;
   parts.forEach((p, i) => {
     const full = parts.slice(0, i + 1).join(".");
     const last = i === parts.length - 1;
@@ -4643,6 +4997,7 @@ function renderDetail(d) {
     ${isCls ? `<button class="btn sm" data-classmap="${d.id}">클래스 맵</button><button class="btn sm" data-inherit="${d.id}">상속도</button>` : ""}
     ${d.owner ? `<button class="btn sm" data-inherit="${d.owner.id}">${esc(d.owner.name)} 상속도</button>` : ""}
     <button class="btn sm" data-ai="${d.id}">AI 해설</button>
+    <button class="btn sm" data-practice="${d.id}" title="이 멤버로 직접 코드를 짜 보며 배우기">✍ 실습</button>
     <button class="btn sm ghost" data-copytext="${esc(d.qualname)}">경로 복사</button>
   </div>`;
   const doc = d.doc || {summary: "", blocks: [], attrs: []};
@@ -5593,7 +5948,7 @@ function resetModule() {
   S.mod = null; S.sel = null; S.selNode = null; S.history = []; S.nodes.clear(); S.detailCache.clear();
   S.parent = new Map(); S.detHist = ["@module"]; S.detPos = 0; $("#detail").innerHTML = "";
   S.pydoc = null; S.cheat = null; S.map = {focus: null, expanded: new Set(), data: null, pz: S.map.pz}; S.inh.ref = null; S.mapNav = {hist: [], pos: -1}; S.inhNav = {hist: [], pos: -1}; S.inh.data = null;
-  $("#crumbs").innerHTML = ""; $("#badges").innerHTML = ""; $("#back").disabled = true;
+  $("#crumbs").innerHTML = ""; $("#badges").innerHTML = ""; NAV.hist = []; NAV.pos = -1; navBtns();
   $("#tree").innerHTML = ""; $("#mapvp").innerHTML = ""; $("#inhvp").innerHTML = ""; $("#doctext").textContent = ""; $("#pane-cheat").innerHTML = "";
   $$(".tab").forEach(b => b.disabled = true); setTab("welcome"); document.title = "ModViz";
 }
@@ -5687,7 +6042,8 @@ function wire() {
   $("#list").addEventListener("click", e => { const b = e.target.closest(".mi"); if (b) b.dataset.bi ? openModuleMember("builtins", b.dataset.bi) : openModule(b.dataset.name); });
   $("#rescan").onclick = async () => { $("#count").textContent = "다시 스캔하는 중…"; await scan(true); };
   $("#tabs").addEventListener("click", e => { const b = e.target.closest(".tab"); if (b && !b.disabled) setTab(b.dataset.tab); });
-  $("#back").onclick = () => { const n = S.history.pop(); if (n) openModule(n, false); };
+  $("#back").onclick = () => goDet(-1);           // 위쪽 ‹ › = 상세의 ‹ › = Alt+←/→ : 모듈을 넘나드는 같은 기록
+  $("#fwd").onclick = () => goDet(1);
   $("#openform").onsubmit = e => { e.preventDefault(); openByName($("#openinput").value); $("#openinput").value = ""; };
   ["private", "reexport", "inherited"].forEach(k => $("#opt-" + k).addEventListener("change", e => { S.opts[k] = e.target.checked; reloadCurrent(); }));
   $("#btn-theme").onclick = () => { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = t; store("modviz-theme", t); if (S.map.data) drawMap(); if (S.inh.data) drawInherit(S.inh.data); };
@@ -5741,7 +6097,7 @@ function wire() {
       else if (d.collapse !== undefined) { $$("#tree .tn.open").forEach(t => t.classList.remove("open")); $("#tree").scrollTop = 0; }
       return;
     }
-    const t = e.target.closest("[data-open],[data-reveal],[data-source],[data-inherit],[data-classmap],[data-ai],[data-copy],[data-copytext],[data-detail],[data-jump],[data-settings],[data-atabx],[data-atab],[data-ahist],[data-qadel],[data-pid],[data-t]");
+    const t = e.target.closest("[data-open],[data-reveal],[data-source],[data-inherit],[data-classmap],[data-ai],[data-copy],[data-copytext],[data-detail],[data-jump],[data-practice],[data-settings],[data-atabx],[data-atab],[data-ahist],[data-qadel],[data-pid],[data-t]");
     if (!t) return;
     const ds = t.dataset;
     if (ds.open !== undefined) { closeModal(); ds.mem ? openModuleMember(ds.open, ds.mem) : openModule(ds.open); }   // data-mem: 그 모듈의 멤버(클래스)까지
@@ -5750,6 +6106,7 @@ function wire() {
     else if (ds.inherit) loadInherit(ds.inherit);
     else if (ds.classmap) { setTab("map"); loadMap(ds.classmap); }
     else if (ds.ai) startAi(ds.ai);
+    else if (ds.practice) { selectNode(ds.practice).then(() => setTab("practice")); }
     else if (ds.copy !== undefined) copyText(t.closest(".code").querySelector("code").textContent, "코드를 복사했습니다");
     else if (ds.copytext) copyText(ds.copytext, "경로를 복사했습니다");
     else if (ds.detail) selectNode(ds.detail);
@@ -5839,8 +6196,8 @@ function wire() {
     else if (e.key === "F3" && (S.tab === "map" || S.tab === "inherit")) { e.preventDefault(); const w = S.tab === "map" ? "map" : "inh"; if (!cfOpenFor(w)) cfOpen(w); else cfStep(w, e.shiftKey ? -1 : 1); }
     else if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
       e.preventDefault(); const d = e.key === "ArrowLeft" ? -1 : 1;
-      const done = S.tab === "tree" ? goDet(d) : S.tab === "map" ? navGo("map", d) : S.tab === "inherit" ? navGo("inh", d) : false;
-      if (!done && d < 0) $("#back").click();
+      const done = S.tab === "map" ? navGo("map", d) : S.tab === "inherit" ? navGo("inh", d) : false;
+      if (!done) goDet(d);
     }
     else if (e.altKey && e.key === "ArrowUp") {
       e.preventDefault();
@@ -5878,6 +6235,9 @@ const bootDone = new Promise(r => { bootDoneResolve = r; });
 async function openModuleMember(name, member) {
   await openModule(name);
   if (!member || !S.mod || S.mod.name !== name) return;
+  await resolveMember(member);
+}
+async function resolveMember(member) {         // 열린 모듈 안에서 'Sequential.compile' 같은 경로를 따라가 선택 → 찾았으면 true
   const parts = member.split(".");
   let n = [...S.nodes.values()].find(x => x.name === parts[0] && !S.parent.get(x.id));
   for (const p of parts.slice(1)) {          // 'str.join'처럼 클래스 안쪽 멤버까지 찾아 들어간다
@@ -5885,9 +6245,10 @@ async function openModuleMember(name, member) {
     let kids = [];
     try { kids = (await call("children", n.id, S.opts)).filter(c => !c.note); } catch (e) { break; }
     kids.forEach(c => { S.nodes.set(c.id, c); S.parent.set(c.id, n.id); });
-    const k = kids.find(c => c.name === p); if (!k) break; n = k;
+    const k = kids.find(c => c.name === p); if (!k) { n = null; break; } n = k;
   }
-  if (n) selectNode(n.id, {switchTab: true, scroll: true});
+  if (n) await selectNode(n.id, {switchTab: true, scroll: true});
+  return !!n;
 }
 // '이름으로 열기': 모듈 이름이면 그 모듈, 아니면 경로로 찾아 그 항목까지 (min → builtins.min, json.dumps, str.join)
 async function openByName(v) {
@@ -5919,6 +6280,208 @@ async function boot() {
 }
 if (window.pywebview && window.pywebview.api && Object.keys(window.pywebview.api).length) boot();
 else window.addEventListener("pywebviewready", boot);
+/* ════ 실습 모드 ════
+   고른 멤버(없으면 모듈)로 직접 코드를 짜 본다. 왼쪽: AI 실습 가이드(무엇을 만들 수 있나·현업·인자/반환 타입과 이유·반복문·조건문·
+   연계 함수·오류와 버그·과제·시작 코드). 오른쪽: VS Code 비슷한 편집기 — Ctrl+/ AI가 코드를 읽고 가이드(정답은 안 씀), Ctrl+Enter 실행.
+   코드·가이드는 ~/.modviz/practice.json에 멤버마다 저장 */
+const PR = {key: null, mid: null, brief: "", job: null, gjob: null, run: null, runCode: null, saveT: 0, starter: ""};
+const PR_LH = 20, PR_PAD = 8;
+const prTA = () => $("#pr-ta");
+function prTarget() { return S.selNode && S.sel ? {key: S.selNode.qualname, mid: S.sel} : S.mod ? {key: S.mod.name, mid: null} : null; }
+async function prOpen() {
+  const t = prTarget(); if (!t) return;
+  if (PR.key === t.key) { prPaint(); return; }
+  prFlush();
+  PR.key = t.key; PR.mid = t.mid; PR.run = null; PR.runCode = null;
+  $("#pr-title").textContent = t.key; $("#pr-title").title = t.key;
+  $("#pr-fname").textContent = (t.key.split(".").pop() || "practice") + "_실습.py";
+  let e = {};
+  try { e = await call("practice_load", t.key) || {}; } catch (err) { e = {}; }
+  if (PR.key !== t.key) return;
+  PR.brief = e.brief || ""; PR.starter = prStarter(PR.brief);
+  $("#pr-brief-body").innerHTML = PR.brief ? md(PR.brief) : `<div class="hint" style="line-height:1.7"><b class="mono">${esc(t.key)}</b>로 직접 코드를 짜 보며 배워 봅시다.<br>[실습 가이드 만들기]를 누르면 AI가 이걸로 무엇을 만들 수 있는지, 현업에서 어떻게 쓰는지, 인자·반환값은 어떤 타입이어야 하는지와 그 이유, 반복문·조건문 구성, 함께 쓰는 함수, 자주 나는 오류와 버그, 실습 과제와 시작 코드를 정리해 줍니다.<br><br>오른쪽 편집기에 코드를 쓰다가 <b>Ctrl+/</b>를 누르면 AI가 지금까지 쓴 코드를 읽고 다음 할 일을 짚어 줍니다. <b>Ctrl+Enter</b>는 실행입니다.</div>`;
+  $("#pr-starter").disabled = !PR.starter;
+  $("#pr-brief").textContent = PR.brief ? "실습 가이드 다시 만들기" : "실습 가이드 만들기";
+  const ta = prTA(); ta.value = e.code != null ? e.code : (PR.starter || ""); prPaint(); $("#pr-dirty").hidden = true;
+  const g = (e.guides || []).slice(-1)[0];
+  $("#pr-guide-body").innerHTML = g ? `<div class="hint" style="margin-bottom:8px">지난 가이드 · ${esc(g.at)}</div>` + prLinks(md(g.text)) : `<div class="hint">코드를 쓰다가 <b>Ctrl+/</b>를 누르면 AI가 지금까지 쓴 코드를 읽고 무엇을 해야 하는지, 무엇이 부족한지 알려 줍니다.</div>`;
+  $("#pr-out").textContent = ""; prPanel("guide");
+}
+function prStarter(t) {           // 가이드의 '## 시작 코드' 아래 첫 python 블록
+  const sec = (t || "").split(/^##\s*시작 코드\s*$/m)[1] || "";
+  const m = sec.match(/```(?:python|py)?\s*\n([\s\S]*?)```/) || (t || "").match(/```(?:python|py)\s*\n([\s\S]*?)```(?![\s\S]*```python)/);
+  return m ? m[1].replace(/\s+$/, "") + "\n" : "";
+}
+function prFlush() { clearTimeout(PR.saveT); if (PR.key && !$("#pr-dirty").hidden) { call("practice_save", PR.key, prTA().value).catch(() => {}); $("#pr-dirty").hidden = true; } }
+function prSaveSoon() { $("#pr-dirty").hidden = false; clearTimeout(PR.saveT); PR.saveT = setTimeout(prFlush, 800); }
+// ── 편집기 그리기: 색칠한 글자(pre) 위에 글자가 투명한 입력칸(textarea)을 겹침 ──
+function prPaint() {
+  const ta = prTA(), code = ta.value, n = code.split("\n").length;
+  $("#pr-hl").innerHTML = hlPy(code) + "\n ";
+  const errL = PR.run && PR.run.error_line && PR.runCode === code ? PR.run.error_line : 0;
+  const cur = prLineCol().ln;
+  let g = ""; for (let i = 1; i <= n; i++) g += `<div class="${i === cur ? "on" : ""}${i === errL ? " err" : ""}"${i === errL ? ' title="실행할 때 오류가 난 줄"' : ""}>${i}</div>`;
+  $("#pr-gut").innerHTML = g;
+  prCursor();
+}
+function prLineCol() { const ta = prTA(), b = ta.value.slice(0, ta.selectionStart), ln = b.split("\n").length; return {ln, col: b.length - b.lastIndexOf("\n")}; }
+function prCursor() {
+  const {ln, col} = prLineCol();
+  $("#pr-cur").style.top = (PR_PAD + (ln - 1) * PR_LH) + "px";
+  $$("#pr-gut .on").forEach(x => x.classList.remove("on")); const g = $("#pr-gut").children[ln - 1]; if (g) g.classList.add("on");
+  const env = curEnv && curEnv(), sel = prTA().selectionEnd - prTA().selectionStart;
+  $("#pr-sb").innerHTML = `<span>줄 ${ln}, 열 ${col}${sel ? ` (${sel}자 선택)` : ""}</span><span>공백: 4</span><span>UTF-8</span><span>Python${S.py ? " " + esc(S.py) : ""}${env && !env.builtin ? " · " + esc(env.name) : ""}</span><span class="sp"></span><span>Ctrl+/ AI 가이드</span><span>Ctrl+Enter 실행</span>`;
+}
+function prIns(text, selStart, selEnd) {     // 실행 취소(Ctrl+Z)가 되도록 입력처럼 넣기
+  const ta = prTA(); if (selStart != null) ta.setSelectionRange(selStart, selEnd);
+  if (!document.execCommand("insertText", false, text)) ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, "end");
+}
+const PR_PAIR = {"(": ")", "[": "]", "{": "}", '"': '"', "'": "'"};
+function prKey(e) {
+  const ta = e.target, v = ta.value, a = ta.selectionStart, b = ta.selectionEnd;
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown")) { e.stopPropagation(); if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); prMoveLine(e.key === "ArrowUp" ? -1 : 1); } return; }
+  if (ctrl && (e.key === "/" || e.code === "Slash")) { e.preventDefault(); e.stopPropagation(); prGuide(); return; }
+  if ((ctrl && e.key === "Enter") || e.key === "F5") { e.preventDefault(); e.stopPropagation(); prRun(); return; }
+  if (ctrl && e.key.toLowerCase() === "s") { e.preventDefault(); prFlush(); toast("저장했습니다"); return; }
+  if (e.isComposing) return;
+  const ls = v.lastIndexOf("\n", a - 1) + 1, line = v.slice(ls, v.indexOf("\n", a) < 0 ? v.length : v.indexOf("\n", a));
+  if (e.key === "Tab") {
+    e.preventDefault();
+    if (a === b && !e.shiftKey) { prIns("    "); return; }
+    const s0 = v.lastIndexOf("\n", a - 1) + 1, e0 = b > a && v[b - 1] === "\n" ? b - 1 : (v.indexOf("\n", b) < 0 ? v.length : v.indexOf("\n", b));
+    const block = v.slice(s0, e0).split("\n").map(l => e.shiftKey ? l.replace(/^ {1,4}|^\t/, "") : "    " + l).join("\n");
+    prIns(block, s0, e0); ta.setSelectionRange(s0, s0 + block.length); return;
+  }
+  if (e.key === "Enter" && !ctrl && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    const before = v.slice(ls, a), ind = (before.match(/^[ \t]*/) || [""])[0];
+    const extra = /:\s*(#.*)?$/.test(before) ? "    " : "";
+    const close = PR_PAIR[v[a - 1]] && v[a] === PR_PAIR[v[a - 1]] && "([{".includes(v[a - 1]);
+    if (close) { prIns("\n" + ind + "    " + "\n" + ind); const p = a + 1 + ind.length + 4; ta.setSelectionRange(p, p); }
+    else prIns("\n" + ind + extra);
+    return;
+  }
+  if (e.key === "Backspace" && a === b && a > ls) {
+    const before = v.slice(ls, a);
+    if (/^ +$/.test(before) && before.length % 4 === 0) { e.preventDefault(); prIns("", a - 4, a); return; }
+    if (PR_PAIR[v[a - 1]] && v[a] === PR_PAIR[v[a - 1]]) { e.preventDefault(); prIns("", a - 1, a + 1); return; }
+  }
+  if (!ctrl && !e.altKey && e.key.length === 1) {
+    const k = e.key;
+    if ((k === ")" || k === "]" || k === "}" || k === '"' || k === "'") && a === b && v[a] === k) { e.preventDefault(); ta.setSelectionRange(a + 1, a + 1); return; }
+    if (PR_PAIR[k]) {
+      if ((k === '"' || k === "'") && a === b && /\w/.test(v[a - 1] || "")) return;   // it's 같은 글자 안의 따옴표
+      e.preventDefault();
+      if (a !== b) { const sel = v.slice(a, b); prIns(k + sel + PR_PAIR[k]); ta.setSelectionRange(a + 1, a + 1 + sel.length); }
+      else { prIns(k + PR_PAIR[k]); ta.setSelectionRange(a + 1, a + 1); }
+    }
+  }
+}
+function prMoveLine(d) {                   // Alt+↑/↓: 지금 줄을 위아래로
+  const ta = prTA(), v = ta.value, lines = v.split("\n"), {ln, col} = prLineCol(), i = ln - 1, j = i + d;
+  if (j < 0 || j >= lines.length) return;
+  [lines[i], lines[j]] = [lines[j], lines[i]];
+  prIns(lines.join("\n"), 0, v.length);
+  const pos = lines.slice(0, j).join("\n").length + (j ? 1 : 0) + col - 1; ta.setSelectionRange(pos, pos); prPaint(); prSaveSoon();
+}
+function prJump(n) {
+  const ta = prTA(), lines = ta.value.split("\n"); n = Math.max(1, Math.min(n, lines.length));
+  const pos = lines.slice(0, n - 1).join("\n").length + (n > 1 ? 1 : 0);
+  ta.focus(); ta.setSelectionRange(pos, pos + lines[n - 1].length); prPaint();
+  const ed = $("#pr-ed"), y = PR_PAD + (n - 1) * PR_LH; if (y < ed.scrollTop || y > ed.scrollTop + ed.clientHeight - 40) ed.scrollTop = Math.max(0, y - ed.clientHeight / 3);
+}
+function prLinks(html) { return html.replace(/(>[^<]*)/g, seg => seg.replace(/\bL(\d+)(?:\s*[-~]\s*L?(\d+))?\b/g, (m, a) => `<a class="prl" data-prl="${a}" title="편집기의 ${a}번째 줄로">${m}</a>`)); }
+function prPanel(w) { $$(".vs-ptabs [data-pp]").forEach(b => b.classList.toggle("on", b.dataset.pp === w)); $("#pr-guide-body").hidden = w !== "guide"; $("#pr-out").hidden = w !== "out"; }
+function prModel() {
+  const p = S.ai.cfg && S.ai.cfg.providers && S.ai.cfg.providers[S.ai.pid];
+  if (!p) { toast("AI 설정을 먼저 불러오는 중입니다", true); return null; }
+  if (!provReady(p)) { openSettings(S.ai.pid); return null; }
+  const model = $("#ai-model").value.trim() || p.model || "";
+  if (!model) { setTab("ai"); toast("AI 해설 탭에서 모델을 고르세요", true); return null; }
+  return {p, model};
+}
+async function prPoll(job, onText, statusEl, label) {   // AI 해설 탭과 같은 받아오기 (서버 붐빔 재시도 안내 포함)
+  let off = 0, text = "";
+  while (true) {
+    const st = await call("ai_poll", job, off);
+    if (st.chunk) { off = st.offset; text += st.chunk; onText(text); }
+    aiWaitShow(st.done ? null : st.wait, job);
+    $(statusEl).textContent = st.done ? (st.error ? `실패 · ${st.elapsed}초` : `${label} · ${st.elapsed}초`) : (st.wait ? `서버 붐빔 — 재시도 대기 · ${st.elapsed}초` : `${label} · 작성 중 ${st.elapsed}초`);
+    if (st.done) return {text, error: st.error};
+    await new Promise(r => setTimeout(r, 140));
+  }
+}
+async function prBrief() {
+  if (PR.job || !PR.key) return;
+  const m = prModel(); if (!m) return;
+  const key = PR.key, body = $("#pr-brief-body");
+  $("#pr-brief").disabled = true; $("#pr-stop").disabled = false; body.innerHTML = '<div class="hint">실습 가이드를 만드는 중…</div>';
+  try {
+    const r = await call("practice_brief", S.ai.pid, m.model, PR.mid, S.ai.level);
+    PR.job = r.job;
+    const res = await prPoll(r.job, t => { if (PR.key === key) body.innerHTML = md(t); }, "#pr-status", `${m.p.label} · ${m.model}`);
+    if (PR.key !== key) return;
+    if (res.error && !res.text) { body.innerHTML = `<div class="errbox">${esc(res.error)}</div>`; return; }
+    if (res.error) body.insertAdjacentHTML("afterbegin", `<div class="errbox">${esc(res.error)}</div>`);
+    PR.brief = res.text; PR.starter = prStarter(res.text); $("#pr-starter").disabled = !PR.starter;
+    if (PR.starter && !prTA().value.trim()) { prTA().value = PR.starter; prPaint(); prSaveSoon(); toast("시작 코드를 편집기에 넣었습니다 — TODO를 채워 보세요"); }
+    else if (PR.starter) toast("가이드가 끝났습니다 — [시작 코드 넣기]로 시작 코드를 쓸 수 있습니다");
+    $("#pr-brief").textContent = "실습 가이드 다시 만들기";
+  } catch (e) { body.innerHTML = `<div class="errbox">${esc(e.message)}</div><p><button class="btn sm" data-settings>AI 설정 열기</button></p>`; }
+  finally { PR.job = null; $("#pr-brief").disabled = false; $("#pr-stop").disabled = !PR.gjob; aiWaitShow(null); }
+}
+async function prGuide() {
+  if (!PR.key) return;
+  if (PR.gjob) { toast("AI가 코드를 읽는 중입니다 — 끝난 뒤 다시 Ctrl+/", true); return; }
+  const m = prModel(); if (!m) return;
+  prFlush();
+  const code = prTA().value, key = PR.key, body = $("#pr-guide-body");
+  const run = PR.run ? {...PR.run, stale: PR.runCode !== code} : null;
+  prPanel("guide"); body.innerHTML = '<div class="hint">AI가 코드를 읽는 중…</div>'; $("#pr-guide").disabled = true; $("#pr-stop").disabled = false;
+  try {
+    const r = await call("practice_guide", S.ai.pid, m.model, key, code, prLineCol().ln, run, S.ai.level);
+    PR.gjob = r.job;
+    const res = await prPoll(r.job, t => { if (PR.key === key) body.innerHTML = prLinks(md(t)); }, "#pr-gstatus", `${m.p.label} · ${m.model}`);
+    if (res.error && PR.key === key) body.insertAdjacentHTML("afterbegin", `<div class="errbox">${esc(res.error)}</div>`);
+  } catch (e) { body.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; }
+  finally { PR.gjob = null; $("#pr-guide").disabled = false; $("#pr-stop").disabled = !PR.job; aiWaitShow(null); }
+}
+async function prRun() {
+  const code = prTA().value; if (!code.trim()) return;
+  try {
+    const risks = await call("practice_risks", code);
+    if (risks.length && !confirm(`실행하면 이 코드가 실제로 동작합니다. 아래 줄은 파일·프로그램·네트워크·장비에 영향을 줄 수 있습니다:\n\n${risks.join("\n")}\n\n그래도 실행할까요?`)) return;
+  } catch (e) { /* 검사 실패는 그냥 실행 */ }
+  prFlush(); prPanel("out"); $("#pr-run").disabled = true;
+  const out = $("#pr-out"); out.innerHTML = '<span class="meta">실행 중…</span>';
+  try {
+    const r = await call("practice_run", code, 30);
+    PR.run = r; PR.runCode = code;
+    out.innerHTML = `<span class="meta">$ python ${esc(r.python.split(/[\\/]/).slice(-3).join("/"))} practice.py — ${r.timeout ? "30초 안에 끝나지 않아 멈춤" : `종료 코드 ${r.code}`} · ${r.secs}초</span>\n` +
+      esc(r.stdout || "") + (r.stderr ? `<span class="err">${esc(r.stderr)}</span>` : "") +
+      (r.error_line ? `\n<span class="meta">오류가 난 줄: <a class="prl" data-prl="${r.error_line}">L${r.error_line}</a> — Ctrl+/로 AI에게 원인과 고치는 법을 물어보세요</span>` : "") +
+      (/EOFError/.test(r.stderr || "") ? `\n<span class="meta">실습 실행에서는 input()으로 입력받을 수 없습니다 — 값을 변수에 직접 넣어 시험하세요</span>` : "");
+    prPaint();
+  } catch (e) { out.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  finally { $("#pr-run").disabled = false; }
+}
+(function prWire() {
+  const ta = prTA(); if (!ta) return;
+  ta.addEventListener("keydown", prKey);
+  ta.addEventListener("input", () => { prPaint(); prSaveSoon(); });
+  ["click", "keyup", "select", "focus"].forEach(ev => ta.addEventListener(ev, prCursor));
+  document.addEventListener("selectionchange", () => { if (document.activeElement === ta) prCursor(); });
+  $("#pr-brief").addEventListener("click", prBrief);
+  $("#pr-guide").addEventListener("click", prGuide);
+  $("#pr-run").addEventListener("click", prRun);
+  $("#pr-stop").addEventListener("click", () => { [PR.job, PR.gjob].forEach(j => j && call("ai_stop", j)); });
+  $("#pr-starter").addEventListener("click", () => { if (!PR.starter) return; const t = prTA(); t.focus(); prIns(PR.starter, 0, t.value.length); prPaint(); prSaveSoon(); });
+  $$(".vs-ptabs [data-pp]").forEach(b => b.addEventListener("click", () => prPanel(b.dataset.pp)));
+  $("#pane-practice").addEventListener("click", e => { const l = e.target.closest("[data-prl]"); if (l) { e.preventDefault(); prJump(+l.dataset.prl); } });
+  $("#pr-ed").addEventListener("mousedown", e => { if (e.target === $("#pr-ed") || e.target.closest(".vs-gut")) { setTimeout(() => ta.focus(), 0); } });
+  addEventListener("beforeunload", prFlush);
+})();
 </script>
 </body>
 </html>
