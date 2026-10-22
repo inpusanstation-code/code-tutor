@@ -78,6 +78,25 @@ class PracticeTest(unittest.TestCase):
         self.assertEqual(g[-1]["text"], "## 지금 상태\n좋아요")
         self.assertIn("error", self.app.practice_guide("ollama", "m", "json.dumps", "   ", 1))   # 빈 코드는 안내
 
+    def test_ask_followup(self):
+        """가이드에 이어서 묻기: 지금 코드·방금 가이드·앞 질문이 함께 가고, 답은 그 가이드의 qa에 쌓임"""
+        modviz.practice_edit(lambda d: d.__setitem__("json.dumps", {"key": "json.dumps", "brief": "## 실습 과제\n1. set을 JSON으로\n", "ctx": "[맥락]",
+                                                                    "guides": [{"at": "x", "text": "## 다음에 할 일\nL2를 list로", "lines": 2}]}))
+        code = "import json\nx = {1, 2}\n"
+        self.wait(self.app.practice_ask("ollama", "m", "json.dumps", "L2는 왜 오류야?", code)["data"]["job"])
+        p = self.seen[-1]
+        for want in ("L2를 list로", "   2| x = {1, 2}", "L2는 왜 오류야?", "1. set을 JSON으로", "과제 전체의 정답 코드는 쓰지 않는다"):
+            self.assertIn(want, p)
+        self.assertIn("(없음)", p.split("[앞서 주고받은 질문]")[1].split("[학생 질문]")[0])
+        self.wait(self.app.practice_ask("ollama", "m", "json.dumps", "그럼 어떻게?", code)["data"]["job"])
+        self.assertIn("Q: L2는 왜 오류야?", self.seen[-1])                  # 앞 질문·답을 이어서 보냄
+        qa = modviz.practice_all()["json.dumps"]["guides"][-1]["qa"]
+        self.assertEqual([x["q"] for x in qa], ["L2는 왜 오류야?", "그럼 어떻게?"])
+        self.assertIn("error", self.app.practice_ask("ollama", "m", "json.dumps", "  ", code))
+        r = self.app.practice_ask("ollama", "m", "새.멤버", "가이드 없이 질문", "")["data"]   # 가이드 전에도 물을 수 있음
+        self.wait(r["job"])
+        self.assertEqual(modviz.practice_all()["새.멤버"]["guides"][-1]["qa"][0]["q"], "가이드 없이 질문")
+
 
 if __name__ == "__main__":
     unittest.main()

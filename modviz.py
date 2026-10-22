@@ -1485,6 +1485,31 @@ PRACTICE_GUIDE = """너는 학생 옆에서 코드를 읽어 주는 코딩 코�
 학생이 실행해서 확인할 것 하나.
 """
 
+PRACTICE_ASK = """너는 학생 옆에서 코드를 읽어 주는 코딩 코치다. 학생은 `{title}`을(를) 익히려고 아래 과제를 짜는 중이고, 방금 받은 가이드에 대해 질문했다.
+학생 수준: {level}
+
+[과제]
+{task}
+
+[지금 학생 코드 — 줄 번호 붙음]
+{code}
+
+[방금 준 가이드]
+{guide}
+
+[앞서 주고받은 질문]
+{qa}
+
+[학생 질문]
+{question}
+
+규칙:
+- 질문에 바로, 구체적으로 답한다. 학생 코드의 줄을 가리킬 때는 L12처럼 쓴다.
+- 개념 설명과 5줄 이하의 짧은 예시 코드는 괜찮지만, 과제 전체의 정답 코드는 쓰지 않는다.
+  학생이 정답을 보여 달라고 하면 먼저 한 단계 더 구체적인 힌트로 이끌고, 그래도 막히면 막힌 부분의 핵심 몇 줄만 보여 준다.
+- 질문이 오류에 관한 것이면 무슨 오류인지·왜 났는지·어떻게 고치는지 순서로.
+"""
+
 # 실행 전에 알릴 코드 (파일 삭제·프로그램 실행·네트워크·장비 통신 등) — 실제로 실행되므로
 PRACTICE_RISKS = [
     (r"\b(os\.(remove|unlink|rmdir|removedirs|rename|replace)|shutil\.(rmtree|move|copy\w*))\s*\(", "파일·폴더를 지우거나 옮깁니다"),
@@ -1875,9 +1900,15 @@ def _resolve_dotted(d):
     return o
 
 
+DOC_RET_SKIP = {"a", "an", "the", "instance", "instances", "object", "objects", "of", "or", "and", "with", "for", "that", "this",
+                "which", "new", "if", "is", "are", "be", "to", "in", "on", "by", "as", "it", "its", "one", "each", "returns", "return"}
+
+
 def doc_return_type(fn):
     """docstring의 반환 설명에서 클래스 찾기 — Google('Returns:\n  A `keras.Model` instance.'), NumPy('Returns\n---\nout : ndarray'),
-    Sphinx(':rtype: pandas.DataFrame'). 백틱 안 이름 → 'x : 타입' → 점이 든 이름·대문자로 시작하는 이름 순으로, 실제 클래스로 풀리는 첫 것"""
+    Sphinx(':rtype: pandas.DataFrame'), 그리고 Keras 3처럼 'A model instance.'(소문자)·'A Model instance.'·'A Keras model instance.'.
+    백틱 안 이름 → 'x : 타입' → 점이 든 이름·대문자 이름 → 소문자 낱말 순으로, 그 함수의 모듈·맨 위 패키지(keras)·내장에서
+    실제 클래스로 풀리는 첫 것 (소문자는 대소문자 무시: model → keras.Model)"""
     doc = inspect.getdoc(fn) or ""
     m = re.search(r"^:r(?:eturn)?type:\s*(.+)$", doc, re.M)
     sec = m.group(1) if m else ""
@@ -1889,13 +1920,36 @@ def doc_return_type(fn):
     cands = re.findall(r"`+~?([\w.]+)`+", sec)
     cands += re.findall(r"^\s*\w+\s*:\s*([\w.]+)", sec, re.M)
     cands += re.findall(r"\b([A-Za-z_][\w]*\.[\w.]*[A-Za-z_]\w*|[A-Z][A-Za-z0-9_]+)\b", sec)
-    home = sys.modules.get(getattr(fn, "__module__", "") or "")
+    cands += [w for w in re.findall(r"\b([a-z][a-z0-9_]{2,})\b", sec) if w not in DOC_RET_SKIP]
+    modname = getattr(fn, "__module__", "") or ""
+    home = sys.modules.get(modname)
+    top = sys.modules.get(modname.split(".")[0]) if modname else None
+    spaces = [x for x in (home, top, importlib.import_module("builtins")) if x is not None]
+    is_cls = lambda t: isinstance(t, type) and t is not type(None)
+
+    def resolve(c):
+        if "." in c:
+            for d in (c, f"{modname.split('.')[0]}.{c}"):
+                try:
+                    t = _resolve_dotted(d)
+                    if is_cls(t):
+                        return t
+                except Exception:
+                    pass
+            return None
+        for ns in spaces:
+            t = getattr(ns, c, None)
+            if is_cls(t):
+                return t
+        if c.islower():                                 # 'model' → Model (그 모듈·맨 위 패키지에서 대소문자 무시)
+            for ns in spaces[:2]:
+                for k in dir(ns):
+                    if k.lower() == c and is_cls(getattr(ns, k, None)):
+                        return getattr(ns, k)
+        return None
     for c in dict.fromkeys(cands):
-        try:
-            t = _resolve_dotted(c) if "." in c else getattr(home, c, None) or getattr(importlib.import_module("builtins"), c, None)
-        except Exception:
-            t = None
-        if isinstance(t, type) and t is not type(None):
+        t = resolve(c)
+        if t is not None:
             return t
     return None
 
@@ -3502,6 +3556,45 @@ class App:
         return {"job": self._spawn(pid, model, r, tp, save), "key": key}
 
     @_wrap
+    def practice_ask(self, pid, model, key, question, code="", level="beginner"):
+        """실습 AI 가이드에 이어서 묻기 — 지금 코드·방금 가이드·앞 질문을 함께 보냄. 답은 그 가이드의 qa에 붙는다"""
+        model, question = (model or "").strip(), (question or "").strip()
+        if not model:
+            raise AIError("모델을 선택하거나 입력하세요.")
+        if not question:
+            raise ValueError("질문을 입력하세요.")
+        r = self._prov(pid)
+        if PROVIDERS[pid]["needs_key"] and not r["key"]:
+            raise AIError("API 키가 없습니다. [AI 설정]에서 키를 입력하세요.")
+        level = level if level in PRACTICE_LEVELS else "beginner"
+        ent = practice_all().get(key) or {}
+        guides = ent.get("guides") or []
+        g = guides[-1] if guides else {}
+        gi = len(guides) - 1 if guides else None           # 이 가이드에 답을 붙임 (그 사이 새 가이드가 생겨도)
+        prev = "\n\n".join(f"Q: {x['q']}\nA: {x['a'][:1500]}" for x in (g.get("qa") or [])[-6:]) or "(없음)"
+        numbered = "\n".join(f"{i:>4}| {l}" for i, l in enumerate((code or "")[:PRACTICE_CODE_MAX].split("\n"), 1)) if (code or "").strip() else "(아직 코드 없음)"
+        ctx = ent.get("ctx") or f"[실습 대상: `{key}` — 소스 맥락 없음]"
+        tp = {"title": key, "system": SYSTEM_PROMPT,
+              "prompt": ctx + "\n\n" + "─" * 30 + "\n" + PRACTICE_ASK.format(
+                  title=key, level=PRACTICE_LEVELS[level], task=practice_task(ent.get("brief")), code=numbered,
+                  guide=(g.get("text") or "(아직 AI 가이드를 받지 않음)")[:6000], qa=prev, question=question)}
+
+        def save(job):
+            def f(d):
+                e = d.setdefault(key, {"key": key})
+                gs = e.setdefault("guides", [])
+                if gi is None or gi >= len(gs):
+                    gs.append({"at": time.strftime("%m-%d %H:%M"), "text": "", "lines": 0})
+                    tgt = gs[-1]
+                else:
+                    tgt = gs[gi]
+                tgt.setdefault("qa", []).append({"q": question, "a": job["text"], "at": time.strftime("%H:%M")})
+                tgt["qa"] = tgt["qa"][-30:]
+                e["ts"] = time.time()
+            practice_edit(f)
+        return {"job": self._spawn(pid, model, r, tp, save), "key": key}
+
+    @_wrap
     def practice_risks(self, code):
         return practice_risks(code)
 
@@ -3829,7 +3922,14 @@ button.mchip:hover{border-color:var(--accent);color:var(--accent)}
 .pr-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 16px 10px;border-bottom:1px solid var(--line-soft)}
 .pr-acts .st,.vs-ptabs .st{font-size:12px;color:var(--muted)}
 .pr-brief{flex:1;overflow:auto;padding:12px 18px 30px}
-.pr-right{display:grid;grid-template-rows:auto minmax(0,1fr) minmax(150px,36%) auto;min-height:0;min-width:0}
+.pr-right{display:grid;grid-template-rows:auto minmax(80px,1fr) 6px var(--pr-ph,36%) auto;min-height:0;min-width:0}   /* --pr-ph: 아래 패널 높이 (끌어서 조절) */
+.vs-split{cursor:row-resize;background:var(--line);position:relative} .vs-split:hover,.vs-split.on{background:var(--accent)}
+.vs-split::after{content:'';position:absolute;left:50%;top:1px;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:color-mix(in srgb,var(--text) 25%,transparent)}
+body.pr-dragging,body.pr-dragging *{cursor:row-resize!important;user-select:none!important}
+.vs-ptabs .pbtn{background:none;border:1px solid transparent;border-radius:5px;color:var(--muted);padding:2px 7px;font-size:13px;text-transform:none;letter-spacing:0} .vs-ptabs .pbtn:hover{border-color:var(--line);color:var(--text)}
+.pr-ask{display:flex;gap:6px;align-items:flex-end;padding:8px 10px;border-top:1px solid var(--line-soft)} .pr-ask textarea{flex:1;resize:none;min-height:34px;max-height:120px;font-size:13px}
+.pr-q{margin:16px 0 6px;padding:8px 12px;border-radius:8px;background:color-mix(in srgb,var(--accent) 12%,transparent);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);white-space:pre-wrap}
+.pr-q small{color:var(--muted);margin-left:6px} .pr-qa-a{padding:0 2px}
 .vs-tabs{display:flex;align-items:center;gap:6px;padding:0 8px 0 0;background:var(--panel);border-bottom:1px solid var(--line);height:38px}
 .vs-tab{display:flex;align-items:center;gap:6px;height:100%;padding:0 14px;background:var(--sunk);border-right:1px solid var(--line);border-top:2px solid var(--accent);font-size:13px}
 .vs-dirty{color:var(--muted);font-size:11px}
@@ -4268,9 +4368,11 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
           <div class="pr-right">
             <div class="vs-tabs"><span class="vs-tab"><span class="vs-py">🐍</span><b id="pr-fname">practice.py</b><span class="vs-dirty" id="pr-dirty" hidden>●</span></span><span class="spacer"></span><button class="btn sm" id="pr-run" title="지금 탐색 환경의 파이썬으로 실행 (Ctrl+Enter · F5)">▶ 실행</button><button class="btn sm primary" id="pr-guide" title="AI가 지금까지 쓴 코드와 실행 결과를 읽고 다음 할 일·부족한 점·오류를 짚어 줍니다 (Ctrl+/)">💡 AI 가이드 <kbd>Ctrl+/</kbd></button></div>
             <div class="vs" id="pr-ed"><div class="vs-inner"><div class="vs-gut" id="pr-gut"></div><div class="vs-code"><div class="vs-cur" id="pr-cur"></div><pre class="vs-hl" id="pr-hl"></pre><textarea id="pr-ta" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" aria-label="실습 코드 편집기"></textarea></div></div></div>
-            <div class="vs-panel"><div class="vs-ptabs"><button data-pp="guide" class="on">AI 가이드</button><button data-pp="out">출력</button><span class="spacer"></span><span class="st" id="pr-gstatus"></span></div>
+            <div class="vs-split" id="pr-split" title="끌어서 아래 창 크기 조절 · 더블클릭: 원래 크기"></div>
+            <div class="vs-panel"><div class="vs-ptabs"><button data-pp="guide" class="on">AI 가이드</button><button data-pp="out">출력</button><span class="spacer"></span><span class="st" id="pr-gstatus"></span><button class="pbtn" id="pr-pmax" title="아래 창 크게 / 원래대로">⤢</button></div>
               <div id="pr-guide-body" class="md vs-pbody"><div class="hint">코드를 쓰다가 <b>Ctrl+/</b>를 누르면 AI가 지금까지 쓴 코드를 읽고 무엇을 해야 하는지, 무엇이 부족한지 알려 줍니다.</div></div>
-              <pre id="pr-out" class="vs-pbody vs-out" hidden></pre></div>
+              <pre id="pr-out" class="vs-pbody vs-out" hidden></pre>
+              <div class="pr-ask" id="pr-ask"><textarea class="field" id="pr-askq" rows="1" placeholder="이 가이드에 대해 더 묻기 — 예: L5는 왜 dict여야 해? (Enter: 보내기 · Shift+Enter: 줄바꿈)"></textarea><button class="btn primary sm" id="pr-asksend">질문</button></div></div>
             <div class="vs-status" id="pr-sb"></div>
           </div>
         </div>
@@ -6304,8 +6406,51 @@ async function prOpen() {
   $("#pr-brief").textContent = PR.brief ? "실습 가이드 다시 만들기" : "실습 가이드 만들기";
   const ta = prTA(); ta.value = e.code != null ? e.code : (PR.starter || ""); prPaint(); $("#pr-dirty").hidden = true;
   const g = (e.guides || []).slice(-1)[0];
-  $("#pr-guide-body").innerHTML = g ? `<div class="hint" style="margin-bottom:8px">지난 가이드 · ${esc(g.at)}</div>` + prLinks(md(g.text)) : `<div class="hint">코드를 쓰다가 <b>Ctrl+/</b>를 누르면 AI가 지금까지 쓴 코드를 읽고 무엇을 해야 하는지, 무엇이 부족한지 알려 줍니다.</div>`;
+  PR.guide = g ? {at: g.at, text: g.text || "", qa: g.qa || [], old: true} : null;
+  prGuideRender();
   $("#pr-out").textContent = ""; prPanel("guide");
+}
+function prGuideRender(live) {          // 가이드 본문 + 이어서 묻고 답한 것 (live: 지금 받는 중인 답 {q, a})
+  const body = $("#pr-guide-body"), G = PR.guide;
+  if (!G && !live) { body.innerHTML = `<div class="hint">코드를 쓰다가 <b>Ctrl+/</b>를 누르면 AI가 지금까지 쓴 코드를 읽고 무엇을 해야 하는지, 무엇이 부족한지 알려 줍니다. 아래 칸에서 더 물어볼 수도 있습니다.</div>`; return; }
+  const stick = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
+  let h = G && G.old ? `<div class="hint" style="margin-bottom:8px">지난 가이드 · ${esc(G.at || "")}</div>` : "";
+  if (G && G.text) h += prLinks(md(G.text));
+  [...(G ? G.qa : []), ...(live ? [live] : [])].forEach(x => {
+    h += `<div class="pr-q">${esc(x.q)}${x.at ? `<small>${esc(x.at)}</small>` : ""}</div><div class="pr-qa-a">${x.a ? prLinks(md(x.a)) : '<div class="hint">답을 쓰는 중…</div>'}</div>`;
+  });
+  body.innerHTML = h;
+  if (live && stick) body.scrollTop = body.scrollHeight;
+}
+async function prAsk() {
+  const ta = $("#pr-askq"), q = ta.value.trim(); if (!q || !PR.key) return;
+  if (PR.gjob) { toast("AI가 답하는 중입니다 — 끝난 뒤 다시 물어보세요", true); return; }
+  const m = prModel(); if (!m) return;
+  prFlush();
+  const key = PR.key, live = {q, a: ""};
+  ta.value = ""; prPanel("guide"); prGuideRender(live); $("#pr-asksend").disabled = $("#pr-guide").disabled = true; $("#pr-stop").disabled = false;
+  try {
+    const r = await call("practice_ask", S.ai.pid, m.model, key, q, prTA().value, S.ai.level);
+    PR.gjob = r.job;
+    const res = await prPoll(r.job, t => { if (PR.key === key) { live.a = t; prGuideRender(live); } }, "#pr-gstatus", `${m.p.label} · ${m.model}`);
+    if (PR.key !== key) return;
+    if (!PR.guide) PR.guide = {text: "", qa: []};
+    if (res.text) PR.guide.qa.push({q, a: res.text, at: new Date().toTimeString().slice(0, 5)});
+    prGuideRender();
+    if (res.error) $("#pr-guide-body").insertAdjacentHTML("beforeend", `<div class="errbox">${esc(res.error)}</div>`);
+  } catch (e) { $("#pr-guide-body").insertAdjacentHTML("beforeend", `<div class="errbox">${esc(e.message)}</div>`); ta.value = q; }
+  finally { PR.gjob = null; $("#pr-asksend").disabled = $("#pr-guide").disabled = false; $("#pr-stop").disabled = !PR.job; aiWaitShow(null); }
+}
+// 아래 창(AI 가이드·출력) 높이: 끌기 막대 · ⤢ · 더블클릭 원래대로 — 높이는 기억
+function prPanelH(px, save = true) {
+  const right = $(".pr-right"); if (!right) return;
+  if (px == null) right.style.removeProperty("--pr-ph");
+  else right.style.setProperty("--pr-ph", Math.round(px) + "px");
+  if (save) store("modviz-pr-ph", px == null ? "" : String(Math.round(px)));
+}
+function prPanelFit() {                      // 창이 작아져도 편집기·패널이 다 사라지지 않게
+  const right = $(".pr-right"), v = parseInt(store("modviz-pr-ph") || "", 10); if (!right) return;
+  if (v > 0) prPanelH(Math.max(90, Math.min(v, right.clientHeight - 150)), false); else prPanelH(null, false);
 }
 function prStarter(t) {           // 가이드의 '## 시작 코드' 아래 첫 python 블록
   const sec = (t || "").split(/^##\s*시작 코드\s*$/m)[1] || "";
@@ -6392,7 +6537,7 @@ function prJump(n) {
   const ed = $("#pr-ed"), y = PR_PAD + (n - 1) * PR_LH; if (y < ed.scrollTop || y > ed.scrollTop + ed.clientHeight - 40) ed.scrollTop = Math.max(0, y - ed.clientHeight / 3);
 }
 function prLinks(html) { return html.replace(/(>[^<]*)/g, seg => seg.replace(/\bL(\d+)(?:\s*[-~]\s*L?(\d+))?\b/g, (m, a) => `<a class="prl" data-prl="${a}" title="편집기의 ${a}번째 줄로">${m}</a>`)); }
-function prPanel(w) { $$(".vs-ptabs [data-pp]").forEach(b => b.classList.toggle("on", b.dataset.pp === w)); $("#pr-guide-body").hidden = w !== "guide"; $("#pr-out").hidden = w !== "out"; }
+function prPanel(w) { $$(".vs-ptabs [data-pp]").forEach(b => b.classList.toggle("on", b.dataset.pp === w)); $("#pr-guide-body").hidden = $("#pr-ask").hidden = w !== "guide"; $("#pr-out").hidden = w !== "out"; }
 function prModel() {
   const p = S.ai.cfg && S.ai.cfg.providers && S.ai.cfg.providers[S.ai.pid];
   if (!p) { toast("AI 설정을 먼저 불러오는 중입니다", true); return null; }
@@ -6442,7 +6587,8 @@ async function prGuide() {
   try {
     const r = await call("practice_guide", S.ai.pid, m.model, key, code, prLineCol().ln, run, S.ai.level);
     PR.gjob = r.job;
-    const res = await prPoll(r.job, t => { if (PR.key === key) body.innerHTML = prLinks(md(t)); }, "#pr-gstatus", `${m.p.label} · ${m.model}`);
+    PR.guide = {text: "", qa: []};
+    const res = await prPoll(r.job, t => { if (PR.key === key) { PR.guide.text = t; prGuideRender(); } }, "#pr-gstatus", `${m.p.label} · ${m.model}`);
     if (res.error && PR.key === key) body.insertAdjacentHTML("afterbegin", `<div class="errbox">${esc(res.error)}</div>`);
   } catch (e) { body.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; }
   finally { PR.gjob = null; $("#pr-guide").disabled = false; $("#pr-stop").disabled = !PR.job; aiWaitShow(null); }
@@ -6478,6 +6624,25 @@ async function prRun() {
   $("#pr-stop").addEventListener("click", () => { [PR.job, PR.gjob].forEach(j => j && call("ai_stop", j)); });
   $("#pr-starter").addEventListener("click", () => { if (!PR.starter) return; const t = prTA(); t.focus(); prIns(PR.starter, 0, t.value.length); prPaint(); prSaveSoon(); });
   $$(".vs-ptabs [data-pp]").forEach(b => b.addEventListener("click", () => prPanel(b.dataset.pp)));
+  $("#pr-asksend").addEventListener("click", prAsk);
+  $("#pr-askq").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); prAsk(); } });
+  $("#pr-askq").addEventListener("input", e => { const t = e.target; t.style.height = "auto"; t.style.height = Math.min(120, t.scrollHeight) + "px"; });
+  const sp = $("#pr-split");
+  sp.addEventListener("mousedown", e => {
+    if (e.button !== 0) return; e.preventDefault();
+    const right = $(".pr-right"), sb = $("#pr-sb").offsetHeight;
+    sp.classList.add("on"); document.body.classList.add("pr-dragging");
+    const mv = ev => { const r = right.getBoundingClientRect(); prPanelH(Math.max(90, Math.min(r.bottom - sb - ev.clientY - 3, r.height - 150)), false); };
+    const up = () => { removeEventListener("mousemove", mv); removeEventListener("mouseup", up); sp.classList.remove("on"); document.body.classList.remove("pr-dragging");
+      prPanelH(parseInt(getComputedStyle(right).getPropertyValue("--pr-ph"), 10) || null); };
+    addEventListener("mousemove", mv); addEventListener("mouseup", up);
+  });
+  sp.addEventListener("dblclick", () => prPanelH(null));
+  $("#pr-pmax").addEventListener("click", () => {
+    const right = $(".pr-right"), cur = $(".vs-panel").offsetHeight, big = Math.round(right.clientHeight * 0.7);
+    prPanelH(cur >= big - 10 ? null : big);
+  });
+  addEventListener("resize", prPanelFit); prPanelFit();
   $("#pane-practice").addEventListener("click", e => { const l = e.target.closest("[data-prl]"); if (l) { e.preventDefault(); prJump(+l.dataset.prl); } });
   $("#pr-ed").addEventListener("mousedown", e => { if (e.target === $("#pr-ed") || e.target.closest(".vs-gut")) { setTimeout(() => ta.focus(), 0); } });
   addEventListener("beforeunload", prFlush);

@@ -69,6 +69,26 @@ class ReturnTypeTest(unittest.TestCase):
             self.assertIs(modviz.return_type(f), fakelib.Model, f.__name__)
         self.assertIsNone(modviz.return_type(fakelib.nothing))
 
+    def test_keras3_style_lowercase(self):
+        """Keras 3: 'Returns: A model instance.' — 소문자, 백틱 없음, Model은 함수 모듈이 아니라 맨 위 패키지에 있음"""
+        pkg = self.tmp / "fakepkg"
+        pkg.mkdir()
+        (pkg / "__init__.py").write_text("from fakepkg.core import Model\n", encoding="utf-8")
+        (pkg / "core.py").write_text("class Model:\n    @property\n    def output(self):\n        return 1\n", encoding="utf-8")
+        (pkg / "apps.py").write_text('def Net():\n    """망\n\n    Returns:\n        A model instance.\n    """\n\n'
+                                     'def Net2():\n    """망\n\n    Returns:\n        A Keras model instance.\n    """\n\n'
+                                     'def Net3():\n    """망\n\n    Returns:\n        A Model instance.\n    """\n', encoding="utf-8")
+        try:
+            import fakepkg
+            import fakepkg.apps as apps
+            for f in (apps.Net, apps.Net2, apps.Net3):
+                self.assertIs(modviz.return_type(f), fakepkg.Model, f.__name__)
+            d = modviz.Core().lookup("fakepkg.apps.Net.output")
+            self.assertEqual((d["member"], d["via"]["public"]), ("Model.output", "fakepkg.Model"))
+        finally:
+            for k in [k for k in sys.modules if k.startswith("fakepkg")]:
+                sys.modules.pop(k)
+
     def test_lookup_through_return_type(self):
         d = modviz.Core().lookup("fakelib.MakeNet.layers")
         self.assertEqual((d["kind"], d["member"]), ("property", "Model.layers"))
