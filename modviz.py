@@ -1988,12 +1988,36 @@ def return_type(fn):
             ann = inspect.signature(fn).return_annotation
         except Exception:
             ann = None
+    if isinstance(ann, str):                            # -> "AIMessage" (from __future__ import annotations 등): 그 함수의 모듈에서 이름 풀기
+        ann = _ann_from_str(ann, fn)
     if ann is None or ann is inspect.Signature.empty:
         return doc_return_type(fn)                      # 표기가 없으면 docstring의 Returns 부분
-    args = [a for a in getattr(ann, "__args__", ()) or () if a is not type(None)]
-    if getattr(ann, "__origin__", None) is not None and args and not isinstance(ann.__origin__, type):
-        ann = args[0]                                   # Optional[X] / Union[X, None] → X
-    origin = getattr(ann, "__origin__", None)
+    return ann_class(ann)
+
+
+def _ann_from_str(text, fn):
+    """문자열 타입 표기 → 클래스 ('AIMessage', 'Optional[Foo]', 'pkg.Bar | None')"""
+    names = [x for x in re.findall(r"[A-Za-z_][\w.]*", text) if x not in ("Optional", "Union", "None", "typing", "List", "Dict")]
+    g = getattr(unwrapped(fn), "__globals__", None) or vars(sys.modules.get(getattr(fn, "__module__", "") or "") or object())
+    for n in names:
+        try:
+            t = _resolve_dotted(n) if "." in n else g.get(n)
+        except Exception:
+            t = None
+        if isinstance(t, type):
+            return t
+    return None
+
+
+def ann_class(ann):
+    """타입 표기 → 클래스 하나: Optional[X]/X | None → X, list[int] → list, str | list[...] → str"""
+    import typing
+    if ann is None or ann is inspect.Signature.empty:
+        return None
+    origin = typing.get_origin(ann)
+    args = [a for a in typing.get_args(ann) if a is not type(None)]
+    if origin is typing.Union or (origin is not None and type(origin).__name__ == "type" and origin.__name__ == "UnionType"):
+        return ann_class(args[0]) if args else None     # Optional[X] / X | None / str | list → 앞의 것
     if isinstance(origin, type):
         return origin                                   # list[int] → list
     return ann if isinstance(ann, type) else None
@@ -2319,11 +2343,74 @@ class Core:
             d["owner"] = {"id": self._cls_id(m.owner_cls), "name": m.owner_cls.__qualname__}
         return d
 
-    def lookup(self, dotted):
-        """'numpy.linalg.norm', 'os.path.join', 'builtins.print' 같은 경로의 객체 요약 (Code Tutor 정의 탐색용)."""
+    GUESS_BUILTINS = ("str", "list", "dict", "bytes", "tuple", "set", "int", "float", "frozenset", "bytearray")
+
+    def _hint_type(self, path):
+        """힌트 경로('langchain_openai.ChatOpenAI', 'x.ChatPromptTemplate.from_template()') → 클래스 | None (조용히, 기억해 둠)"""
+        cache = self.__dict__.setdefault("_hint_cache", {})
+        if path in cache:
+            return cache[path]
+        t = None
+        try:
+            parts, obj, rest = path.split("."), None, []
+            with quiet():
+                for i in range(len(parts), 0, -1):
+                    if any(p.endswith("()") for p in parts[:i]):
+                        continue
+                    try:
+                        obj, rest = importlib.import_module(".".join(parts[:i])), parts[i:]
+                        break
+                    except Exception:
+                        continue
+                if obj is not None:
+                    for a in rest:
+                        obj = getattr(obj, a[:-2] if a.endswith("()") else a)
+                        if a.endswith("()"):
+                            obj = return_type(obj)
+                            if obj is None:
+                                break
+            t = obj if isinstance(obj, type) else None
+        except Exception:
+            t = None
+        cache[path] = t
+        return t
+
+    def _guess(self, attr, hints):
+        """타입을 모르는 값의 멤버 attr → 그 이름을 가진 타입 (이 파일에서 쓰는 객체의 타입 먼저, 그다음 내장 타입) + 같은 이름을 가진 다른 타입들"""
+        found = []
+        for h in hints or []:
+            t = self._hint_type(h)
+            if t is not None and t not in found and hasattr(t, attr):
+                found.append(t)
+        for n in self.GUESS_BUILTINS:
+            t = getattr(importlib.import_module("builtins"), n)
+            if t not in found and attr in getattr(t, "__dict__", {}):
+                found.append(t)
+        if not found:
+            return None, []
+        name = lambda t: t.__qualname__ if t.__module__ == "builtins" else f"{t.__module__.split('.')[0]}.{t.__qualname__}"
+        return found[0], [name(t) for t in found[1:6]]
+
+    def _guess_note(self, attr, t, others, after=""):
+        pub = t.__qualname__ if t.__module__ == "builtins" else next(
+            (f"{top}.{t.__qualname__}" for top in [t.__module__.split(".")[0]] if getattr(sys.modules.get(top), t.__qualname__, None) is t),
+            f"{t.__module__}.{t.__qualname__}")
+        return {"guess": True, "attr": attr, "after": after, "type": f"{t.__module__}.{t.__qualname__}", "public": pub, "others": others, "func": after}
+
+    def lookup(self, dotted, hints=None):
+        """'numpy.linalg.norm', 'os.path.join', 'builtins.print' 같은 경로의 객체 요약 (Code Tutor 정의 탐색용).
+        hints: 그 파일에서 쓰는 객체들의 타입 경로 — '?.split'(받는 쪽 타입을 모름)이나 반환 타입을 알 수 없는 호출 뒤의 멤버를 추정할 때 씀"""
         dotted = (dotted or "").strip().strip(".")
         if not dotted:
             raise ValueError("찾을 이름이 없습니다.")
+        guess_via = None
+        if dotted.startswith("?."):                  # s.split() — s의 타입을 코드만으로는 모름 → 그 이름을 가진 타입으로 추정
+            attr = dotted[2:].split(".")[0]
+            t, others = self._guess(attr, hints)
+            if t is None:
+                raise ValueError(f"'{attr}'이(가) 어떤 객체의 멤버인지 코드만으로는 알 수 없습니다 — 그 변수에 무엇을 넣었는지(대입한 줄)를 확인해 보세요.")
+            guess_via = self._guess_note(attr, t, others)
+            dotted = f"{t.__module__}.{t.__qualname__}.{dotted[2:]}"
         parts = dotted.split(".")
         mod, modname, rest, err = None, "", [], ""
         with quiet():
@@ -2340,15 +2427,35 @@ class Core:
         if mod is None:
             raise ValueError(f"'{dotted}'을(를) 이 환경에서 찾지 못했습니다 — 설치되지 않았거나 import에 실패했습니다.\n{err}")
         obj = mod
-        via = None
+        via = guess_via
+        field = None
         for k, a in enumerate(rest):
             call = a.endswith("()")
             name = a[:-2] if call else a
+            fields = getattr(obj, "model_fields", None) if isinstance(obj, type) else None
+            if not isinstance(fields, dict) and isinstance(obj, type):
+                fields = getattr(obj, "__fields__", None)          # pydantic v1
+            if isinstance(fields, dict) and name in fields and not hasattr(obj, name):
+                f = fields[name]                                     # 필드는 클래스 속성이 아니라 model_fields에만 있음
+                if k + 1 < len(rest):                                # .content.split → 필드 타입(str | list → str)으로 이어서
+                    t = ann_class(getattr(f, "annotation", None) or getattr(f, "outer_type_", None))
+                    if t is not None:
+                        obj = t
+                        continue
+                field = (obj, name, f)                               # 표시·이동은 필드를 가진 클래스 기준으로
+                obj = f
+                continue
             try:
                 obj = getattr(obj, name)
             except AttributeError:
                 # x = MobileNetV2(...) 처럼 대문자 이름이 사실 '객체를 만들어 돌려주는 함수'면 → 그 함수가 돌려주는 타입에서 찾기
                 rt = return_type(obj) if callable(obj) and not isinstance(obj, type) and not inspect.ismodule(obj) else None
+                if (rt is None or not hasattr(rt, name)) and k > 0 and not inspect.ismodule(obj):   # 타입을 모르는 값의 멤버 → 이름으로 추정
+                    g, others = self._guess(name, hints)
+                    if g is not None:
+                        via = self._guess_note(name, g, others, ".".join([modname] + rest[:k]))
+                        obj = getattr(g, name)
+                        continue
                 if rt is None or not hasattr(rt, name):
                     raise ValueError(f"'{'.'.join([modname] + rest[:k])}'에 '{name}'이(가) 없습니다."
                                      + (f"\n'{'.'.join([modname] + rest[:k])}'은(는) 함수라서, 그 결과에 '{name}'이 있는지는 실행해 봐야 알 수 있습니다." if callable(obj) and not isinstance(obj, type) else "")) from None
@@ -2357,6 +2464,12 @@ class Core:
                 obj = getattr(rt, name)
             if call:  # 'sqlite3.connect()' — 그 호출이 돌려주는 값의 타입으로 이동
                 rt = return_type(obj)
+                if rt is None and k + 1 < len(rest):      # 돌려주는 타입을 모르면 다음 이름(.split 등)을 가진 타입으로 추정
+                    nxt = rest[k + 1].rstrip("()")
+                    g, others = self._guess(nxt, hints)
+                    if g is not None:
+                        via = self._guess_note(nxt, g, others, ".".join([modname] + rest[:k + 1]))
+                        rt = g
                 if rt is None:
                     raise ValueError(f"'{'.'.join([modname] + rest[:k + 1])}'이(가) 돌려주는 값의 타입을 알 수 없습니다 "
                                      f"(반환 타입 표기가 없는 함수). '{name}' 자체를 확인해 보세요.")
@@ -2364,6 +2477,10 @@ class Core:
         kind = classify(obj)
         target = unwrapped(getattr(obj, "fget", obj) if kind == "property" else obj)   # 데코레이터로 감싼 함수는 원래 정의 위치로
         doc = safe_doc(target) if kind != "data" else safe_doc(type(obj))
+        if field is not None and obj is field[2]:            # pydantic 필드: 설명(description)·타입 표기
+            fd = getattr(field[2], "description", None) or ""
+            fa = getattr(field[2], "annotation", None)
+            doc = (fd + "\n\n" if fd else "") + f"{field[0].__qualname__}의 필드 — 타입: {fa.__name__ if isinstance(fa, type) else str(fa).replace('typing.', '')}"
         loc = None
         try:
             f = inspect.getsourcefile(target)
@@ -2396,7 +2513,9 @@ class Core:
         except Exception:
             pass
         member = ".".join(rest)
-        if "()" in dotted or via:  # 호출 결과를 거친 경로 → ModViz에서 열 수 있는 실제 위치(모듈 + 클래스.멤버)로
+        if field is not None and obj is field[2]:
+            modname, member, defined_in = field[0].__module__, f"{field[0].__qualname__}.{field[1]}", field[0].__module__
+        elif "()" in dotted or via:  # 호출 결과를 거친 경로 → ModViz에서 열 수 있는 실제 위치(모듈 + 클래스.멤버)로
             oc = getattr(target, "__objclass__", None)
             rm = getattr(oc, "__module__", None) or getattr(target, "__module__", None)
             qn = getattr(target, "__qualname__", None)
@@ -3193,8 +3312,8 @@ class App:
 
     # ── 분석 (활성 환경으로 전달) ────────────────────────────────
     @_wrap
-    def lookup(self, dotted):
-        return self._call("lookup", dotted)
+    def lookup(self, dotted, hints=None):
+        return self._call("lookup", dotted, hints)
 
     @_wrap
     def scan(self, refresh=False):

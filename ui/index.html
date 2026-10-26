@@ -1396,7 +1396,7 @@ function showFile(el,f,p){
 async function peekLib(el,k,t,line){
   const label=k==='builtin'?'내장':'라이브러리';
   S.peek={kind:k,target:t,line};
-  $('#peek').innerHTML=`<div class="pk-h"><b>${esc(t.replace(/^builtins\./,'').replace(/^\.+/,''))}</b><span class="tag ${k==='builtin'?'bi':'lib'}">${label}</span><button class="pk-x">✕</button></div><div class="pk-b"><span class="spin"></span>찾는 중…</div>`;
+  $('#peek').innerHTML=`<div class="pk-h"><b>${esc(t.replace(/^builtins\./,'').replace(/^\?\./,'').replace(/^\.+/,'').replace(/\(\)/g,''))}</b><span class="tag ${k==='builtin'?'bi':'lib'}">${label}</span><button class="pk-x">✕</button></div><div class="pk-b"><span class="spin"></span>찾는 중…</div>`;
   placePeek(el);
   if(S.symbols.nolookup){$('#peek .pk-b').innerHTML=`<div class="pk-meta">외부 모듈 <b>${esc(t)}</b>에서 가져온 이름입니다.<br>자바스크립트 라이브러리 소스 탐색은 지원하지 않습니다.</div>`;return}
   // 파일이 있는 문서는 파이썬이 import하는 순서처럼 프로젝트 안의 파일(자체 모듈·상대 import·GitHub 저장소)에서 먼저 찾고,
@@ -1423,7 +1423,8 @@ async function peekLib(el,k,t,line){
     ${d.doc&&d.doc.trim()!==d.summary?`<details><summary>설명 전체</summary><pre>${esc(d.doc)}</pre></details>`:''}
     <div class="pk-loc">${loc}</div>
     <div class="pk-env">탐색 환경: ${esc(d.env?d.env.name:'Code Tutor 앱 환경')} · Python ${esc(d.python)} · <span title="${esc(d.executable)}">${esc(d.executable)}</span></div>
-    ${d.via?`<div class="pk-note"><b>${esc(d.via.func.split('.').pop())}</b>는 함수라서, 그 함수가 돌려주는 <b>${esc(d.via.public||d.via.type)}</b>에서 찾았습니다 (문서의 반환 설명 기준)</div>`:''}
+    ${d.via&&d.via.guess?`<div class="pk-note">🔎 <b>추정</b> — ${d.via.after?`<b>${esc(d.via.after.split('.').pop())}</b>이(가) 돌려주는 값의`:'이 값의'} 타입을 코드만으로는 알 수 없어, <b>${esc(d.via.attr)}</b>을(를) 가진 <b>${esc(d.via.public)}</b>${d.via.public.includes('.')?'(이 파일에서 쓰는 객체)':''}의 것으로 보여 줍니다.${d.via.others&&d.via.others.length?`<br><span style="color:var(--m)">같은 이름이 있는 다른 타입: ${d.via.others.map(esc).join(', ')}</span>`:''}</div>`
+      :d.via?`<div class="pk-note"><b>${esc(d.via.func.split('.').pop())}</b>는 함수라서, 그 함수가 돌려주는 <b>${esc(d.via.public||d.via.type)}</b>에서 찾았습니다 (문서의 반환 설명 기준)</div>`:''}
     ${d.fallback_from?`<div class="pk-note">현재 탐색 환경 <b>${esc(d.fallback_from)}</b>에는 없어서 <b>${esc(d.env.name)}</b>에서 찾았습니다.</div>`:''}`;
   $('#peek').insertAdjacentHTML('beforeend',`<div class="pk-f">${d.location?'<button class="pri" data-pk="src">소스 열기</button>':''}<button data-pk="mv">ModViz에서 탐색</button><button data-pk="ai">AI에게 묻기</button>${d.fallback_from?'<button data-pk="useenv">이 환경을 기본으로</button>':''}</div>`);
   placePeek(el);

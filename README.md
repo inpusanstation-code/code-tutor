@@ -145,6 +145,7 @@ Ollama를 Docker로 띄운 경우 컨테이너에 `-p 11434:11434`가 있어야 
   - 파일이 있는 폴더부터 위로 올라가며 `.git`·`pyproject.toml`·`setup.py`·`requirements.txt`·`.venv` 같은 표시가 있는 **프로젝트 맨 위 폴더**까지(최대 6단계) 찾고, 각 폴더의 `src/`도 봅니다
   - 파이썬이 import하는 순서처럼 **프로젝트 안의 파일을 먼저** 보고, 없으면 설치된 라이브러리(코드 탐색 환경)에서 찾습니다. 같은 이름의 라이브러리가 설치돼 있어도 내 프로젝트 파일이 나옵니다
 - `base_model = MobileNetV2(...)`처럼 대문자 이름이 사실 **객체를 만들어 돌려주는 함수**일 때 `base_model.layers`를 Ctrl+클릭하면, 그 함수가 돌려주는 타입(반환 타입 표기 → 없으면 docstring의 `Returns` 설명, 예: `keras.Model`)에서 찾아 `keras.Model.layers`를 보여 줍니다 (미리보기에 '함수라서 돌려주는 ○○에서 찾았습니다' 표시). 반환 타입을 알 수 없는 함수면 실행해 봐야 알 수 있다고 알려 줍니다
+- **타입을 코드만으로 알 수 없는 값의 메서드**도 Ctrl+클릭으로 찾습니다: 표기 없는 매개변수의 `s.split()`, `for` 변수의 `w.upper()`, `open(...).read().split()`, `json.dumps(...).split()` 등은 그 이름(`split`)을 가진 타입을 **이 파일에서 쓰는 객체 → 내장 타입(str·list·dict…)** 순으로 찾아 보여 주고 '🔎 추정'과 같은 이름의 다른 후보를 표시합니다. `def f(s: str)` 같은 내장 타입 표기, `chain = prompt | llm` 같은 연산자 결과(LangChain `chain.invoke` → `Runnable.invoke`), 문자열로 쓴 반환 표기(`-> "AIMessage"`), pydantic 필드(`llm.invoke(...).content` → `AIMessage.content`)도 따라갑니다
 - **코드가 읽고 쓰는 설정·데이터 파일**(`"config.ini"`, `"data.json"`, `"log.csv"`, `".env"`, `"성적.xlsx"`, `"보고서.docx"` 등 — ini·cfg·json·yaml·toml·xml·csv·txt·env·xlsx·docx…)도 코드에서 주황 점선 밑줄로 표시되고, Ctrl+클릭·F12하면 코드 파일 폴더 → 프로젝트 맨 위 → 프로젝트 안 같은 이름 파일 순으로 찾아 보여 줍니다
   - 구조 요약(ini 섹션·키, json 키, csv 열 이름), **코드에서 쓰는 키와 그 줄**, 파일 앞부분 미리보기, **파일 열기**
   - 같은 이름이 여러 개면 가까운 것부터 골라 볼 수 있고, 못 찾았는데 그 줄이 파일을 쓰는 코드(`open(..., "w")`, `json.dump` 등)면 "실행해야 생기는 파일"이라고 알려 줍니다

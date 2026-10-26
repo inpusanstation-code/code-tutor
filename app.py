@@ -1703,9 +1703,18 @@ class Api:
         act = envs["active"]
         info = lambda e: {"id": e["id"], "name": e["name"], "version": e.get("version", "")}
         cur = next((e for e in envs["envs"] if e["id"] == act), None)
-        top = dotted.lstrip(".").split(".")[0]
+        guess = dotted.startswith("?.")            # 받는 쪽 타입을 모르는 멤버(s.split) — 이 파일의 객체 타입·내장 타입으로 추정
+        top = "" if guess else dotted.lstrip(".").split(".")[0]
         same = lambda a, b: os.path.normcase(str(a)) == os.path.normcase(str(b))
         d = self._doc(doc_id) if doc_id else None
+        hints = []
+        if d and d.get("lang") == "python":
+            try:
+                a = symbols.analyze(d["content"], "python")
+                hints = list(dict.fromkeys([v for v in (a.get("types") or {}).values() if not v.startswith("?")]
+                                           + [v for v in (a.get("imports") or {}).values() if not v.startswith(".")]))[:60]
+            except Exception:
+                hints = []
         te = self._trace_env(d) if d else None
         own = None
         if te and te["source"] != "app" and not (cur and same(cur["python"], te["python"])):
@@ -1718,14 +1727,14 @@ class Api:
                         own = next((e for e in envs2 if e["id"] == reg["data"]["id"]), None)
                 except Exception:
                     own = None
-        if own is not None and self._env_has(own["python"], top):
+        if own is not None and (guess or self._env_has(own["python"], top)):
             try:
-                dd = self._probe(own).call("lookup", [dotted])
+                dd = self._probe(own).call("lookup", [dotted, hints])
                 dd["env"] = info(own)
                 return {"ok": True, "data": dd}
             except Exception:
                 pass                                       # 이 파일 환경에 없으면 아래 순서대로
-        r = self._mv.lookup(dotted)
+        r = self._mv.lookup(dotted, hints)
         if r["ok"]:
             r["data"]["env"] = info(cur) if cur else None
             return r
@@ -1735,10 +1744,10 @@ class Api:
         tried = [cur["name"]] if cur else []
         others = [e for e in envs["envs"] if e["id"] != act and (own is None or e["id"] != own["id"])]
         for e in sorted(others, key=lambda e: e.get("builtin", False)):
-            if not e.get("builtin") and not self._env_has(e["python"], top):
-                continue                                   # 설치돼 있지 않은 환경은 프로세스를 띄우지 않음
+            if guess or (not e.get("builtin") and not self._env_has(e["python"], top)):
+                continue                                   # 설치돼 있지 않은 환경은 프로세스를 띄우지 않음 (추정은 이 파일 환경에서만)
             try:
-                d = self._probe(e).call("lookup", [dotted])
+                d = self._probe(e).call("lookup", [dotted, hints])
             except Exception:
                 tried.append(e["name"])
                 continue

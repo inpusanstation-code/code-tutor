@@ -99,6 +99,56 @@ class ReturnTypeTest(unittest.TestCase):
         self.assertIn("함수라서", str(e.exception))
 
 
+class GuessTest(unittest.TestCase):
+    """타입을 코드만으로는 모르는 값의 멤버(s.split, chain.invoke, .read().split) → 이 파일의 객체 타입 → 내장 타입 순으로 추정"""
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        (self.tmp / "fakechain.py").write_text(
+            'from __future__ import annotations\n\n'
+            'class Message:\n    model_fields = {}\n\n'
+            'class Runnable:\n    def invoke(self, x) -> "Message":\n        """실행"""\n\n    def __or__(self, other) -> "Runnable":\n        return self\n\n'
+            'class Prompt(Runnable):\n    pass\n\n'
+            'def make():\n    """설명뿐"""\n', encoding="utf-8")
+        sys.path.insert(0, str(self.tmp))
+
+    def tearDown(self):
+        sys.path.remove(str(self.tmp))
+        sys.modules.pop("fakechain", None)
+
+    def test_symbols_marks_unknown(self):
+        import symbols
+        code = ("from fakechain import Prompt\np = Prompt()\nchain = p | p\nr = chain.invoke(1)\n"
+                "def f(s: str):\n    return s.split()\ndef g(s):\n    return s.split()\nopen('x').read().split()\n")
+        a = symbols.analyze(code, "python")
+        lines = code.split("\n")
+        got = {(ln, lines[ln - 1][s:e]): t for ln, s, e, k, t in a["syms"]}
+        self.assertEqual(got[(4, "invoke")], "fakechain.Prompt.__or__().invoke")     # chain = p | p → __or__ 반환값
+        self.assertEqual(got[(6, "split")], "builtins.str.split")                     # 매개변수 표기 s: str
+        self.assertEqual(got[(8, "split")], "?.split")                                # 표기 없는 매개변수 → 찾을 때 추정
+        self.assertEqual(got[(9, "split")], "io.TextIOWrapper.read().split")
+
+    def test_lookup_guess_and_string_annotation(self):
+        c = modviz.Core()
+        d = c.lookup("fakechain.Prompt.__or__().invoke")                             # -> "Runnable" 문자열 표기
+        self.assertEqual((d["member"], d.get("via")), ("Runnable.invoke", None))
+        d = c.lookup("?.invoke", ["fakechain.Prompt"])                               # 이 파일에서 쓰는 객체가 먼저
+        self.assertTrue(d["via"]["guess"])
+        self.assertEqual(d["member"], "Runnable.invoke")
+        d = c.lookup("?.split", ["fakechain.Prompt"])                                # 없으면 내장 타입
+        self.assertEqual((d["module"], d["member"], d["via"]["public"]), ("builtins", "str.split", "str"))
+        self.assertIn("bytes", d["via"]["others"])
+        d = c.lookup("json.dumps().split")                                           # 반환 표기 없는 호출 뒤의 멤버
+        self.assertEqual((d["member"], d["via"]["after"]), ("str.split", "json.dumps()"))
+        with self.assertRaises(ValueError):
+            c.lookup("?.전혀_없는_이름")
+
+    def test_ann_class(self):
+        import typing
+        self.assertIs(modviz.ann_class(str | list[int]), str)
+        self.assertIs(modviz.ann_class(typing.Optional[int]), int)
+        self.assertIs(modviz.ann_class(list[str]), list)
+
+
 class EnvHasTest(unittest.TestCase):
     def test_env_has(self):
         import app

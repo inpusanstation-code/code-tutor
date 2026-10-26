@@ -5,6 +5,8 @@ import re
 
 BUILTINS = {n for n in dir(builtins) if not n.startswith("_")}
 BUILTIN_CLASSES = {n for n in BUILTINS if isinstance(getattr(builtins, n), type)}
+BINOP_DUNDER = {ast.BitOr: "__or__", ast.Add: "__add__", ast.Sub: "__sub__", ast.Mult: "__mul__", ast.Div: "__truediv__",
+                ast.MatMult: "__matmul__", ast.BitAnd: "__and__", ast.Mod: "__mod__", ast.RShift: "__rshift__"}
 BUILTIN_RETURNS = {"open": "io.TextIOWrapper", "input": "builtins.str", "repr": "builtins.str", "format": "builtins.str",
                    "len": "builtins.int", "abs": "builtins.int", "round": "builtins.int", "sorted": "builtins.list",
                    "iter": "builtins.object", "vars": "builtins.dict", "globals": "builtins.dict", "dir": "builtins.list"}
@@ -211,6 +213,12 @@ def _python(code):
             return ("builtin", f"builtins.{type(expr.value).__name__}")
         if isinstance(expr, ast.Name):
             return var_types.get(expr.id)
+        if isinstance(expr, ast.BinOp):            # chain = prompt | llm → prompt.__or__(llm)이 돌려주는 값
+            lt = value_type(expr.left, cls)
+            dunder = BINOP_DUNDER.get(type(expr.op))
+            if lt and dunder:
+                return lt if lt[0] == "builtin" else (lt[0], f"{lt[1]}.{dunder}()") if lt[0] == "lib" else None
+            return None
         if isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name) and expr.value.id in ("self", "cls") and cls:
             return attr_types.get((cls, expr.attr))
         if not isinstance(expr, ast.Call):
@@ -248,6 +256,8 @@ def _python(code):
         if not c:
             return None
         root, rest = c[0], c[1:]
+        if not rest and root in BUILTIN_CLASSES and root not in imports and root not in defs:   # def f(s: str) → str
+            return ("builtin", f"builtins.{root}")
         if root in imports:
             dotted = ".".join([imports[root]] + rest)
             last = dotted.rsplit(".", 1)[-1]
@@ -364,6 +374,8 @@ def _python(code):
                         k, tt = member(t, [child.attr])
                         if k:
                             add(el, start, end, k, tt)
+                    elif not child.attr.startswith("__"):       # 타입을 모르는 값(.read().split 등)의 멤버 → 찾을 때 이름으로 추정
+                        add(el, start, end, "lib", "?." + child.attr)
                 if c:
                     root = c[0]
                     if root in imports and root not in assigned:
@@ -376,6 +388,9 @@ def _python(code):
                         k, t = member(var_types[root], c[1:])
                         if k:
                             add(el, start, end, k, t)
+                    elif (len(c) == 2 and root in assigned and root not in defs and root not in ("self", "cls")
+                          and not c[1].startswith("__")):                       # s.split()·w.upper()·chain.invoke(): 타입을 모르는 변수 → 찾을 때 이름으로 추정
+                        add(el, start, end, "lib", "?." + c[1])
                     elif root in ("self", "cls") and cls and (cls, c[1]) in attr_types:   # self.plc / self.plc.connect
                         t = attr_types[(cls, c[1])]
                         if len(c) == 2:
