@@ -545,11 +545,14 @@ body.trd-drag,body.trd-drag *{cursor:move!important;user-select:none!important}
 
 <dialog id="dlgCfg">
   <h3>설정</h3>
-  <label>AI 제공자 <select name="provider"><option value="ollama">Ollama</option><option value="gemini">Gemini</option><option value="openai">OpenAI 호환</option></select></label>
+  <label>AI 제공자 <select name="provider"><option value="ollama">Ollama</option><option value="gemini">Gemini</option><option value="openrouter">OpenRouter</option><option value="openai">OpenAI 호환</option></select></label>
   <label data-p="ollama">Ollama URL <input name="ollama_url"></label>
   <label data-p="ollama">num_ctx <input name="ollama_ctx" type="number"></label>
   <label data-p="gemini">Gemini API 키 <span class="mrow"><input name="gemini_key" type="password" autocomplete="off" spellcheck="false" style="flex:1;min-width:0"><button class="kclr" data-clr="gemini_key" title="저장된 키를 자격 증명 관리자에서 삭제">삭제</button></span></label>
   <div class="lrow" data-p="gemini"><span></span><span class="merr" data-kst="gemini_key"></span></div>
+  <label data-p="openrouter">OpenRouter API 키 <span class="mrow"><input name="openrouter_key" type="password" autocomplete="off" spellcheck="false" style="flex:1;min-width:0"><button class="kclr" data-clr="openrouter_key" title="저장된 키를 자격 증명 관리자에서 삭제">삭제</button></span></label>
+  <div class="lrow" data-p="openrouter"><span></span><span class="merr" data-kst="openrouter_key"></span></div>
+  <div class="lrow" data-p="openrouter"><span></span><span class="merr">키 하나로 여러 회사 모델(Gemini·Claude·GPT·Llama…). 이름 끝이 :free면 무료(분당·하루 한도), 나머지는 쓴 만큼 크레딧에서 빠집니다. ModViz와 같은 키·모델을 씁니다.</span></div>
   <label data-p="openai">API URL <input name="openai_url"></label>
   <label data-p="openai">API 키 <span class="mrow"><input name="openai_key" type="password" autocomplete="off" spellcheck="false" style="flex:1;min-width:0"><button class="kclr" data-clr="openai_key" title="저장된 키를 자격 증명 관리자에서 삭제">삭제</button></span></label>
   <div class="lrow" data-p="openai"><span></span><span class="merr" data-kst="openai_key"></span></div>
@@ -558,7 +561,7 @@ body.trd-drag,body.trd-drag *{cursor:move!important;user-select:none!important}
   <div class="lrow">모델 <span class="mrow"><input id="mFind" placeholder="검색"><select id="mSel"></select><button id="mRef" title="목록 새로고침">↻</button></span></div>
   <div class="lrow"><span></span><span id="mErr" class="merr"></span></div>
   <hr>
-  <label>PDF 이미지 인식 <select name="vision_provider"><option value="">대화와 같은 제공자·모델</option><option value="ollama">Ollama</option><option value="gemini">Gemini</option><option value="openai">OpenAI 호환</option></select></label>
+  <label>PDF 이미지 인식 <select name="vision_provider"><option value="">대화와 같은 제공자·모델</option><option value="ollama">Ollama</option><option value="gemini">Gemini</option><option value="openrouter">OpenRouter</option><option value="openai">OpenAI 호환</option></select></label>
   <div class="lrow" id="vRow">이미지 인식 모델 <span class="mrow"><select id="vSel"></select><button id="vRef" title="목록 새로고침">↻</button></span></div>
   <div class="lrow" id="vErrRow"><span></span><span id="vErr" class="merr"></span></div>
   <hr>
@@ -660,7 +663,7 @@ window.addEventListener('pywebviewready',async()=>{
   applyLayout(); applyCodeFont(+CFG.code_font_size||13); if(+CFG.ui_zoom&&+CFG.ui_zoom!==100) A.set_ui_zoom(+CFG.ui_zoom);
   await showModel(); await loadDocs(); refreshRevCount();
 });
-async function showModel(){const c=await A.get_config();CFG.drag_scroll=c.drag_scroll;CFG.drag_scroll_speed=c.drag_scroll_speed;CFG.ai_scroll=c.ai_scroll;$('#model').textContent=(c.provider==='ollama'?`Ollama · ${c.ollama_model}`:c.provider==='gemini'?`Gemini · ${c.gemini_model}`:`OpenAI 호환 · ${c.openai_model}`)+(c.ai_local?' · 로컬':' · 클라우드');$('#aiScope').hidden=true}
+async function showModel(){const c=await A.get_config();CFG.drag_scroll=c.drag_scroll;CFG.drag_scroll_speed=c.drag_scroll_speed;CFG.ai_scroll=c.ai_scroll;$('#model').textContent=(c.provider==='ollama'?`Ollama · ${c.ollama_model}`:c.provider==='gemini'?`Gemini · ${c.gemini_model}`:c.provider==='openrouter'?`OpenRouter · ${c.openrouter_model||'(모델 없음)'}`:`OpenAI 호환 · ${c.openai_model}`)+(c.ai_local?' · 로컬':' · 클라우드');$('#aiScope').hidden=true}
 window.addEventListener('focus',()=>{if(A&&!$('#dlgCfg').open)showModel()});   // ModViz에서 모델·우클릭 끌기 스크롤을 바꿨을 수 있음
 window.onAiScope=t=>{const e=$('#aiScope');e.textContent=t;e.hidden=!t};
 
@@ -1933,7 +1936,7 @@ $('#envAdd').onclick=async e=>{
 window.onEnvChanged=()=>{if($('#dlgCfg').open)loadEnvs()};
 // API 키: 값은 화면에 오지 않고 저장 여부·출처·끝 4글자만 표시 (실제 키는 Windows 자격 증명 관리자)
 function keyStatus(){
-  for(const k of ['gemini_key','openai_key']){
+  for(const k of ['gemini_key','openai_key','openrouter_key']){
     const st=(CFG.secrets||{})[k]||{}, inp=$(`#dlgCfg [name=${k}]`), msg=$(`#dlgCfg [data-kst=${k}]`);
     inp.placeholder=st.set?`${st.source==='keyring'?'저장된 키':'환경변수 키'} 사용 중 (${st.masked}) — 바꾸려면 새 키 입력`:'키를 붙여넣으세요';
     $(`#dlgCfg [data-clr=${k}]`).disabled=!(st.set&&st.source==='keyring');

@@ -1273,6 +1273,9 @@ PROVIDERS = {
     "gemini": {"label": "Google Gemini", "base": "https://generativelanguage.googleapis.com/v1beta",
                "env": ["GEMINI_API_KEY", "GOOGLE_API_KEY"], "needs_key": True,
                "hint": "aistudio.google.com 에서 발급한 API 키"},
+    "openrouter": {"label": "OpenRouter", "base": "https://openrouter.ai/api/v1",
+                   "env": ["OPENROUTER_API_KEY"], "needs_key": True,
+                   "hint": "openrouter.ai/keys 에서 발급한 키 하나로 여러 회사 모델 · 이름 끝이 :free면 무료(분당·하루 한도)"},
     "compat": {"label": "OpenAI 호환", "base": "https://openrouter.ai/api/v1",
                "env": ["OPENROUTER_API_KEY"], "needs_key": False,
                "hint": "OpenRouter · Groq · DeepSeek · LM Studio 등 /chat/completions 를 지원하는 서버"},
@@ -1725,12 +1728,18 @@ def _gemini_rank(name):
     return (preview, tier, -ver, "latest" in n, n)
 
 
-STREAMERS = {"openai": stream_openai, "compat": stream_openai, "anthropic": stream_anthropic,
+STREAMERS = {"openai": stream_openai, "compat": stream_openai, "openrouter": stream_openai, "anthropic": stream_anthropic,
              "gemini": stream_gemini, "ollama": stream_ollama}
 
 
 def list_models(pid, base, key):
     base = base.rstrip("/")
+    if pid == "openrouter":   # 키 없이 받는다. 무료(:free) 먼저, 글을 내는 모델만
+        with _http(base + "/models", None, {}, timeout=15) as r:
+            data = json.load(r).get("data", [])
+        data = [m for m in data if "text" in ((m.get("architecture") or {}).get("output_modalities") or ["text"])]
+        free = lambda m: str((m.get("pricing") or {}).get("prompt")) in ("0", "0.0")
+        return [m["id"] for m in sorted(data, key=lambda m: (not free(m), m["id"]))]
     if pid in ("openai", "compat"):
         with _http(base + "/models", None, {"Authorization": f"Bearer {key}"} if key else {},
                    timeout=15) as r:

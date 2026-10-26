@@ -61,6 +61,8 @@ DEFAULT_CFG = {
     "openai_model": "gpt-4o-mini",
     "openai_mode": "auto",      # auto(주소로 판단) | local | cloud
     "openai_ctx": 8192,         # 로컬 OpenAI 호환 서버(LM Studio 등)의 문맥 크기(토큰)
+    "openrouter_key": "",       # OpenRouter: 키 하나로 여러 회사 모델(…:free는 무료). 키·모델은 ModViz와 공유
+    "openrouter_model": "",
     "vision_provider": "",
     "vision_model": "",
     "plc_ip": "192.168.3.39",
@@ -369,6 +371,8 @@ def _overlay_shared(cfg):
     cfg["ollama_url"] = o.get("base") or _mv_default("ollama")
     cfg["ollama_model"] = o.get("model") or cfg["ollama_model"]
     cfg["gemini_model"] = (ps.get("gemini") or {}).get("model") or cfg["gemini_model"]
+    cfg["openrouter_model"] = (ps.get("openrouter") or {}).get("model") or cfg.get("openrouter_model", "")
+    cfg["_compat_base"] = (ps.get("compat") or {}).get("base") or _mv_default("compat")
     op = keystore.pid("openai_key", cfg["openai_url"])
     x = ps.get(op) or {}
     cfg["openai_url"] = x.get("base") or _mv_default(op)
@@ -391,7 +395,8 @@ def _push_shared(saved):
             base("ollama", saved["ollama_url"])
         if "openai_url" in saved:
             base(op, saved["openai_url"])
-        for k, pid in (("ollama_model", "ollama"), ("gemini_model", "gemini"), ("openai_model", op)):
+        for k, pid in (("ollama_model", "ollama"), ("gemini_model", "gemini"), ("openai_model", op),
+                       ("openrouter_model", "openrouter")):
             if saved.get(k):
                 ps.setdefault(pid, {})["model"] = saved[k]
         if any(k in saved for k in modviz.UI_KEYS):      # 우클릭 끌기 스크롤도 ModViz와 같게
@@ -422,7 +427,21 @@ def load_cfg():
     _overlay_shared(cfg)
     for k in keystore.SECRETS:
         cfg[k] = keystore.get(k, cfg["openai_url"])[0] or leaked.get(k, "")
+    # 전에 'OpenAI 호환'(주소 OpenRouter)으로 넣어 둔 OpenRouter 키가 있으면 그것을 쓴다
+    if not cfg["openrouter_key"] and "openrouter.ai" in cfg.pop("_compat_base", ""):
+        cfg["openrouter_key"] = _compat_key()
+    cfg.pop("_compat_base", None)
     return cfg
+
+
+def _compat_key():
+    """ModViz '호환(compat)' 칸에 저장된 키(주소가 OpenRouter일 때 OpenRouter 키로 쓴다)"""
+    if keystore.keyring is None:
+        return ""
+    try:
+        return keystore.keyring.get_password(keystore.SERVICE, "compat") or ""
+    except Exception:
+        return ""
 
 
 def detect_text(raw):
@@ -1161,8 +1180,30 @@ def _stream_once(cfg, system, msgs, provider=None, model=None, json_mode=False, 
                 "messages": [{"role": "system", "content": system}] + [oa(m) for m in msgs]}
         if temperature is not None:
             body["temperature"] = temperature
-        with _post(cfg["openai_url"].rstrip("/") + "/chat/completions", body,
-                   {"Authorization": f"Bearer {cfg['openai_key']}"}) as r:
+        url, headers = cfg["openai_url"].rstrip("/"), {"Authorization": f"Bearer {cfg['openai_key']}"}
+        if p == "openrouter":   # 주소 고정, 앱 이름을 알리고, 생각 글은 답에 섞이지 않게
+            if not cfg.get("openrouter_key"):
+                raise RuntimeError("설정에서 OpenRouter API 키를 넣으세요 (openrouter.ai/keys)")
+            if not model:
+                raise RuntimeError("설정에서 OpenRouter 모델을 고르세요")
+            url = modviz.PROVIDERS["openrouter"]["base"]
+            headers = {"Authorization": f"Bearer {cfg['openrouter_key']}", "X-Title": "Code Tutor",
+                       "HTTP-Referer": "https://github.com/inpusanstation-code"}
+            body["reasoning"] = {"exclude": True}
+            if json_mode:
+                body["response_format"] = {"type": "json_object"}
+        try:
+            resp = _post(url + "/chat/completions", body, headers)
+        except RuntimeError as e:
+            code = str(e)[5:8] if p == "openrouter" else ""
+            msg = {"401": "OpenRouter API 키가 올바르지 않습니다",
+                   "402": "OpenRouter 크레딧이 모자랍니다 — 충전하거나 무료 모델(:free)을 고르세요",
+                   "404": f"OpenRouter에 '{model}' 모델이 없거나 지금 쓸 수 없습니다 — 설정에서 다시 고르세요",
+                   "429": "OpenRouter 요청 한도를 넘었습니다(무료 모델은 분당·하루 한도) — 잠시 뒤 다시 하거나 다른 모델을 고르세요"}.get(code)
+            if msg and not isinstance(e, Busy):
+                raise RuntimeError(msg) from None
+            raise
+        with resp as r:
             for d in _sse(r):
                 for ch in d.get("choices", []):
                     yield (ch.get("delta") or {}).get("content") or ""
@@ -3456,6 +3497,8 @@ class Api:
         if provider == "openai" and not (cfg or {}).get("openai_key"):    # 입력 중인 주소에 맞는 저장된 키
             c["openai_key"] = keystore.get("openai_key", c["openai_url"])[0]
         try:
+            if provider == "openrouter":   # 무료 먼저(순서 유지)
+                return {"models": modviz.list_models("openrouter", modviz.PROVIDERS["openrouter"]["base"], ""), "error": ""}
             if provider == "ollama":
                 d = _get(c["ollama_url"].rstrip("/") + "/api/tags")
                 names = [m["name"] for m in d.get("models", [])]

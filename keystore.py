@@ -9,9 +9,10 @@ import os
 SERVICE = "ModViz"           # ModViz(modviz.KEY_SERVICE)와 공유
 LEGACY = "CodeTutor"         # 예전 Code Tutor 전용 항목 — migrate()가 옮기고 지운다
 SECRETS = {"gemini_key": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
-           "openai_key": ("OPENAI_API_KEY",)}
+           "openai_key": ("OPENAI_API_KEY",),
+           "openrouter_key": ("OPENROUTER_API_KEY",)}
 ENV = {"gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"), "openai": ("OPENAI_API_KEY",),
-       "compat": ("OPENROUTER_API_KEY",)}             # ModViz PROVIDERS의 env와 같게
+       "compat": ("OPENROUTER_API_KEY",), "openrouter": ("OPENROUTER_API_KEY",)}   # ModViz PROVIDERS의 env와 같게
 
 try:
     import keyring
@@ -32,6 +33,8 @@ def pid(name, url=""):
     """Code Tutor 키 이름 → ModViz 공급자 id"""
     if name == "gemini_key":
         return "gemini"
+    if name == "openrouter_key":
+        return "openrouter"
     return "openai" if "api.openai.com" in (url or "https://api.openai.com/v1") else "compat"
 
 
