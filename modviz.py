@@ -4232,11 +4232,30 @@ mark.cur{background:var(--hl);color:#1a1300}
 .findbox .cnt{color:var(--faint);font-size:12.5px;min-width:70px}
 
 /* ── AI ── */
-.ai{display:grid;grid-template-columns:320px minmax(0,1fr);height:100%}
-.ai-ctrl{border-right:1px solid var(--line);background:var(--panel);overflow:auto;padding:20px 18px}
-.ai-ctrl h3{font-size:12.5px;font-weight:600;color:var(--muted);margin:20px 0 8px;display:flex;justify-content:space-between}
-.ai-ctrl h3:first-child{margin-top:0}
-.ai-ctrl h3 .opt{font-weight:400;color:var(--faint)}
+.ai{display:flex;flex-direction:column;height:100%}   /* 위: 모델 버튼·생성 옵션 한 줄, 아래: 해설이 폭 전체 */
+.ai-bar{display:flex;align-items:center;gap:8px 10px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--panel);flex:none}   /* 한 줄 유지: 좁으면 모델 이름·대상 이름이 먼저 줄어듦 */
+.ai{container-type:inline-size}
+.ai-opts{display:flex;align-items:center;gap:10px;min-width:0;flex:0 1 auto}
+.ai-bar .seg{flex:none}
+@container (max-width:860px){.ai-bar{flex-wrap:wrap}.ai-opts{order:3;flex-basis:100%}}   /* 좁으면 1줄: 모델·생성, 2줄: 옵션 */
+.ai-bar .seg button{flex:none;padding:5px 10px;font-size:12.5px;white-space:nowrap}
+.ai-bar #ai-tname{margin:0;flex:0 1 auto;min-width:0;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ai-bar .spacer{flex:1 1 0;min-width:0}
+.ai-mwrap{position:relative;flex:0 1 auto;min-width:130px}
+.ai-mbtn{display:flex;align-items:center;gap:8px;height:36px;width:100%;max-width:330px;padding:0 10px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--sunk);text-align:left}
+.ai-mbtn:hover,.ai-mbtn.on{border-color:var(--accent)}
+.ai-mbtn i{width:7px;height:7px;border-radius:50%;background:var(--faint);flex:none}
+.ai-mbtn i.ok{background:var(--ok)}
+.ai-mbtn b{font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+.ai-mbtn span{font-family:var(--font-mono);font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 100 auto}
+.ai-mbtn .chev{color:var(--faint);flex:none}
+.ai-pop{position:absolute;left:0;top:calc(100% + 6px);z-index:35;width:380px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow);padding:14px;display:none;max-height:calc(100vh - 160px);overflow:auto}
+.ai-pop.on{display:block}
+.ai-pop h3{font-size:12.5px;font-weight:600;color:var(--muted);margin:16px 0 8px}
+.ai-pop h3:first-child{margin-top:0}
+.ai-pop .combo-list{right:0}
+.ai-go{display:flex;gap:6px;flex:none}
+.ai-go .btn{height:34px}
 .provs{display:flex;flex-direction:column;gap:4px}
 .prov{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:9px 11px;border-radius:var(--r-md);border:1px solid var(--line);background:transparent}
 .prov:hover{border-color:var(--faint)}
@@ -4269,10 +4288,7 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
 .combo-item small{font-family:var(--font-ui);color:var(--faint);font-size:11px;font-weight:400}
 .combo-item mark{background:var(--hl-soft);color:inherit}
 .combo-empty{padding:8px 10px;color:var(--faint);font-size:12.5px;white-space:normal}
-.ai-go{display:flex;gap:6px;margin-top:20px}
-.ai-go .btn.primary{flex:1;justify-content:center;height:38px}
-.ai-go .btn{height:38px}
-.ai-out{display:flex;flex-direction:column;min-width:0;min-height:0}
+.ai-out{display:flex;flex-direction:column;min-width:0;min-height:0;flex:1}
 .ai-head{display:flex;align-items:center;gap:10px;padding:12px 24px;border-bottom:1px solid var(--line);min-height:52px}
 .ai-head .tt{font-family:var(--font-mono);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ai-head .st{color:var(--faint);font-size:12.5px;white-space:nowrap;display:flex;align-items:center;gap:6px}
@@ -4295,10 +4311,11 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
 .htbl td{padding:7px 10px;border-bottom:1px solid var(--line-soft);vertical-align:top}
 .htbl td small{color:var(--faint)} .htbl .acts{white-space:nowrap;text-align:right}
 .htbl tr.isopen td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
-#ai-body{flex:1;overflow:auto;padding:18px 28px 60px;max-width:none}
+#ai-body{flex:1;overflow:auto;padding:22px max(28px,calc((100% - 940px)/2)) 60px;max-width:none}   /* 넓어진 화면에서도 읽기 좋은 줄 길이로 가운데 */
+#ai-body.md{font-size:15.5px}
 .ai-head .icon{width:28px;height:28px}
 .ai-head .icon:disabled{opacity:.35}
-.ai-ask{display:flex;gap:8px;align-items:flex-end;padding:10px 24px 14px;border-top:1px solid var(--line);background:var(--panel)}
+.ai-ask{display:flex;gap:8px;align-items:flex-end;padding:10px max(24px,calc((100% - 940px)/2)) 14px;border-top:1px solid var(--line);background:var(--panel)}
 .ai-ask[hidden]{display:none}
 .ai-ask textarea{flex:1;resize:none;min-height:38px;max-height:160px}
 .ai-ask .btn{height:38px}
@@ -4354,7 +4371,7 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
 .toast.err{border-color:color-mix(in srgb,var(--err) 60%,transparent)}
 @keyframes tin{from{opacity:0;transform:translateY(6px)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-@media (max-width:1000px){.ai{grid-template-columns:260px minmax(0,1fr)}#ai-body{padding:16px 18px 48px}.ai-head,.ai-ask{padding-left:18px;padding-right:18px}}
+@media (max-width:1000px){#ai-body{padding:16px 18px 48px}.ai-head,.ai-ask{padding-left:18px;padding-right:18px}}
 @media (max-width:1250px){.ov-hero{grid-template-columns:1fr}.two{grid-template-columns:1fr}.legend{grid-template-columns:repeat(3,minmax(0,1fr))}#openform{display:none}}
 </style>
 </head>
@@ -4459,24 +4476,27 @@ textarea.field{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
       </div>
       <div class="pane" id="pane-ai">
         <div class="ai">
-          <div class="ai-ctrl">
+          <div class="ai-bar">
+            <div class="ai-mwrap">
+              <button class="ai-mbtn" id="ai-mbtn" title="AI 공급자·모델 고르기"><i id="ai-mdot"></i><b id="ai-mprov"></b><span id="ai-mname"></span><svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button>
+              <div class="ai-pop" id="ai-pop">
             <h3>공급자</h3>
             <div class="provs" id="provs"></div>
             <h3>모델</h3>
             <div class="row"><div class="combo"><input class="field mono" id="ai-model" placeholder="모델 선택 또는 직접 입력" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false"><button class="combo-arrow" id="ai-model-open" tabindex="-1" title="모델 목록 열기"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="combo-list" id="ai-model-list" role="listbox"></div></div><button class="btn sm" id="ai-fetch" title="모델 목록 다시 불러오기">목록</button></div>
             <div class="hint" id="ai-mhint"></div>
             <div class="note warn" id="ai-warn" style="display:none;margin:10px 0 0;font-size:12.5px;line-height:1.55;flex-direction:column;gap:4px"></div>
-            <h3>추가 질문 <span class="opt">선택</span></h3>
-            <textarea class="field" id="ai-q" rows="3" placeholder="예: 비동기 코드에서 쓸 때 주의할 점은?"></textarea>
-            <div class="ai-go"><button class="btn primary" id="ai-go">해설 생성</button><button class="btn" id="ai-stop" disabled>중지</button></div>
-            <h3>설명 방식</h3>
-            <div class="seg" id="ai-style"><button data-style="learn" class="on" title="역할·쓰임새·예제·연습 과제까지 교재처럼">학습 가이드</button><button data-style="brief" title="핵심만 짧게">간단 요약</button><button data-style="ref" title="매개변수·반환값 중심 표">레퍼런스</button></div>
-            <h3>눈높이</h3>
-            <div class="seg" id="ai-level"><button data-level="beginner" class="on" title="함수·클래스 정도만 아는 학생 기준">입문</button><button data-level="intermediate" title="파이썬에 익숙한 개발자 기준">중급</button></div>
-            <h3>해설 대상</h3>
-            <div class="seg" id="ai-target"><button data-t="module" class="on">현재 모듈</button><button data-t="sel">선택한 항목</button></div>
-            <div class="hint" id="ai-tname"></div>
             <div class="hint" style="margin-top:14px"><button class="linkbtn" id="ai-open-settings">API 키와 서버 주소 설정</button></div>
+              </div>
+            </div>
+            <div class="ai-opts">
+            <div class="seg" id="ai-target" title="해설 대상"><button data-t="module" class="on">현재 모듈</button><button data-t="sel">선택한 항목</button></div>
+            <div class="hint" id="ai-tname"></div>
+            <div class="seg" id="ai-style" title="설명 방식"><button data-style="learn" class="on" title="역할·쓰임새·예제·연습 과제까지 교재처럼">학습 가이드</button><button data-style="brief" title="핵심만 짧게">간단 요약</button><button data-style="ref" title="매개변수·반환값 중심 표">레퍼런스</button></div>
+            <div class="seg" id="ai-level" title="눈높이"><button data-level="beginner" class="on" title="함수·클래스 정도만 아는 학생 기준">입문</button><button data-level="intermediate" title="파이썬에 익숙한 개발자 기준">중급</button></div>
+            </div>
+            <div class="spacer"></div>
+            <div class="ai-go"><button class="btn primary" id="ai-go">해설 생성</button><button class="btn" id="ai-stop" disabled>중지</button></div>
           </div>
           <div class="ai-out">
             <div class="atabs" id="ai-tabs"></div>
@@ -5824,6 +5844,19 @@ function renderProviders() {
   $("#ai-mhint").className = "hint";
   $("#ai-mhint").textContent = !provReady(p) ? "이 공급자는 API 키가 필요합니다. 아래 설정에서 입력하세요." : ms ? `모델 ${ms.length}개를 불러왔습니다. 입력칸을 누르면 전체 목록이 열립니다.` : "[목록]을 누르면 사용 가능한 모델을 불러옵니다.";
   if (provReady(p) && !ms) fetchModels(true);
+  aiMbtn();
+}
+function aiMbtn() {   // 위쪽 모델 버튼: 공급자 · 모델 이름
+  const p = S.ai.cfg && S.ai.cfg.providers[S.ai.pid]; if (!p) return;
+  const m = $("#ai-model").value.trim();
+  $("#ai-mdot").className = provReady(p) ? "ok" : "";
+  $("#ai-mprov").textContent = p.label;
+  $("#ai-mname").textContent = !provReady(p) ? "키 필요" : m || "모델 선택";
+  $("#ai-mbtn").title = `AI 공급자·모델 고르기 — ${p.label}${m ? " · " + m : ""}`;
+}
+function aiPop(on) {
+  const el = $("#ai-pop"); on = el.classList.toggle("on", on); $("#ai-mbtn").classList.toggle("on", on);
+  if (!on) { comboClose(); aiMbtn(); }
 }
 async function fetchModels(silent = false) {
   const pid = S.ai.pid;
@@ -5838,7 +5871,7 @@ async function fetchModels(silent = false) {
       $("#ai-model").value = ms[0];
       if (special) { S.ai.cfg.providers[pid].model = ms[0]; toast(`'${curM}'은(는) 해설용 모델이 아니라서 ${ms[0]}(으)로 바꿨습니다`); }
     }
-    modelHint();
+    modelHint(); aiMbtn();
     $("#ai-mhint").className = "hint";
     $("#ai-mhint").textContent = ms.length ? `모델 ${ms.length}개를 불러왔습니다. 입력칸을 누르면 전체 목록이 열립니다.` : "사용 가능한 모델이 없습니다.";
   } catch (e) {
@@ -5873,7 +5906,7 @@ function comboOpen(showAll = true) {
   comboRender();
 }
 function comboClose() { combo.open = false; $("#ai-model-list").classList.remove("on"); $("#ai-model").setAttribute("aria-expanded", "false"); }
-function comboPick(m) { $("#ai-model").value = m; comboClose(); modelHint(); }
+function comboPick(m) { $("#ai-model").value = m; comboClose(); modelHint(); aiMbtn(); }
 function modelSizeB(name) { const m = String(name || "").match(/(?:^|[:\-_ ])(\d+(?:\.\d+)?)b\b/i); return m ? parseFloat(m[1]) : null; }
 function modelHint() {
   const el = $("#ai-warn"); const b = modelSizeB($("#ai-model").value);
@@ -6012,7 +6045,7 @@ function renderAi(top = false) {
 function aiModel(p) {
   if (!provReady(p)) { openSettings(S.ai.pid); return ""; }
   const model = $("#ai-model").value.trim();
-  if (!model) { $("#ai-mhint").className = "hint err"; $("#ai-mhint").textContent = "모델을 고르거나 이름을 입력하세요."; $("#ai-model").focus(); }
+  if (!model) { $("#ai-mhint").className = "hint err"; $("#ai-mhint").textContent = "모델을 고르거나 이름을 입력하세요."; aiPop(true); $("#ai-model").focus(); }
   return model;
 }
 // 작업이 끝날 때까지 받아 onChunk로 넘긴다. mine(): 지금 보고 있는 탭이 이 작업의 탭인지 (상태 줄 갱신용)
@@ -6053,7 +6086,7 @@ async function startAi(id) {
   const model = aiModel(p); if (!model) return;
   let gen = null;
   try {
-    const r = await call("ai_start", S.ai.pid, model, aiTargetId(), $("#ai-q").value, S.ai.style, S.ai.level);
+    const r = await call("ai_start", S.ai.pid, model, aiTargetId(), "", S.ai.style, S.ai.level);
     p.model = model;
     S.ai.job = r.job;
     gen = S.ai.gen = {job: r.job, hid: r.hid, title: r.title, text: "", label: `${p.label} · ${model} · ${$(`#ai-style [data-style="${S.ai.style}"]`).textContent}`};
@@ -6286,7 +6319,10 @@ function wire() {
     const it = e.target.closest("[data-env]"); if (it) switchEnv(it.dataset.env);
   });
   document.addEventListener("click", () => toggleEnvMenu(false));
-  $("#ai-open-settings").onclick = () => openSettings(S.ai.pid);
+  $("#ai-open-settings").onclick = () => { aiPop(false); openSettings(S.ai.pid); };
+  $("#ai-mbtn").onclick = () => aiPop(!$("#ai-pop").classList.contains("on"));
+  document.addEventListener("mousedown", e => { if ($("#ai-pop").classList.contains("on") && !e.target.closest(".ai-mwrap")) aiPop(false); });   // 바깥을 누르면 닫힘
+  $("#ai-pop").addEventListener("keydown", e => { if (e.key === "Escape" && !combo.open) { e.stopPropagation(); aiPop(false); $("#ai-mbtn").focus(); } });
   $("#tfilter").addEventListener("input", renderTree);
   $("#tfilter").addEventListener("keydown", treeTab);
   $("#pane-tree").addEventListener("mouseup", e => { if (e.button === 3) { e.preventDefault(); goDet(-1); } else if (e.button === 4) { e.preventDefault(); goDet(1); } });
@@ -6415,7 +6451,7 @@ function wire() {
 
   document.addEventListener("keydown", e => {
     if (e.key === "Escape" && $("#modal-root").innerHTML) { closeModal(); return; }
-    if (e.key === "Escape") toggleEnvMenu(false);
+    if (e.key === "Escape") { toggleEnvMenu(false); if ($("#ai-pop").classList.contains("on")) aiPop(false); }
     const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName);
     if (e.key === "/" && !typing) { e.preventDefault(); $("#q").focus(); $("#q").select(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") { e.preventDefault(); $("#openinput").focus(); }
