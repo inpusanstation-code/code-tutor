@@ -305,6 +305,8 @@ def module_members(mod, private=False, reexport=True):
         all_ = set(all_) if all_ is not None else None
     except TypeError:
         all_ = None
+    if all_ and hasattr(mod, "__getattr__"):     # 지연 import 모듈(langchain_community 등): dir()에 없고 __all__에만 있는 이름도 (꺼낼 때 불러옴)
+        names = sorted(set(names) | {n for n in all_ if isinstance(n, str)})
     members, imports = [], []
     for n in names:
         if n.startswith("__") and n.endswith("__"):
@@ -1963,10 +1965,20 @@ def doc_return_type(fn):
     return None
 
 
-def return_type(fn):
-    """호출 결과의 타입: 클래스면 그 클래스, 함수면 반환 타입 표기 → 알려진 표."""
+SELF_RE = re.compile(r"\s*(?:typing(?:_extensions)?\.)?Self\s*(?:\|\s*None\s*)?")
+
+
+def return_type(fn, owner=None):
+    """호출 결과의 타입: 클래스면 그 클래스, 함수면 반환 타입 표기 → 알려진 표.
+    owner: 메서드를 꺼낸 클래스 — '-> Self'(pandas DataFrame.fillna 등)면 그 클래스"""
     if isinstance(fn, type):
         return fn
+    raw = getattr(unwrapped(fn), "__annotations__", None)
+    raw = raw.get("return") if isinstance(raw, dict) else None
+    if raw is not None and SELF_RE.fullmatch(raw if isinstance(raw, str) else repr(raw)):
+        oc = owner if isinstance(owner, type) else getattr(fn, "__objclass__", None)
+        if isinstance(oc, type):
+            return oc
     q = f"{getattr(fn, '__module__', '') or ''}.{getattr(fn, '__qualname__', '')}"
     owner = getattr(getattr(fn, "__objclass__", None), "__qualname__", None)
     cands = [q]
@@ -2364,9 +2376,9 @@ class Core:
                         continue
                 if obj is not None:
                     for a in rest:
-                        obj = getattr(obj, a[:-2] if a.endswith("()") else a)
+                        prev, obj = obj, getattr(obj, a[:-2] if a.endswith("()") else a)
                         if a.endswith("()"):
-                            obj = return_type(obj)
+                            obj = return_type(obj, prev)
                             if obj is None:
                                 break
             t = obj if isinstance(obj, type) else None
@@ -2445,6 +2457,7 @@ class Core:
                 field = (obj, name, f)                               # 표시·이동은 필드를 가진 클래스 기준으로
                 obj = f
                 continue
+            owner = obj                                  # '-> Self' 메서드의 결과 타입용
             try:
                 obj = getattr(obj, name)
             except AttributeError:
@@ -2461,9 +2474,9 @@ class Core:
                                      + (f"\n'{'.'.join([modname] + rest[:k])}'은(는) 함수라서, 그 결과에 '{name}'이 있는지는 실행해 봐야 알 수 있습니다." if callable(obj) and not isinstance(obj, type) else "")) from None
                 via = {"func": ".".join([modname] + rest[:k]), "type": f"{rt.__module__}.{rt.__qualname__}",
                        "public": next((f"{top}.{rt.__qualname__}" for top in [modname.split(".")[0]] if getattr(sys.modules.get(top), rt.__qualname__, None) is rt), "")}
-                obj = getattr(rt, name)
+                owner, obj = rt, getattr(rt, name)
             if call:  # 'sqlite3.connect()' — 그 호출이 돌려주는 값의 타입으로 이동
-                rt = return_type(obj)
+                rt = return_type(obj, owner)
                 if rt is None and k + 1 < len(rest):      # 돌려주는 타입을 모르면 다음 이름(.split 등)을 가진 타입으로 추정
                     nxt = rest[k + 1].rstrip("()")
                     g, others = self._guess(nxt, hints)

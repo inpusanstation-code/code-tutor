@@ -719,6 +719,19 @@ def file_refs(code):
     return out
 
 
+def utf16_cols(code, syms):
+    """심볼 위치(파이썬 글자 수) → 화면(JS) 글자 위치(UTF-16) — 🐍 같은 이모지는 JS에서 2칸이라 그 뒤 이름 강조가 밀림"""
+    lines, out = code.split("\n"), []
+    for x in syms:
+        t = lines[x[0] - 1] if 0 < x[0] <= len(lines) else ""
+        if t.isascii() or all(ord(c) < 0x10000 for c in t[:x[2]]):
+            out.append(x)
+            continue
+        u = lambda i: len(t[:i].encode("utf-16-le")) // 2
+        out.append([x[0], u(x[1]), u(x[2])] + list(x[3:]))
+    return out
+
+
 def _walk_files(top, want, limit=6000, depth=5):
     """top 아래에서 이름이 want(소문자)인 파일들 — 가상환경·.git 같은 폴더는 건너뜀"""
     hits, seen = [], 0
@@ -1654,6 +1667,7 @@ class Api:
             r = {"syms": [], "defs": {}, "imports": {}, "error": f"{type(e).__name__}: {e}"}
         if (lang or "").lower() not in ("ladder-il", "json", "ini", "yaml", "xml"):      # 설정 파일 자체 안은 빼고
             r["syms"] = r["syms"] + file_refs(content or "")
+        r["syms"] = utf16_cols(content or "", r["syms"])
         return r
 
     PROBE_MAX = 3     # 대체 탐색용으로 띄워 두는 환경별 작업 프로세스 수 (넘으면 오래 안 쓴 것부터 끔)

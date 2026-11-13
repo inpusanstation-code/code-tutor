@@ -149,6 +149,46 @@ class GuessTest(unittest.TestCase):
         self.assertIs(modviz.ann_class(list[str]), list)
 
 
+class LazySelfTest(unittest.TestCase):
+    """지연 import 패키지(__getattr__ + __all__)의 멤버, '-> Self' 메서드 뒤의 멤버(df.fillna().iterrows), 이모지 뒤 강조 위치"""
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        pkg = self.tmp / "fakelazy"
+        pkg.mkdir()
+        (pkg / "__init__.py").write_text(
+            '__all__ = ["Loader"]\n\ndef __getattr__(name):\n    if name == "Loader":\n'
+            '        from fakelazy.impl import Loader\n        return Loader\n    raise AttributeError(name)\n', encoding="utf-8")
+        (pkg / "impl.py").write_text(
+            'from typing import Self\n\nclass Base:\n    def fill(self) -> Self:\n        """Returns Other or None"""\n\n'
+            'class Frame(Base):\n    def rows(self):\n        pass\n\nclass Other:\n    pass\n\n'
+            'class Loader:\n    pass\n\ndef read() -> Frame:\n    pass\n', encoding="utf-8")
+        sys.path.insert(0, str(self.tmp))
+
+    def tearDown(self):
+        sys.path.remove(str(self.tmp))
+        for k in [k for k in sys.modules if k.startswith("fakelazy")]:
+            sys.modules.pop(k)
+
+    def test_lazy_all_members(self):
+        c = modviz.Core()
+        names = [i["name"] for g in c.load("fakelazy")["groups"] for i in g["items"]]
+        self.assertIn("Loader", names)
+
+    def test_self_return(self):
+        import fakelazy.impl as impl
+        self.assertIs(modviz.return_type(impl.Frame.fill, impl.Frame), impl.Frame)
+        d = modviz.Core().lookup("fakelazy.impl.read().fill().rows")
+        self.assertEqual(d["member"], "Frame.rows")
+
+    def test_emoji_columns(self):
+        import app
+        code = 'p = "x"\nprint(f"🐍 {p.upper()}")\n'
+        r = app.Api.analyze_symbols(None, code, "python")
+        line = code.split("\n")[1]
+        got = {t: line.encode("utf-16-le")[s * 2:e * 2].decode("utf-16-le") for ln, s, e, k, t in r["syms"] if ln == 2}
+        self.assertEqual(got["builtins.str.upper"], "upper")
+
+
 class EnvHasTest(unittest.TestCase):
     def test_env_has(self):
         import app
