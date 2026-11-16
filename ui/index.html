@@ -258,7 +258,7 @@ body.ctrl .sym{cursor:pointer;text-decoration:underline;text-underline-offset:3p
 .exwork .seg{display:inline-flex} .exwork .seg button{border-radius:0;margin-left:-1px} .exwork .seg button:first-child{border-radius:4px 0 0 4px} .exwork .seg button:last-child{border-radius:0 4px 4px 0}
 .exwork .seg button.on{background:#24527f;border-color:#3b7bc4}
 .exwork .st{color:var(--m)} .exwork .st.dirty{color:var(--gold,#ebcb8b)} .exwork .st.warn{color:var(--off)}
-.ln.excm{background:rgba(90,169,255,.07);position:relative} .ln.excm .src{color:#7f9cc4;font-style:italic}
+.ln.excm{background:rgba(90,169,255,.07);position:relative} .ln.excm-eol{position:relative} .ln.excm .src{color:#7f9cc4;font-style:italic}
 .excx{position:absolute;right:2px;top:1px;height:calc(100% - 2px);max-height:18px;padding:0 4px;font-size:10px;line-height:16px;border-radius:3px;opacity:.6} .excx:hover{opacity:1}
 #cmtAllDlg,#exCmtDlg,#exSaveDlg{width:min(720px,94vw);max-height:86vh;padding:0;border:1px solid var(--b);border-radius:10px;background:var(--p);color:var(--t)}
 .exdlg{display:flex;flex-direction:column;gap:8px;padding:14px 16px;max-height:84vh} .exdlg h3{margin:0;font-size:15px}
@@ -3267,8 +3267,9 @@ function exShownRange(c){            // 코드 층 줄 번호 → 지금 보이�
 function exMarkComments(code){       // 주석 줄: 약한 배경 + 지우기 ✕
   code.querySelectorAll('.ln.excm').forEach(l=>l.classList.remove('excm'));
   const v=S.wk&&S.wk.doc===S.doc.id&&S.wk.mode!=='orig'&&S.wk.view; if(!v) return;
+  code.querySelectorAll('.ln.excm-eol').forEach(l=>l.classList.remove('excm-eol'));
   for(const p of v.placed){const ln=code.querySelector(`.ln[data-n="${p.shownLine}"]`); if(!ln) continue;
-    ln.classList.add('excm'); const g=ln.querySelector('.exg')||ln;
+    ln.classList.add(p.eol?'excm-eol':'excm'); const g=ln.querySelector('.exg')||ln;     // 줄 끝 주석이 붙은 줄은 코드 줄이라 흐리게 칠하지 않음
     g.insertAdjacentHTML('beforeend',`<button class="excx" data-excx="${p.id}" title="이 주석 지우기 (실행 취소 가능)" aria-label="이 주석 지우기">✕</button>`)}
 }
 async function exView(mode){         // 보기 모드 바꾸기: 원본 / 주석 포함 / 수정본
@@ -3352,18 +3353,21 @@ function cmtAllShow(C){
   CMTALL={items:C.items.slice().sort((a,b)=>a.line-b.line),code:C.code,doc:C.doc};
   const lines=C.code.split('\n');
   $('#cmtAllInfo').textContent=`${C.lv||LV_KO[C.level]||''} 수준 · ${CMTALL.items.length}줄`;
-  $('#cmtAllList').innerHTML=CMTALL.items.map((x,i)=>{const ln=lines[x.line-1]||'', ind=(ln.match(/^\s*/)||[''])[0];
-    return `<label class="excmi"><input type="checkbox" data-i="${i}" checked aria-label="${x.line}줄 주석"><span class="t">${x.line}줄 위</span>`+
-      `<pre><span class="add">+ ${esc(ind+'# '+x.text)}</span>\n<span class="ctx">  ${esc(ln)}</span></pre></label>`}).join('');
+  $('#cmtAllList').innerHTML=CMTALL.items.map((x,i)=>{const ln=lines[x.line-1]||'', ind=(ln.match(/^\s*/)||[''])[0], right=cmtEol(ln,x.text);
+    return `<label class="excmi"><input type="checkbox" data-i="${i}" checked aria-label="${x.line}줄 주석"><span class="t">${x.line}줄 ${right?'오른쪽에':'위'}</span>`+
+      (right?`<pre><span class="ctx">  ${esc(ln)}</span><span class="add">  # ${esc(x.text)}</span></pre>`:`<pre><span class="add">+ ${esc(ind+'# '+x.text)}</span>\n<span class="ctx">  ${esc(ln)}</span></pre>`)+`</label>`}).join('');
   $('#cmtAllAll').checked=true; $('#cmtAllErr').hidden=true; cmtAllCount(); $('#cmtAllDlg').showModal();
 }
+// 미리보기용 어림: 짧은 주석이고 줄이 길지 않으면 오른쪽 (실제 자리는 explain_edit._eol_plan이 정함 — 여러 줄 문자열 등은 위로)
+const cmtW=t=>[...String(t)].reduce((a,c)=>a+(/[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6]/.test(c)?2:1),0);
+const cmtEol=(ln,t)=>!!ln.trim()&&!ln.includes('#')&&!/\\\s*$/.test(ln)&&cmtW(t)<=84&&cmtW(ln.trimEnd())+4+cmtW(t)<=120;
 function cmtAllCount(){const n=$$('#cmtAllList input:checked').length; $('#cmtAllN').textContent=`${n}개 선택`; $('#cmtAllOk').disabled=!n}
 async function cmtAllApply(){
   const C=CMTALL; if(!C||!C.items) return;
   const pick=$$('#cmtAllList input:checked').map(b=>C.items[+b.dataset.i]); if(!pick.length) return;
   const W=exWorkEnsure(), cur=W.hist.current;
   if(cur.code!==C.code){$('#cmtAllErr').textContent='⚠ 코드가 바뀌어 적용할 수 없습니다 — 다시 받아 주세요'; $('#cmtAllErr').hidden=false; return}
-  const add=pick.map(x=>({id:'a'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),chunkId:null,line:x.line,text:x.text}));
+  const add=pick.map(x=>({id:'a'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),chunkId:null,line:x.line,text:x.text,pos:'auto'}));   // auto: 짧으면 줄 끝(오른쪽), 길면 줄 위
   const comments=[...cur.comments,...add].sort((a,b)=>a.line-b.line);
   const r=await A.explain_render(W.lang,cur.code,comments);          // 주석을 빼면 원본과 같고 문법·AST도 같아야 통과
   if(r.error){$('#cmtAllErr').textContent='⚠ '+r.error; $('#cmtAllErr').hidden=false; return}

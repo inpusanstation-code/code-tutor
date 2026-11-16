@@ -4,12 +4,18 @@
 render()가 둘을 합쳐 보이는 코드(shown)와 '코드 줄 → 보이는 줄' 대응표(map)를 만든다. 오버레이 줄 번호는 이 대응표로 옮긴다.
 """
 import ast
+import io
 import re
+import tokenize
+import unicodedata
 
 PATTERN_KO = {"iterate": "순회", "filter": "필터", "transform": "변환", "accumulate": "누적", "group": "그룹", "sort_search": "정렬·탐색"}
 SUPPORT_KO = {"init": "준비", "validate": "검증", "return": "반환", "edge_case": "예외 처리", "setup": "설정"}
 STYLES = ("summary", "how", "data")          # 한 줄 요약 / 패턴+방식 / 데이터 변화 예시 포함
 MAX_TEXT = 220
+EOL_WIDTH = 120       # 줄 끝 주석을 붙인 줄의 최대 너비 (한글 2칸) — 넘으면 줄 위에
+EOL_TEXT = 84         # 줄 끝에 붙일 수 있는 주석 길이 (너비) — 길면 줄 위에
+EOL_ALIGN = 60        # 이 너비보다 긴 코드 줄은 줄 끝 주석 맞춤 칸 계산에서 뺌
 
 
 def _one_line(s):
@@ -72,15 +78,78 @@ def comment_line(indent, text, syntax):
     return f"{indent}{pre} {t}" + (f" {post}" if post else "")
 
 
+def _w(s):
+    """화면 너비 (한글·전각 2칸)"""
+    return sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1 for ch in s)
+
+
+def _open_lines(code):
+    """줄 끝이 여러 줄 문자열 안에 걸린 줄 (그 뒤에 # 를 붙이면 문자열이 되어 버림) — 파이썬처럼 읽힐 때만"""
+    out = set()
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(code).readline):
+            if tok.type == tokenize.STRING and tok.end[0] > tok.start[0]:
+                out.update(range(tok.start[0], tok.end[0]))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        pass
+    return out
+
+
+def _eol_plan(lines, comments, syntax):
+    """pos 'auto' 주석 중 줄 끝에 붙일 것 → {주석 id: 맞춤 칸}. 짧고, 줄이 너무 길지 않고, 이미 주석·역슬래시 이어쓰기·여러 줄 문자열이 없는 줄만.
+    한 줄에 하나만, 연달아 붙은 줄끼리는 같은 칸에 맞춘다"""
+    pre, post = syntax
+    if post:
+        return {}
+    opened = _open_lines("\n".join(lines)) if pre == "#" else set()
+    used, cand = set(), {}
+    for c in comments:
+        if c.get("pos") != "auto":
+            continue
+        n = int(c["line"])
+        if not 1 <= n <= len(lines) or n in used:
+            continue
+        line, t = lines[n - 1], _one_line(c["text"])
+        if (not line.strip() or pre in line or line.rstrip().endswith("\\") or n in opened
+                or _w(t) > EOL_TEXT or _w(line.rstrip()) + 4 + _w(t) > EOL_WIDTH):
+            continue
+        used.add(n)
+        cand[n] = c
+    plan, group = {}, []
+
+    def flush():
+        ws = [_w(lines[n - 1].rstrip()) for n in group if _w(lines[n - 1].rstrip()) <= EOL_ALIGN]
+        col = (max(ws) if ws else 0) + 2
+        for n in group:
+            c, w = cand[n], _w(lines[n - 1].rstrip())
+            plan[c.get("id") or id(c)] = col if w < col and col + 2 + _w(_one_line(c["text"])) <= EOL_WIDTH else w + 2
+        group.clear()
+    for n in sorted(cand):
+        if group and n != group[-1] + 1:
+            flush()
+        group.append(n)
+    if group:
+        flush()
+    return plan
+
+
 def render(code, comments, syntax):
-    """코드 층 + 주석 층 → {shown, map(1-based: 코드 줄 n → 보이는 줄), commentLines(보이는 줄 번호), placed([{id, shownLine}]), skipped}"""
+    """코드 층 + 주석 층 → {shown, map(1-based: 코드 줄 n → 보이는 줄), commentLines(보이는 줄 번호), placed([{id, shownLine, eol}]), eol({보이는 줄: 붙인 글}), skipped}
+    주석은 그 줄 위에 같은 들여쓰기로, pos 'auto'이고 짧으면 그 줄 끝(오른쪽)에"""
     lines = code.split("\n")
     at = {}
     for k, c in enumerate(comments):
         at.setdefault(int(c["line"]), []).append((k, c))
-    out, mp, cl, placed, skipped = [], [0] * (len(lines) + 1), [], [], []
+    plan = _eol_plan(lines, comments, syntax)
+    out, mp, cl, placed, skipped, eol = [], [0] * (len(lines) + 1), [], [], [], {}
     for n, line in enumerate(lines, 1):
+        tail = ""
         for k, c in at.get(n, []):
+            col = plan.get(c.get("id") or id(c))
+            if col is not None:                          # 줄 끝(오른쪽)에
+                pre, _ = syntax
+                tail = " " * max(2, col - _w(line)) + f"{pre} {_one_line(c['text'])}"
+                continue
             prev = lines[n - 2] if n >= 2 else ""
             if prev.rstrip().endswith("\\"):            # 줄 이어쓰기 중간에는 주석 줄을 넣을 수 없다
                 skipped.append({"id": c.get("id"), "reason": "줄 이어쓰기(\\) 바로 다음 줄이라 주석을 넣을 수 없습니다"})
@@ -88,25 +157,30 @@ def render(code, comments, syntax):
             out.append(comment_line(_indent_for(lines, n - 1), c["text"], syntax))
             cl.append(len(out))
             placed.append({"id": c.get("id"), "chunkId": c.get("chunkId"), "shownLine": len(out)})
-        out.append(line)
+        out.append(line + tail)
         mp[n] = len(out)
+        if tail:
+            eol[len(out)] = tail
+            c = next(c for _, c in at[n] if plan.get(c.get("id") or id(c)) is not None)
+            placed.append({"id": c.get("id"), "chunkId": c.get("chunkId"), "shownLine": len(out), "eol": True})
     for ln in at:
         if not 1 <= ln <= len(lines):
             skipped.extend({"id": c.get("id"), "reason": f"없는 줄({ln})"} for _, c in at[ln])
-    return {"shown": "\n".join(out), "map": mp, "commentLines": cl, "placed": placed, "skipped": skipped}
+    return {"shown": "\n".join(out), "map": mp, "commentLines": cl, "placed": placed, "skipped": skipped, "eol": eol}
 
 
-def strip(shown, comment_lines):
-    """보이는 코드에서 주석 줄(번호 목록)을 빼면 코드 층"""
-    drop = set(comment_lines)
-    return "\n".join(l for i, l in enumerate(shown.split("\n"), 1) if i not in drop)
+def strip(shown, comment_lines, eol=None):
+    """보이는 코드에서 주석 줄(번호 목록)을 빼고 줄 끝에 붙인 주석(eol: {보이는 줄: 붙인 글})을 떼면 코드 층"""
+    drop, eol = set(comment_lines), {int(k): v for k, v in (eol or {}).items()}
+    return "\n".join((l[:-len(eol[i])] if i in eol and l.endswith(eol[i]) else l)
+                     for i, l in enumerate(shown.split("\n"), 1) if i not in drop)
 
 
 def verify(code, comments, syntax, lang=""):
     """주석을 넣은 결과가 안전한지: 주석 줄을 빼면 코드와 글자 하나까지 같아야 하고, 파이썬이면 여전히 문법이 맞아야 한다.
     반환: (render 결과 | None, 오류 문자열)"""
     r = render(code, comments, syntax)
-    if strip(r["shown"], r["commentLines"]) != code:
+    if strip(r["shown"], r["commentLines"], r["eol"]) != code:
         return None, "주석을 빼면 원래 코드와 달라집니다 — 적용하지 않았습니다"
     if (lang or "").lower() in ("python", "py"):
         try:

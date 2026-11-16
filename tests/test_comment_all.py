@@ -111,6 +111,29 @@ class RunTest(unittest.TestCase):
         self.assertIn("고급", self.prompts[0][0])
         self.assertIn("앞부분 (참고만", self.prompts[1][1])
 
+    def test_eol_placement(self):
+        code = 'import time\ns = """여러\n줄"""\nx = 1  # 있음\ny = 2\nzz = 3\n'
+        cm = [{"id": "a", "line": 1, "text": "잠깐 기다리려고", "pos": "auto"},
+              {"id": "b", "line": 2, "text": "문자열 시작 줄", "pos": "auto"},
+              {"id": "x", "line": 4, "text": "이미 주석 있는 줄", "pos": "auto"},
+              {"id": "c", "line": 5, "text": "짧음", "pos": "auto"},
+              {"id": "d", "line": 6, "text": "아주 긴 설명 " * 10, "pos": "auto"},
+              {"id": "e", "line": 5, "text": "pos 없으면 위"}]
+        r, err = explain_edit.verify(code, cm, ("#", ""), "python")
+        self.assertEqual(err, "")
+        lines = r["shown"].split("\n")
+        self.assertEqual(lines[0], "import time  # 잠깐 기다리려고")                 # 짧으면 오른쪽
+        self.assertEqual(lines[1], "# 문자열 시작 줄")                              # 여러 줄 문자열 시작 줄은 위에
+        self.assertIn("y = 2  # 짧음", r["shown"])
+        self.assertIn("# pos 없으면 위\ny = 2", r["shown"])
+        self.assertIn("# 이미 주석 있는 줄\nx = 1  # 있음", r["shown"])             # 이미 주석이 있으면 위에
+        self.assertTrue(lines[lines.index("zz = 3") - 1].startswith("# 아주 긴 설명"))   # 길면 위
+        self.assertEqual(explain_edit.strip(r["shown"], r["commentLines"], r["eol"]), code)
+        self.assertEqual(sorted(p["id"] for p in r["placed"] if p.get("eol")), ["a", "c"])
+        r2, _ = explain_edit.verify("a = 1\nbb = 2\n", [{"id": "1", "line": 1, "text": "가", "pos": "auto"},
+                                                        {"id": "2", "line": 2, "text": "나", "pos": "auto"}], ("#", ""), "python")
+        self.assertEqual(r2["shown"], "a = 1   # 가\nbb = 2  # 나\n")             # 연달아 붙은 줄은 같은 칸에
+
     def test_errors(self):
         self.assertIn("Python", self.run_all("a = 1", "L1: x", lang="javascript")["error"])
         self.run_all(CODE, "주석을 못 달았습니다")
