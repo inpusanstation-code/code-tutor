@@ -791,6 +791,32 @@ _CODEISH = re.compile(r"^(>>>|\$ |[\w.]+\s*\(|[\w.]+\s*=|import |from |def |clas
                       r"return |print\(|@|#)")
 
 
+_FIELD_LINE = re.compile(r"^([A-Za-z_][\w.\[\]]*)\s*(->|=>|:|=)\s*(.*?);?$")
+
+
+def _field_rows(body):
+    """'Output:' 아래 'q -> float[]' / 'name: 설명' / 'OP_IDLE=5;' 처럼 한 줄에 하나씩 쓴 항목 → [[이름, 기호, 값, [아래 줄들]]]
+    (한 문장으로 이어 붙이면 읽기 어려움). 맨 앞 들여쓰기 줄의 대부분이 이런 꼴이고 2줄 이상일 때만, 아니면 None"""
+    lines = [x for x in body.split("\n") if x.strip()]
+    if len(lines) < 2:
+        return None
+    base = min(_ind(x) for x in lines)
+    top = [x for x in lines if _ind(x) == base]
+    hits = [_FIELD_LINE.match(x.strip()) for x in top]
+    if len(top) < 2 or sum(1 for m in hits if m) < max(2, len(top) * 0.7):
+        return None
+    rows = []
+    for x in lines:
+        m = _FIELD_LINE.match(x.strip()) if _ind(x) == base else None
+        if m:
+            rows.append([m.group(1), m.group(2), m.group(3).strip(), []])
+        elif rows and _ind(x) > base:
+            rows[-1][3].append(x.strip().rstrip(";"))
+        else:
+            rows.append([x.strip(), "", "", []])
+    return rows
+
+
 def _blocks(lines):
     lines = _dedent(lines)
     out, para = [], []
@@ -879,7 +905,9 @@ def _blocks(lines):
             if len(para) == 1 and not para[0].rstrip().endswith("::"):
                 term = para.pop().strip()
                 body, i = take_indented(i, _ind(ln) - 1)
-                out.append({"t": "dl", "term": term, "desc": " ".join(body.split())})
+                rows = _field_rows(body)
+                out.append({"t": "fields", "term": term, "rows": rows} if rows else
+                           {"t": "dl", "term": term, "desc": " ".join(body.split())})
                 continue
         if not para and out and base >= 2 and i > 0 and not lines[i - 1].strip():
             body, i = take_indented(i, base - 1)
@@ -4023,6 +4051,8 @@ button.mchip:hover{border-color:var(--accent);color:var(--accent)}
 .dl{display:grid;grid-template-columns:minmax(120px,max-content) minmax(0,1fr);gap:4px 16px;padding:6px 0;border-top:1px dashed var(--line-soft)}
 .dl .dt{font-family:var(--font-mono);font-size:13px;color:var(--text)}
 .dl .dd{color:var(--muted)}
+.fl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:3px 14px;font-family:var(--font-mono);font-size:12.5px;line-height:1.5}
+.fl .fn{color:var(--text)} .fl .fv{color:var(--muted)} .fl .fv i{font-style:normal;opacity:.6} .fl .fs{grid-column:1/-1;padding:0 0 4px 16px;color:var(--muted);font-size:12px;opacity:.85}
 .note{display:flex;gap:10px;padding:10px 14px;border-radius:var(--r-md);background:var(--accent-soft);margin:0 0 1em;font-size:14px;border-left:3px solid var(--accent)}
 .note b{white-space:nowrap}
 .note.warn{background:color-mix(in srgb,var(--warn) 12%,transparent);border-color:var(--warn)}
@@ -4673,6 +4703,7 @@ function docBlocks(blocks) {
       case "list": { const tg = b.ordered ? "ol" : "ul"; return `<${tg}>${b.items.map(x => `<li>${inl(x)}</li>`).join("")}</${tg}>`; }
       case "h": return `<h4>${inl(b.text)}</h4>`;
       case "dl": return `<div class="dl"><div class="dt">${inl(b.term)}</div><div class="dd">${inl(b.desc)}</div></div>`;
+      case "fields": return `<div class="dl"><div class="dt">${inl(b.term)}</div><div class="dd"><div class="fl">${b.rows.map(([n, op, v, sub]) => `<span class="fn">${esc(n)}</span><span class="fv">${v ? `<i>${esc(op === "=" ? "= " : op === ":" ? "" : "→ ")}</i>${inl(v)}` : ""}</span>${sub.length ? `<span class="fs">${sub.map(esc).join("<br>")}</span>` : ""}`).join("")}</div></div></div>`;
       case "note": { const w = ["warning", "caution", "danger", "deprecated", "attention"].includes(b.kind) ? " warn" : ""; return `<div class="note${w}"><b>${esc(NOTE[b.kind] || b.kind)}</b><span>${inl(b.text)}</span></div>`; }
       case "section": return `<div class="doc-sec"><h4>${esc(b.title)}</h4>${docBlocks(b.blocks)}</div>`;
       default: return "";
