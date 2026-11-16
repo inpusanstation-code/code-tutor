@@ -1791,21 +1791,17 @@ function renderChat(){
   if(S.pending){const P=S.pending;h+=`<div class="qa" id="pend"><div class="q"><span class="lv">${esc(P.level)}</span>${focusChip(P.focus)}${esc(P.question)}${P.sel?`<div class="selq">${esc(P.sel)}</div>`:''}</div><div class="a"><span class="spin"></span></div></div>`}
   $('#msgs').innerHTML=h; if(S.pending)updatePending(); refreshAnnots($('#msgs')); chatScroll();
 }
-// 설정 'AI 답변이 나오는 동안': follow면 끝을 따라 내려가고, top이면 마지막 질문·답변의 첫 부분을 보여 준 채 멈춰 둔다
+// 설정 'AI 답변이 나오는 동안': follow면 끝을 따라 내려가고, top이면 끝을 따라가다 마지막 질문이 맨 위에 닿으면 멈춰 둔다
 const aiTop=()=>(CFG.ai_scroll||'follow')==='top';
-function chatScroll(){
-  const box=$('#msgs');
-  if(!aiTop()){box.scrollTop=box.scrollHeight;return}
-  const qs=box.querySelectorAll('.qa'), el=qs[qs.length-1];
-  if(!el){box.scrollTop=box.scrollHeight;return}
-  // 마지막 질문·답변을 화면 높이만큼은 차지하게 → 질문이 처음부터 맨 위에 붙고, 답변이 길어져도 화면이 따라 움직이지 않음
-  el.style.minHeight=Math.max(0,box.clientHeight-16)+'px';
-  box.scrollTop+=el.getBoundingClientRect().top-box.getBoundingClientRect().top-6;
-}
+const capTop=(box,el,pad)=>box.scrollTop+el.getBoundingClientRect().top-box.getBoundingClientRect().top-pad;   // el이 맨 위(pad 아래)에 오는 스크롤 위치
+function chatCap(box){const qs=box.querySelectorAll('.qa'),el=qs[qs.length-1];return el?capTop(box,el,6):box.scrollHeight}
+function chatScroll(){const box=$('#msgs'); box.scrollTop=aiTop()?Math.min(box.scrollHeight,chatCap(box)):box.scrollHeight}
 function updatePending(){
   const el=$('#pend .a'); if(!el) return; const box=$('#msgs'), stick=box.scrollHeight-box.scrollTop-box.clientHeight<80;
+  const st=box.scrollTop, onCap=aiTop()&&Math.abs(st-chatCap(box))<4;   // 질문을 맨 위에 붙여 둔 자리
   el.innerHTML='<span class="spin"></span>'+md(S.pending.answer); refreshAnnots(el);
-  if(stick&&!aiTop()) box.scrollTop=box.scrollHeight;   // top: 그대로 둠 (질문·답변 첫 부분이 맨 위)
+  if(aiTop()){if(stick||onCap) box.scrollTop=Math.min(box.scrollHeight,chatCap(box))}   // top: 끝을 따라가다 질문이 맨 위에 닿으면 멈춤 (직접 옮겼으면 그대로)
+  else if(stick) box.scrollTop=box.scrollHeight;
 }
 function renderCtx(){
   let h='';
@@ -2471,14 +2467,19 @@ async function qzAsk(q,mode,text){
   const R=L.result; await A.quiz_ask(cid,q.id,text,$('#level').value,R?{answer:R.answer,correct:R.correct,feedback:R.feedback}:null);
 }
 function qzCard(q,mode){return document.querySelector(`${mode==='rev'?'#rvBody':'#qzList'} .qz[data-qid="${q.id}"]`)}
+// 카드 대화: 답변 끝이 보이게, top이면 질문(.qz-live 바로 앞)이 맨 위를 넘어가지 않게
+const qzEnd=(box,e)=>box.scrollTop+e.getBoundingClientRect().bottom-box.getBoundingClientRect().bottom+12;
+const qzCap=(box,e)=>capTop(box,e.previousElementSibling||e,12);
 function qzScrollLive(q,mode){const c=qzCard(q,mode),e=c&&c.querySelector('.qz-live'),box=c&&c.closest('#qzList,#rvBody');if(!e||!box)return;
-  const q0=aiTop()&&e.previousElementSibling||e;   // top: 질문과 답변 첫 부분이 보이게 / follow: 답변 끝이 보이게
-  box.scrollTop+=aiTop()?q0.getBoundingClientRect().top-box.getBoundingClientRect().top-12:e.getBoundingClientRect().bottom-box.getBoundingClientRect().bottom+12}
+  box.scrollTop=aiTop()?Math.min(qzEnd(box,e),qzCap(box,e)):qzEnd(box,e)}
 window.onQzChunk=(cid,t)=>{
   const o=QZ_CID[cid]; if(!o) return; const L=qzState(o.q,o.mode); if(!L.live||L.live.cid!==cid) return;
   L.live.a+=t; const c=qzCard(o.q,o.mode), e=c&&c.querySelector('.qz-live'); if(!e) return;
   const box=c.closest('#qzList,#rvBody'), atEnd=box&&box.scrollHeight-box.scrollTop-box.clientHeight<80;
-  e.innerHTML=md(L.live.a); if(atEnd&&!aiTop()) box.scrollTop=box.scrollHeight;
+  const st=box&&box.scrollTop, seen=box&&aiTop()&&(Math.abs(st-qzCap(box,e))<4||e.getBoundingClientRect().bottom<=box.getBoundingClientRect().bottom);   // top: 질문을 맨 위에 붙여 뒀거나 답변 끝이 보이는 중
+  e.innerHTML=md(L.live.a);
+  if(box&&aiTop()){if(atEnd||seen) box.scrollTop=Math.max(st,Math.min(qzEnd(box,e),qzCap(box,e)))}   // top: 끝을 따라가다 질문이 맨 위에 닿으면 멈춤
+  else if(atEnd) box.scrollTop=box.scrollHeight;
 };
 window.onQzDone=(cid,chat)=>{
   const o=QZ_CID[cid]; if(!o) return; delete QZ_CID[cid];

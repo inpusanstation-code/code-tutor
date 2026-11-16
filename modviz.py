@@ -6172,8 +6172,6 @@ function aiHtml() {
   const live = S.ai.live && S.ai.live.hid === S.ai.active ? S.ai.live : null;
   const qa = (x, i) => `<div class="qa"><div class="qa-q"><b>질문</b><span class="t">${esc(x.q)}</span>${i >= 0 ? `<button class="icon" data-qadel="${i}" title="이 질문과 답변 지우기">✕</button>` : ""}</div>${x.err ? `<div class="errbox">${esc(x.err)}</div>` : ""}${md(x.a || "")}${x.stopped ? `<p class="hint">중지됨</p>` : ""}</div>`;
   let h = md(S.ai.text) + (S.ai.qa || []).map(qa).join("") + (live ? qa(live, -1) : "");
-  // top: 끝난 마지막 질문·답변이 화면 높이만큼 차지하게 → 맨 위에 붙어 있던 질문이 답변이 끝나도 튀지 않음 (답변 중에는 답이 질문을 밀어 올림 — aiPin)
-  if (aiTop() && !live && (S.ai.qa || []).length) { const i = h.lastIndexOf('<div class="qa">'); h = h.slice(0, i) + `<div class="qa" style="min-height:${Math.max(0, $("#ai-body").clientHeight - 20)}px">` + h.slice(i + 16); }
   return h;
 }
 function aiMarkdown() { return S.ai.text + (S.ai.qa || []).map(x => `\n\n## 질문: ${x.q}\n\n${x.a}`).join(""); }
@@ -6186,6 +6184,8 @@ function syncAi() {
   $("#ai-askq").placeholder = S.ai.job ? "다른 답변을 만드는 중입니다 — 끝나면 물을 수 있습니다" : "이 해설에 대해 더 묻기 (Enter: 보내기 · Shift+Enter: 줄바꿈)";
 }
 let aiRenderPending = false, aiRenderTop = false;
+// 마지막 질문 말풍선이 맨 위(8px 아래)에 오는 스크롤 위치 — 질문이 없으면 끝
+function aiQaCap(b) { const qs = $$("#ai-body .qa"), el = qs[qs.length - 1]; return el ? b.scrollTop + el.getBoundingClientRect().top - b.getBoundingClientRect().top - 8 : b.scrollHeight; }
 function renderAi(top = false) {
   aiRenderTop = aiRenderTop || top;
   if (aiRenderPending) return; aiRenderPending = true;
@@ -6193,21 +6193,15 @@ function renderAi(top = false) {
     aiRenderPending = false;
     if (!S.ai.active) return;
     const body = $("#ai-body"); const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
-    const st = body.scrollTop;
+    const st = body.scrollTop, asking = aiTop() && S.ai.live && S.ai.live.hid === S.ai.active;
+    const onCap = asking && Math.abs(st - aiQaCap(body)) < 4;     // 질문을 맨 위에 붙여 둔 자리
     body.innerHTML = aiHtml();
     if (aiRenderTop) body.scrollTop = 0;
+    else if (asking && (atBottom || onCap)) body.scrollTop = Math.min(body.scrollHeight, aiQaCap(body));   // top + 추가 질문: 끝을 따라가다 질문이 맨 위에 닿으면 멈춤
     else if (S.ai.job && atBottom && !aiTop()) body.scrollTop = body.scrollHeight;
     else body.scrollTop = st;            // top: 글이 늘어나도 제자리
     aiRenderTop = false;
-    aiPin();
   });
-}
-// top + 이어서 한 질문의 답변 중: 답이 늘어나는 끝을 따라 내려가다가 질문이 맨 위에 닿으면 거기서 멈춰 둔다 (직접 굴리면 그만)
-function aiPin() {
-  const live = S.ai.live; if (!aiTop() || !live || live.hid !== S.ai.active || live.manual) return;
-  const b = $("#ai-body"), qs = $$("#ai-body > .qa"), q = qs[qs.length - 1]; if (!q) return;
-  const qPos = b.scrollTop + q.getBoundingClientRect().top - b.getBoundingClientRect().top - 8;
-  b.scrollTop = Math.max(0, Math.min(b.scrollHeight - b.clientHeight, qPos));
 }
 function aiModel(p) {
   if (!provReady(p)) { openSettings(S.ai.pid); return ""; }
@@ -6291,7 +6285,7 @@ async function askAi() {
     $("#ai-status").className = "st run"; $("#ai-status").textContent = `${p.label} · ${model} · 답변 중`;
     aiBusy(true);
     renderAi(); requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (!aiTop()) { const b = $("#ai-body"); b.scrollTop = b.scrollHeight; }      // top이면 aiPin이 그릴 때마다 맞춤
+      const b = $("#ai-body"); b.scrollTop = aiTop() ? Math.min(b.scrollHeight, aiQaCap(b)) : b.scrollHeight;     // 새 질문이 보이게 끝으로 (top: 질문이 맨 위를 넘지 않게)
     }));
     const st = await pollAi(r.job, `${p.label} · ${model}`, c => { live.a += c; if (S.ai.active === hid) renderAi(); }, () => S.ai.active === hid);
     S.ai.live = null;
@@ -6560,7 +6554,6 @@ function wire() {
   $("#ai-stop").onclick = () => { if (S.ai.job) call("ai_stop", S.ai.job); };
   $("#ai-close").onclick = () => closeTab(S.ai.active);
   $("#ai-asksend").onclick = askAi;
-  ["wheel", "touchstart", "mousedown", "keydown"].forEach(ev => $("#ai-body").addEventListener(ev, () => { if (S.ai.live) S.ai.live.manual = true; }, {passive: true}));
   $("#ai-askq").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); askAi(); } });
   $("#ai-askq").addEventListener("input", e => { const t = e.target; t.style.height = ""; t.style.height = Math.min(t.scrollHeight + 2, 160) + "px"; });
   $("#ai-fetch").onclick = () => fetchModels(false);
