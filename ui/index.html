@@ -60,7 +60,7 @@ body.wrap .ln .src{white-space:pre-wrap;overflow-wrap:anywhere;flex:1;min-width:
 .ln .no:hover{color:var(--ac)} .ln .src{padding-right:30px;cursor:text}
 .ln.hl{background:var(--hl)}
 /* 지금 설명 중인 범위: 왼쪽 굵은 막대 + 아주 옅은 바탕, 범위 첫·끝 줄 모서리만 둥글게 */
-.ln.cur{background:rgba(var(--hlc),calc(.07*var(--hlk)));box-shadow:inset 4px 0 rgb(var(--hlc))}
+.ln.cur{background:rgba(var(--hlc),calc(.045*var(--hlk)));box-shadow:inset 4px 0 rgba(var(--hlc),calc(.55*var(--hlk)))}
 .ln.cur:not(.ln.cur+.ln.cur){border-top-left-radius:4px;border-top-right-radius:4px}
 .ln.cur:not(:has(+.ln.cur)){border-bottom-left-radius:4px;border-bottom-right-radius:4px}
 .ln.sel .no{background:var(--sel);color:#fff} .ln.sel .src{background:rgba(var(--selc),calc(.12*var(--hlk)))}
