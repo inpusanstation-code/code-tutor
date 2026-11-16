@@ -34,7 +34,9 @@ main{flex:1;display:grid;grid-template-columns:var(--lw,250px) 5px minmax(300px,
 #filter{margin:6px 8px;width:calc(100% - 16px)}
 #tree{flex:1;overflow:auto;padding-bottom:20px}
 .ti{display:flex;gap:6px;align-items:center;padding:4px 8px;cursor:pointer}
-.ti .tt{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .ti .tm{color:var(--m);font-size:11px}
+.ti .tb{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px} .ti .tt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .ti .tm{color:var(--m);font-size:11px;align-self:flex-start;padding-top:1px}
+.ti .ts{font-size:11px;color:var(--m);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .ti .ts b{font-weight:400;font-family:Consolas,monospace;color:#9fb6cf} .ti .ts .dot{margin:0 4px;opacity:.6}
+.ti .sk{font-style:normal;display:inline-block;min-width:13px;text-align:center;margin-right:3px;border-radius:3px;font-size:10px;line-height:13px;background:rgba(136,192,208,.16);color:#88c0d0} .ti .sk-class{background:rgba(235,203,139,.18);color:#ebcb8b} .ti .sk-multi,.ti .sk-module{background:rgba(255,255,255,.08);color:var(--m)}
 .ti .br{color:#4c566a}
 details summary{padding:5px 8px;cursor:pointer;color:#ebcb8b} details summary i{color:var(--m);font-style:normal;font-size:11px}
 .empty{color:var(--m);padding:14px;text-align:center}
@@ -1692,9 +1694,18 @@ function paintPlc(){
 /* ---------- 질문 기록 ---------- */
 $('.tabs').onclick=e=>{const v=e.target.dataset.view;if(!v)return;S.view=v;$$('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.view===v));renderTree()};
 $('#filter').oninput=e=>{S.filter=e.target.value.trim().toLowerCase();renderTree()};
+// 질문 기록 한 줄: 제목(AI가 붙인 것 → 정해진 문구 질문이면 답변 첫 문장 → 질문) + 꼬리표(걸친 함수·클래스 · 역할 · 줄)
+const GENERIC_Q=q=>PRESETS.some(p=>q.startsWith(p[1].slice(0,12)))||/^(선택한|이) 부분/.test(q);
+function firstSentence(a){const t=String(a||'').replace(/```[\s\S]*?```/g,' ').replace(REF,'').replace(/[#>*`_]|\[\[|\]\]/g,'').replace(/\s+/g,' ').trim(); const m=t.match(/^.{6,70}?[.!?。](?=\s|$)|^.{1,60}/); return m?m[0].trim():''}
+function qaTitle(x){const q=qText(x).trim(); if(x.title) return x.title; if(GENERIC_Q(q)){const s=firstSentence(x.answer); if(s) return s} return q}
+const SCOPE_IC={method:'ƒ',function:'ƒ',class:'C',multi:'⋯',module:'¶'};
+function qaScope(x){const s=x.scope; if(!s||!s.lines) return ''; const [a,b]=s.lines, ln=`L${a}${b!==a?'–'+b:''}`;
+  const parts=[s.where?`<i class="sk sk-${s.kind}">${SCOPE_IC[s.kind]||'·'}</i><b>${esc(s.where)}</b>`:(s.kind==='module'?'<i class="sk sk-module">¶</i>맨 위 코드':''), s.role?esc(s.role):'', ln].filter(Boolean);
+  return parts.join('<span class="dot">·</span>')}
+const qaScopeText=x=>{const s=x.scope; return s?[s.where,s.role].filter(Boolean).join(' '):''};
 function renderTree(){
-  const f=S.filter, qa=S.qa.filter(x=>!f||(x.question+' '+x.answer+' '+x.category).toLowerCase().includes(f));
-  const item=(x,d=0)=>`<div class="ti ${x.id===S.sel?'on':''}" data-sel="${x.id}" style="padding-left:${8+d*14}px">${d?'<span class="br">└</span>':''}<span class="tt" title="${esc(qText(x))}">${esc(qText(x).slice(0,70))}</span><span class="tm">${fmt(x.created)}</span><b class="x" data-del="${x.id}">✕</b></div>`;
+  const f=S.filter, qa=S.qa.filter(x=>!f||(x.question+' '+x.answer+' '+x.category+' '+(x.title||'')+' '+qaScopeText(x)).toLowerCase().includes(f));
+  const item=(x,d=0)=>{const t=qaTitle(x), sc=qaScope(x), q=qText(x); return `<div class="ti ${x.id===S.sel?'on':''}" data-sel="${x.id}" style="padding-left:${8+d*14}px">${d?'<span class="br">└</span>':''}<div class="tb"><span class="tt" title="${esc((t!==q?'질문: ':'')+q)}">${esc(t.slice(0,80))}</span>${sc?`<span class="ts">${sc}</span>`:''}</div><span class="tm">${fmt(x.created)}</span><b class="x" data-del="${x.id}">✕</b></div>`};
   let h='';
   if(S.view==='time') h=[...qa].sort((a,b)=>b.created-a.created).map(x=>item(x)).join('');
   else if(S.view==='cat'){const g={};qa.forEach(x=>(g[x.category||'기타']??=[]).push(x));h=Object.keys(g).sort().map(c=>`<details open><summary>${esc(c)} <i>${g[c].length}</i></summary>${g[c].sort((a,b)=>a.created-b.created).map(x=>item(x,1)).join('')}</details>`).join('')}
@@ -1776,7 +1787,7 @@ function mdTables(t){
   flush(); return h;
 }
 function md(t){
-  t=t.replace(/^[ \t>*`_]*CATEGORY[*`_ \t]*[:：].*$/gmi,'').trimEnd();
+  t=t.replace(/^[ \t>*`_]*(?:CATEGORY|TITLE)[*`_ \t]*[:：].*$/gmi,'').trimEnd();
   const parts=t.split(/```([\w-]*)\n([\s\S]*?)```/g); let h='';
   for(let i=0;i<parts.length;i+=3){h+=mdTables(parts[i]);if(i+1<parts.length)h+=parts[i+1]==='annotate'?annot(parts[i+2]):`<pre class="cb">${esc(parts[i+2])}</pre>`}
   return h;

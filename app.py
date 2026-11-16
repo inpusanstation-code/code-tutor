@@ -135,8 +135,11 @@ RULES = """규칙:
 L12: 리스트의 각 항목을 하나씩 꺼내는 반복문
 ```
 4. 마크다운을 쓰되 표는 쓰지 마세요.
-5. 답변의 마지막 줄에는 반드시 `CATEGORY: 범주명` 을 쓰세요. 범주명은 질문이 다루는 핵심 개념을 2~12자 한국어로 씁니다 (예: 반복문, 예외 처리, 클래스와 객체, 타이머 명령, 자기유지 회로). 아래 기존 범주 중 맞는 것이 있으면 글자 그대로 재사용하세요.
+5. 답변의 마지막 두 줄에는 반드시 `TITLE: 제목` 과 `CATEGORY: 범주명` 을 차례로 쓰세요.
+   TITLE은 나중에 질문 기록 목록에서 이 질문을 알아보기 위한 제목입니다 — 질문한 코드가 프로그램에서 하는 역할을 중심으로 8~28자 한국어 (예: 설정 파일을 읽어 cfg 만들기, n이 1~25 범위인지 검사, not으로 조건 뒤집기). '선택한 부분 설명'처럼 어느 질문에나 붙는 말은 쓰지 말고, 함수·클래스 이름은 화면에 따로 보이므로 꼭 필요할 때만 쓰세요.
+   CATEGORY의 범주명은 질문이 다루는 핵심 개념을 2~12자 한국어로 씁니다 (예: 반복문, 예외 처리, 클래스와 객체, 타이머 명령, 자기유지 회로). 아래 기존 범주 중 맞는 것이 있으면 글자 그대로 재사용하세요.
 기존 범주: {cats}"""
+TITLE_RE = re.compile(r"^[ \t>*`_]*TITLE[*`_ \t]*[:：][ \t]*(.+)$", re.M | re.I)
 CAT_RE = re.compile(r"^[ \t>*`_]*CATEGORY[*`_ \t]*[:：][ \t]*(.+)$", re.M | re.I)
 REF_RE = re.compile(r"\[\[L(\d+)(?:\s*-\s*L?(\d+))?\]\]")
 GXW_MSG = (".gxw는 미쓰비시 비공개 바이너리 포맷이라 직접 읽을 수 없습니다.\n"
@@ -303,6 +306,10 @@ def init_db():
         cols = {r[1] for r in c.execute("PRAGMA table_info(qa)")}
         if "sel" not in cols:
             c.execute("ALTER TABLE qa ADD COLUMN sel TEXT")
+        if "title" not in cols:     # AI가 붙인 짧은 제목 (질문 기록 목록에 질문 대신)
+            c.execute("ALTER TABLE qa ADD COLUMN title TEXT")
+        if "scope" not in cols:     # 질문한 코드가 걸친 함수·클래스·역할 (symbols.scope_of, JSON)
+            c.execute("ALTER TABLE qa ADD COLUMN scope TEXT")
 
 
 def work_hist_cleanup(c, now=None):
@@ -708,6 +715,17 @@ OFFICE_EXTS = ("xlsx", "xlsm", "docx", "docm")   # 엑셀·워드 — 읽기 전
 FILE_REF_RE = re.compile(r"""(["'])([^"'\n{}<>|*?]{0,200}\.(?:%s))\1""" % "|".join(DATA_EXTS + OFFICE_EXTS), re.I)
 SKIP_DIRS = {".git", ".venv", "venv", "env", "node_modules", "__pycache__", ".mypy_cache", ".pytest_cache", "site-packages", ".idea", ".vscode"}
 SECRET_RE = re.compile(r"""(?im)^(\s*["']?[\w.-]*(?:key|secret|token|passw(?:or)?d|pwd|credential)[\w.-]*["']?\s*[:=]\s*)(?!\s*$)(.+?)(,?\s*)$""")
+
+
+def qa_scope(d, focus, sel, parent_scope=None):
+    """질문한 범위(줄 범위 → 드래그한 글의 위치 → 이어서 한 질문이면 앞 질문의 범위)가 걸친 함수·클래스·역할 (질문 기록 목록용)"""
+    try:
+        lines = focus or symbols.sel_lines(d["content"] or "", sel)
+        if not lines:
+            return parent_scope or None
+        return symbols.scope_of(d["content"] or "", d.get("lang") or "", lines)
+    except Exception:
+        return parent_scope or None
 
 
 def file_refs(code):
@@ -1384,8 +1402,21 @@ class Api:
         with db() as c:
             qa = [dict(r) for r in c.execute("SELECT * FROM qa WHERE doc_id=? ORDER BY created", (doc_id,))]
             revs = [r[0] for r in c.execute("SELECT ref_id FROM review WHERE src='qa' AND doc_id=?", (doc_id,))]
+        fill = []
         for q in qa:
             q["focus"] = json.loads(q["focus"]) if q["focus"] else None
+            try:
+                q["scope"] = json.loads(q["scope"]) if q.get("scope") else None
+            except ValueError:
+                q["scope"] = None
+            if q["scope"] is None:              # 예전 질문: 지금 코드로 계산해 한 번 채워 둠
+                q["scope"] = qa_scope(d, q["focus"], q.get("sel"), next((x.get("scope") for x in qa if x["id"] == q["parent_id"]), None))
+                fill.append((json.dumps(q["scope"] or {}, ensure_ascii=False), q["id"]))
+        if fill:
+            with db() as c:
+                c.executemany("UPDATE qa SET scope=? WHERE id=?", fill)
+        for q in qa:
+            q["scope"] = q["scope"] or None
         return {"doc": d, "qa": qa, "reviews": revs}
 
     def save_doc(self, doc_id, content=None, lang=None, title=None):
@@ -2740,6 +2771,7 @@ class Api:
         return True
 
     def _run_ask(self, qid, doc_id, question, level, parent_id, focus, plc, page=None, sel=None, hint=None, sim=None, mode=None):
+        asked_focus = focus             # 학생이 정한 범위 (아래에서 로컬 모델용으로 추정해 채우기 전) — 질문 기록 꼬리표용
         try:
             cfg = load_cfg()
             d = self._doc(doc_id)
@@ -2811,13 +2843,27 @@ class Api:
                 category, answer = m.group(1).strip(" *`_"), (full[:m.start()] + full[m.end():]).strip()
             else:
                 category, answer = "기타", full.strip()
+            title, tm = "", None
+            for tm in TITLE_RE.finditer(answer):
+                pass
+            if tm:
+                title, answer = tm.group(1).strip(" *`_\"'")[:60], (answer[:tm.start()] + answer[tm.end():]).strip()
+            parent_scope = None
+            if parent_id in rows and rows[parent_id].get("scope"):
+                try:
+                    parent_scope = json.loads(rows[parent_id]["scope"]) or None
+                except ValueError:
+                    pass
+            scope = qa_scope(d, asked_focus, sel, parent_scope)
             qa = {"id": qid, "doc_id": doc_id, "parent_id": parent_id, "level": level, "category": category,
-                  "question": question, "answer": answer, "focus": focus, "sel": sel or None, "created": time.time()}
+                  "question": question, "answer": answer, "focus": focus, "sel": sel or None, "created": time.time(),
+                  "title": title or None, "scope": scope}
             with db() as c:
-                c.execute("INSERT INTO qa(id,doc_id,parent_id,level,category,question,answer,focus,created,sel) "
-                          "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                c.execute("INSERT INTO qa(id,doc_id,parent_id,level,category,question,answer,focus,created,sel,title,scope) "
+                          "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                           (qid, doc_id, parent_id, level, category, question, answer,
-                           json.dumps(focus) if focus else None, qa["created"], sel or None))
+                           json.dumps(focus) if focus else None, qa["created"], sel or None, title or None,
+                           json.dumps(scope or {}, ensure_ascii=False)))
             self._js("onDone", qa)
         except Exception as e:
             self._js("onError", qid, f"{type(e).__name__}: {e}")

@@ -20,7 +20,7 @@
 | `ladder.py` | 니모닉(IL) 파싱, 렁 구조, GX CSV 읽기·쓰기, 샘플 래더 |
 | `ladder_pdf.py` | GX Works2 인쇄 PDF(벡터 도면) → 래더 해석 |
 | `office_read.py` | 엑셀(.xlsx/.xlsm)·워드(.docx) **읽기 전용** — 표준 라이브러리로 zip 안 XML을 풀어 코드 화면용 텍스트(시트 표·문단)와 미리보기 요약을 만든다. 문서 meta `office`면 편집·원본 저장 없음, 새로고침만. 시험 파일 `fixtures/office/` |
-| `symbols.py` | ast로 이름을 직접 정의 / 라이브러리 / 내장으로 구분 |
+| `symbols.py` | ast로 이름을 직접 정의 / 라이브러리 / 내장으로 구분. `scope_of`·`sel_lines`: 질문한 범위가 걸친 함수·클래스·역할(질문 기록 꼬리표, DB `qa.scope`). AI 답의 `TITLE:` 줄은 `qa.title`(목록 제목) |
 | `modviz.py` | ModViz — 라이브러리 탐색 엔진·창. 단독 실행도 가능해야 하므로 이 파일만으로 동작하게 유지. **실습 탭**: `practice_brief`(실습 가이드)·`practice_guide`(Ctrl+/ 코드 읽어 주기, 정답은 쓰지 않음)·`practice_run`(지금 환경의 파이썬으로 실행, `practice_risks`로 확인)·`practice.json` 저장, 편집기는 textarea를 색칠한 pre 위에 겹친 VS Code 비슷한 것(`prKey`) |
 | `tracer.py` | 실행 추적기. 학생이 고른 파이썬 환경에서 별도 프로세스로 실행되므로 **Python 3.6 문법만** 사용 |
 | `keystore.py` | API 키 보관 (Windows 자격 증명 관리자, keyring). ModViz와 같은 항목(서비스 `ModViz`, 이름=공급자 id)을 씀 |
@@ -52,7 +52,7 @@
 
 ## 검증 방법
 
-- AI 코드 해설: `python -m unittest tests.test_explain_schema tests.test_explain_ai tests.test_explain_eval tests.test_explain_measure tests.test_explain_edit tests.test_explain_fix tests.test_work_hist tests.test_trace_env tests.test_office tests.test_mv_pool tests.test_practice tests.test_updater` (작업본 이력은 `node tests/exhist_test.js`도 함께 돈다) (임시 DB, 가짜 AI 서버 — 실제 키·설정 안 씀)
+- AI 코드 해설: `python -m unittest tests.test_explain_schema tests.test_explain_ai tests.test_explain_eval tests.test_explain_measure tests.test_explain_edit tests.test_explain_fix tests.test_work_hist tests.test_trace_env tests.test_office tests.test_mv_pool tests.test_practice tests.test_updater tests.test_qa_title` (작업본 이력은 `node tests/exhist_test.js`도 함께 돈다) (임시 DB, 가짜 AI 서버 — 실제 키·설정 안 씀)
 - AI 코드 해설 품질(실제 AI 호출): `python eval_explain.py --delay 5` — 정답 샘플 `fixtures/explain_eval/`과의 일치율. 프롬프트를 고치면 전후를 비교
 
 - 문법: `python -c "import ast; ast.parse(open('app.py', encoding='utf-8').read())"`, JS는 `<script>` 본문을 뽑아 `node --check`

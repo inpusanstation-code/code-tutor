@@ -502,3 +502,91 @@ def _js(code):
             elif w in JS_BUILTINS:
                 syms.append([n, m.start(1), m.end(1), "builtin", w])
     return {"syms": syms, "defs": defs, "imports": imports, "error": "", "nolookup": True}
+
+
+# ---------------------------------------------------------------- 질문 위치 꼬리표 (질문 기록 목록용)
+_ROLE = ((ast.For, "for 반복"), (ast.AsyncFor, "for 반복"), (ast.While, "while 반복"), (ast.If, "조건문"),
+         (ast.With, "with 블록"), (ast.AsyncWith, "with 블록"), (ast.Try, "예외 처리"),
+         (ast.Import, "import"), (ast.ImportFrom, "import"), (ast.Return, "return"), (ast.Raise, "예외 발생"))
+
+
+def sel_lines(code, sel):
+    """드래그로 고른 글이 코드의 몇 번째 줄들인지 (처음 나오는 곳, 못 찾으면 None)"""
+    s = (sel or "").strip("\n")
+    if not s.strip():
+        return None
+    i = code.find(s)
+    if i < 0:
+        first = s.strip().split("\n")[0].strip()
+        i = code.find(first) if len(first) >= 4 else -1
+        if i < 0:
+            return None
+        s = first
+    a = code.count("\n", 0, i) + 1
+    return [a, a + s.count("\n")]
+
+
+def scope_of(code, lang, lines):
+    """질문한 범위 [시작, 끝]이 걸친 함수·클래스와 그 코드의 역할 → {where, kind, role, lines}
+    where: 'Robot.move_home()' · 'Robot' · 'load_cfg() 외 2개' · '' (맨 위 코드), kind: method|function|class|multi|module"""
+    if not lines:
+        return None
+    a, b = int(lines[0]), int(lines[1] if len(lines) > 1 else lines[0])
+    a, b = min(a, b), max(a, b)
+    out = {"where": "", "kind": "", "role": "", "lines": [a, b]}
+    if (lang or "").lower() not in ("python", "py"):
+        return out
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        try:
+            tree = ast.parse(_notebook_safe(code))
+        except SyntaxError:
+            return out
+    end = lambda n: getattr(n, "end_lineno", None) or n.lineno
+    defs = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    path, node = [], tree
+    while True:                                   # 범위를 통째로 품은 가장 안쪽 함수·클래스
+        inner = next((c for c in ast.iter_child_nodes(node) if isinstance(c, defs)
+                      and min([c.lineno] + [d.lineno for d in c.decorator_list]) <= a and end(c) >= b), None)
+        if inner is None:
+            break
+        path.append(inner)
+        node = inner
+    if path:
+        last = path[-1]
+        names = [p.name for p in path]
+        out["kind"] = "class" if isinstance(last, ast.ClassDef) else ("method" if len(path) > 1 and isinstance(path[-2], ast.ClassDef) else "function")
+        out["where"] = ".".join(names) + ("" if out["kind"] == "class" else "()")
+        if a <= last.lineno and b >= end(last) - 1:
+            out["role"] = "정의 전체"
+    elif a <= 3 and b >= len(code.rstrip("\n").split("\n")) - 2:
+        out["kind"], out["role"] = "module", "코드 전체"
+    else:
+        over = [c for c in ast.iter_child_nodes(tree) if isinstance(c, defs) and c.lineno <= b and end(c) >= a]
+        if over:
+            n = lambda c: c.name + ("" if isinstance(c, ast.ClassDef) else "()")
+            out["where"] = n(over[0]) + (f" 외 {len(over) - 1}개" if len(over) > 1 else "")
+            out["kind"] = "multi" if len(over) > 1 else ("class" if isinstance(over[0], ast.ClassDef) else "function")
+            if len(over) > 1:
+                out["role"] = "여러 정의"
+        else:
+            out["kind"] = "module"
+    if not out["role"]:                          # 범위를 품은 가장 작은 문장의 종류 (반복·조건 등)
+        best = None
+        for n in ast.walk(node):
+            if isinstance(n, ast.stmt) and not isinstance(n, defs) and n.lineno <= a and end(n) >= b:
+                if best is None or (end(n) - n.lineno) < (end(best) - best.lineno):
+                    best = n
+        if best is not None:
+            role = next((r for t, r in _ROLE if isinstance(best, t)), "")
+            if not role and isinstance(best, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+                tg = best.targets[0] if isinstance(best, ast.Assign) else best.target
+                nm = tg.id if isinstance(tg, ast.Name) else tg.attr if isinstance(tg, ast.Attribute) else ""
+                role = f"{nm} 대입" if nm else "대입"
+            elif not role and isinstance(best, ast.Expr) and isinstance(best.value, ast.Call):
+                f = best.value.func
+                nm = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+                role = f"{nm}() 호출" if nm else "호출"
+            out["role"] = role
+    return out
