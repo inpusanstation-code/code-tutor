@@ -791,6 +791,32 @@ _CODEISH = re.compile(r"^(>>>|\$ |[\w.]+\s*\(|[\w.]+\s*=|import |from |def |clas
                       r"return |print\(|@|#)")
 
 
+_FIELD_LINE = re.compile(r"^([A-Za-z_][\w.\[\]]*)\s*(->|=>|:|=)\s*(.*?);?$")
+
+
+def _field_rows(body):
+    """'Output:' 아래 'q -> float[]' / 'name: 설명' / 'OP_IDLE=5;' 처럼 한 줄에 하나씩 쓴 항목 → [[이름, 기호, 값, [아래 줄들]]]
+    (한 문장으로 이어 붙이면 읽기 어려움). 맨 앞 들여쓰기 줄의 대부분이 이런 꼴이고 2줄 이상일 때만, 아니면 None"""
+    lines = [x for x in body.split("\n") if x.strip()]
+    if len(lines) < 2:
+        return None
+    base = min(_ind(x) for x in lines)
+    top = [x for x in lines if _ind(x) == base]
+    hits = [_FIELD_LINE.match(x.strip()) for x in top]
+    if len(top) < 2 or sum(1 for m in hits if m) < max(2, len(top) * 0.7):
+        return None
+    rows = []
+    for x in lines:
+        m = _FIELD_LINE.match(x.strip()) if _ind(x) == base else None
+        if m:
+            rows.append([m.group(1), m.group(2), m.group(3).strip(), []])
+        elif rows and _ind(x) > base:
+            rows[-1][3].append(x.strip().rstrip(";"))
+        else:
+            rows.append([x.strip(), "", "", []])
+    return rows
+
+
 def _blocks(lines):
     lines = _dedent(lines)
     out, para = [], []
@@ -879,7 +905,9 @@ def _blocks(lines):
             if len(para) == 1 and not para[0].rstrip().endswith("::"):
                 term = para.pop().strip()
                 body, i = take_indented(i, _ind(ln) - 1)
-                out.append({"t": "dl", "term": term, "desc": " ".join(body.split())})
+                rows = _field_rows(body)
+                out.append({"t": "fields", "term": term, "rows": rows} if rows else
+                           {"t": "dl", "term": term, "desc": " ".join(body.split())})
                 continue
         if not para and out and base >= 2 and i > 0 and not lines[i - 1].strip():
             body, i = take_indented(i, base - 1)
@@ -1524,6 +1552,55 @@ PRACTICE_RISKS = [
     (r"\b(socket\.|requests\.(post|put|delete|patch)|urllib\.request\.urlopen|smtplib|ftplib|paramiko)", "네트워크로 보내거나 받습니다"),
     (r"\b(pymcprotocol|pymodbus|serial\.Serial|snap7|opcua|pyads)", "장비(PLC·시리얼)와 통신합니다"),
 ]
+
+
+FIELDS_MAX = 400                # 항목 뜻 풀이 캐시 (멤버·제목·항목 이름 묶음마다 하나)
+_FIELDS_LOCK = threading.RLock()
+
+
+def _fields_file():
+    return CONFIG_DIR / "ai_fields.json"
+
+
+def fields_all():
+    try:
+        d = json.loads(_fields_file().read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def fields_put(key, desc):
+    with _FIELDS_LOCK:
+        d = fields_all()
+        d[key] = {"desc": desc, "ts": time.time()}
+        for k in sorted(d, key=lambda k: d[k].get("ts", 0))[:max(0, len(d) - FIELDS_MAX)]:
+            d.pop(k, None)
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = _fields_file().with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, _fields_file())
+
+
+FIELDS_LINE = re.compile(r"^[\s\-*•`]*([A-Za-z_][\w.\[\]]*)`?\s*(?:\*\*)?\s*[:：]\s*(.+?)\s*$")
+
+
+def fields_parse(text, names):
+    """AI 답 'q: 관절 위치…' 줄들 → {이름: 설명} (주어진 이름만)"""
+    want, out = set(names), {}
+    for ln in (text or "").splitlines():
+        m = FIELDS_LINE.match(ln)
+        if m and m.group(1) in want and m.group(1) not in out:
+            out[m.group(1)] = m.group(2).strip().strip("*").strip()
+    return out
+
+
+def fields_ask(qualname, term, rows, level):
+    items = "\n".join(f"- {n}" + (f" {op} {v}" if v else "") + (f"  (아래: {', '.join(sub[:8])})" if sub else "") for n, op, v, sub in rows)
+    return (f"아래는 `{qualname}`의 설명(docstring)에서 '{term}' 아래 한 줄에 하나씩 적힌 항목들이다.\n"
+            f"위 소스·문서 맥락을 근거로 각 항목이 무엇을 뜻하는지 {AI_LEVELS.get(level, '입문')} 학생이 알아듣게 한국어 한 줄(40자 안팎)로 설명해. "
+            "단위나 값의 모양(예: 관절 6개 → 길이 6 리스트)을 알 수 있으면 함께 쓰고, 소스에 근거가 없고 이름만 보고 짐작한 것이면 문장 끝에 '(추정)'을 붙여.\n"
+            "형식: 주어진 순서대로 한 줄에 하나씩 `이름: 설명` 만 쓴다. 머리말·마크다운·빈 줄 없이.\n\n항목:\n" + items)
 
 
 def _practice_file():
@@ -3528,6 +3605,35 @@ class App:
         return {"job": self._spawn(pid, model, r, tp, save), "title": ent["key"], "hid": hid}
 
     @_wrap
+    def ai_fields_cached(self, keys):
+        d = fields_all()
+        return {k: d[k]["desc"] for k in keys or [] if k in d}
+
+    @_wrap
+    def ai_fields(self, pid, model, mid, key, qualname, term, rows, level="beginner"):
+        """설명의 'Output:' 같은 항목 목록 → 항목마다 한 줄 뜻 풀이 (AI). 끝나면 key로 캐시"""
+        model = (model or "").strip()
+        if not model:
+            raise AIError("모델을 선택하거나 입력하세요.")
+        r = self._prov(pid)
+        if PROVIDERS[pid]["needs_key"] and not r["key"]:
+            raise AIError("API 키가 없습니다. [AI 설정]에서 키를 입력하세요.")
+        rows = [x for x in rows or [] if isinstance(x, list) and len(x) == 4][:80]
+        if not rows:
+            raise ValueError("풀이할 항목이 없습니다.")
+        level = level if level in AI_LEVELS else "beginner"
+        tp = self._call("ai_prompt", mid, "", "learn", level)
+        tp = {"title": qualname, "system": SYSTEM_PROMPT,
+              "prompt": (tp.get("ctx") or "") + "\n\n" + "─" * 30 + "\n" + fields_ask(qualname, term, rows, level)}
+        names = [x[0] for x in rows]
+
+        def save(job):
+            got = fields_parse(job["text"], names)
+            if got and not job["error"] and not job["stop"].is_set():
+                fields_put(key, got)
+        return {"job": self._spawn(pid, model, r, tp, save)}
+
+    @_wrap
     def ai_qa_remove(self, hid, qi):
         def fn(h):
             e = _hist_find(h, hid)
@@ -4023,6 +4129,8 @@ button.mchip:hover{border-color:var(--accent);color:var(--accent)}
 .dl{display:grid;grid-template-columns:minmax(120px,max-content) minmax(0,1fr);gap:4px 16px;padding:6px 0;border-top:1px dashed var(--line-soft)}
 .dl .dt{font-family:var(--font-mono);font-size:13px;color:var(--text)}
 .dl .dd{color:var(--muted)}
+.fl{display:grid;grid-template-columns:max-content max-content minmax(0,1fr);gap:3px 14px;font-family:var(--font-mono);font-size:12.5px;line-height:1.5}
+.fl .fn{color:var(--text)} .fl .fv{color:var(--muted)} .fl .fv i{font-style:normal;opacity:.6} .fl .fd{font-family:var(--font-ui);font-size:13px;color:var(--text);opacity:.9} .fl .fd.guess{opacity:.6} .fl-ai{margin-top:8px} .fl .fs{grid-column:1/-1;padding:0 0 4px 16px;color:var(--muted);font-size:12px;opacity:.85}
 .note{display:flex;gap:10px;padding:10px 14px;border-radius:var(--r-md);background:var(--accent-soft);margin:0 0 1em;font-size:14px;border-left:3px solid var(--accent)}
 .note b{white-space:nowrap}
 .note.warn{background:color-mix(in srgb,var(--warn) 12%,transparent);border-color:var(--warn)}
@@ -4673,6 +4781,7 @@ function docBlocks(blocks) {
       case "list": { const tg = b.ordered ? "ol" : "ul"; return `<${tg}>${b.items.map(x => `<li>${inl(x)}</li>`).join("")}</${tg}>`; }
       case "h": return `<h4>${inl(b.text)}</h4>`;
       case "dl": return `<div class="dl"><div class="dt">${inl(b.term)}</div><div class="dd">${inl(b.desc)}</div></div>`;
+      case "fields": return `<div class="dl"><div class="dt">${inl(b.term)}</div><div class="dd"><div class="fl" data-term="${esc(b.term)}" data-rows="${esc(JSON.stringify(b.rows))}">${b.rows.map(([n, op, v, sub]) => `<span class="fn">${esc(n)}</span><span class="fv">${v ? `<i>${esc(op === "=" ? "= " : op === ":" ? "" : "→ ")}</i>${inl(v)}` : ""}</span><span class="fd" data-n="${esc(n)}"></span>${sub.length ? `<span class="fs">${sub.map(esc).join("<br>")}</span>` : ""}`).join("")}</div><button class="btn sm ghost fl-ai" data-flai title="소스·문서를 근거로 AI가 항목마다 한 줄씩 뜻을 붙입니다 (한 번 받으면 저장)">🤖 항목 뜻 풀이</button></div></div>`;
       case "note": { const w = ["warning", "caution", "danger", "deprecated", "attention"].includes(b.kind) ? " warn" : ""; return `<div class="note${w}"><b>${esc(NOTE[b.kind] || b.kind)}</b><span>${inl(b.text)}</span></div>`; }
       case "section": return `<div class="doc-sec"><h4>${esc(b.title)}</h4>${docBlocks(b.blocks)}</div>`;
       default: return "";
@@ -5089,6 +5198,7 @@ async function selectNode(id, {scroll = false, switchTab = false, hist = true} =
     S.selNode = d;
     if (d.methods) d.methods.forEach(n => { S.nodes.set(n.id, n); if (!S.parent.has(n.id)) S.parent.set(n.id, id); });
     $("#detail").innerHTML = detNav(id) + renderDetail(d); $("#detail").scrollTop = 0;
+    fieldsFill(d);
   } catch (e) { $("#detail").innerHTML = detNav(id) + `<div class="det"><div class="errbox">${esc(e.message)}</div></div>`; }
 }
 /* 뒤로·앞으로: 본 멤버(모듈 카드 포함)를 모듈이 바뀌어도 이어지는 한 줄 기록으로. 항목 = {모듈, id, 모듈 안 경로(keras.Sequential.compile)}.
@@ -5241,6 +5351,42 @@ function paramTable(ps) {
 }
 function itemTable(items, h1, k1) {
   return `<table class="pt"><colgroup><col style="width:30%"><col></colgroup><thead><tr><th>${h1}</th><th>설명</th></tr></thead><tbody>${items.map(r => `<tr><td class="pty">${esc(r[k1] || r.type || r.name || "—")}</td><td class="pdesc">${r.desc ? paras(r.desc) : '<span class="none">—</span>'}</td></tr>`).join("")}</tbody></table>`;
+}
+/* 설명의 항목 목록(Output: q -> float[] …) 뜻 풀이: 캐시가 있으면 바로, [🤖 항목 뜻 풀이]로 AI에게 받기 */
+const flKey = (d, fl) => `${d.qualname}|${fl.dataset.term}|${JSON.parse(fl.dataset.rows).map(r => r[0]).join(",")}`;
+function flShow(fl, got) {
+  fl.querySelectorAll(".fd").forEach(el => { const t = got[el.dataset.n]; if (t) { el.textContent = t; el.classList.toggle("guess", /\(추정\)\s*$/.test(t)); } });
+  const b = fl.parentElement.querySelector("[data-flai]"); if (b && !b.disabled && fl.querySelector(".fd:not(:empty)")) b.textContent = "🤖 다시 풀이";
+}
+function flParse(text, names) {
+  const want = new Set(names), out = {};
+  for (const ln of text.split("\n")) { const m = ln.match(/^[\s\-*•`]*([A-Za-z_][\w.\[\]]*)`?\s*(?:\*\*)?\s*[:：]\s*(.+?)\s*$/); if (m && want.has(m[1]) && !(m[1] in out)) out[m[1]] = m[2].replace(/^\*+|\*+$/g, "").trim(); }
+  return out;
+}
+async function fieldsFill(d) {
+  const fls = [...$$("#detail .fl")]; if (!fls.length) return;
+  let got = {}; try { got = await call("ai_fields_cached", fls.map(fl => flKey(d, fl))); } catch (e) { return; }
+  if (S.selNode !== d) return;
+  fls.forEach(fl => { const g = got[flKey(d, fl)]; if (g) flShow(fl, g); });
+}
+async function fieldsAi(btn) {
+  const d = S.selNode, fl = btn.parentElement.querySelector(".fl"); if (!d || !fl || btn.disabled) return;
+  if (!S.ai.cfg) { toast("AI 설정을 불러오는 중입니다 — 잠시 뒤 다시 눌러 주세요", true); return; }
+  const p = S.ai.cfg.providers[S.ai.pid], model = aiModel(p); if (!model) return;
+  const rows = JSON.parse(fl.dataset.rows), names = rows.map(r => r[0]), old = btn.textContent;
+  btn.disabled = true; btn.textContent = "풀이 받는 중…";
+  try {
+    const r = await call("ai_fields", S.ai.pid, model, d.id, flKey(d, fl), d.qualname, fl.dataset.term, rows, S.ai.level);
+    let off = 0, text = "";
+    for (;;) {
+      const st = await call("ai_poll", r.job, off);
+      if (st.chunk) { off = st.offset; text += st.chunk; if (fl.isConnected) flShow(fl, flParse(text, names)); }
+      if (st.done) { if (st.error) toast("뜻 풀이를 받지 못했습니다 — " + st.error, true); else if (!Object.keys(flParse(text, names)).length) toast("AI 답에서 항목 설명을 찾지 못했습니다 — 다른 모델로 다시 해 보세요", true); break; }
+      btn.textContent = st.wait ? `서버 붐빔 — 재시도 대기 · ${st.elapsed}초` : `풀이 받는 중… ${st.elapsed}초`;
+      await new Promise(res => setTimeout(res, 160));
+    }
+  } catch (e) { toast(e.message, true); }
+  btn.disabled = false; btn.textContent = fl.querySelector(".fd:not(:empty)") ? "🤖 다시 풀이" : old;
 }
 function renderDetail(d) {
   const flags = [];
@@ -6376,6 +6522,7 @@ function wire() {
       else if (d.collapse !== undefined) { $$("#tree .tn.open").forEach(t => t.classList.remove("open")); $("#tree").scrollTop = 0; }
       return;
     }
+    const fb = e.target.closest("[data-flai]"); if (fb) { fieldsAi(fb); return; }
     const t = e.target.closest("[data-open],[data-reveal],[data-source],[data-inherit],[data-classmap],[data-ai],[data-copy],[data-copytext],[data-detail],[data-jump],[data-practice],[data-settings],[data-atabx],[data-atab],[data-ahist],[data-qadel],[data-pid],[data-t]");
     if (!t) return;
     const ds = t.dataset;

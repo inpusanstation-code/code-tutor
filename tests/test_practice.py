@@ -98,5 +98,26 @@ class PracticeTest(unittest.TestCase):
         self.assertEqual(modviz.practice_all()["새.멤버"]["guides"][-1]["qa"][0]["q"], "가이드 없이 질문")
 
 
+class FieldsTest(unittest.TestCase):
+    """설명의 항목 목록(Output: q -> float[]) 뜻 풀이: 프롬프트(소스 맥락·항목), 답 파싱, 캐시"""
+    setUp, tearDown, wait = PracticeTest.setUp, PracticeTest.tearDown, PracticeTest.wait
+
+    def test_fields_ai_and_cache(self):
+        def fake(base, key, model, system, user, opts=None):
+            self.seen.append(user)
+            yield "- `q`: 관절 6개의 현재 각도 (deg)\n**qdot**: 관절 속도\n엉뚱한: 무시\n"
+        modviz.STREAMERS["ollama"] = fake
+        m = self.app.load("json")["data"]
+        mid = next(i["id"] for g in m["groups"] for i in g["items"] if i["name"] == "dumps")
+        rows = [["q", "->", "float[]", []], ["qdot", "->", "float[]", []], ["tau", "->", "float[]", []]]
+        r = self.app.ai_fields("ollama", "m", mid, "k1", "json.dumps", "Output:", rows)["data"]
+        self.wait(r["job"])
+        p = self.seen[-1]
+        self.assertIn("def dumps", p)                                   # 소스 맥락
+        self.assertIn("- q -> float[]", p)
+        self.assertEqual(self.app.ai_fields_cached(["k1", "k2"])["data"],
+                         {"k1": {"q": "관절 6개의 현재 각도 (deg)", "qdot": "관절 속도"}})
+
 if __name__ == "__main__":
     unittest.main()
+

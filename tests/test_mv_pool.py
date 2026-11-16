@@ -189,6 +189,19 @@ class LazySelfTest(unittest.TestCase):
         self.assertEqual(got["builtins.str.upper"], "upper")
 
 
+class DocFieldsTest(unittest.TestCase):
+    """'Output:' 아래 한 줄에 하나씩 쓴 항목(q -> float[])은 한 문장으로 잇지 않고 항목 목록으로 (neuromeka IndyDCP3)"""
+    def test_fields(self):
+        b = modviz.parse_docstring("Output:\n    q -> float[]\n    state -> OpState\n        OP_IDLE=5;\n    response -> {code, msg}\n")["blocks"]
+        self.assertEqual(b[0]["t"], "fields")
+        self.assertEqual(b[0]["rows"], [["q", "->", "float[]", []], ["state", "->", "OpState", ["OP_IDLE=5"]],
+                                        ["response", "->", "{code, msg}", []]])
+
+    def test_prose_stays(self):
+        b = modviz.parse_docstring("Summary.\n\nTerm\n    a long sentence that wraps\n    onto a second line.\n")["blocks"]
+        self.assertEqual(b[0], {"t": "dl", "term": "Term", "desc": "a long sentence that wraps onto a second line."})
+
+
 class EnvHasTest(unittest.TestCase):
     def test_env_has(self):
         import app
