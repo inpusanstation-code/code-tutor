@@ -1684,12 +1684,24 @@ async function delQa(id){
 }
 
 /* ---------- 대화 ---------- */
+// AI가 [[..]] 없이 문장 속에 쓴 줄 번호(L811, `L805-810`, (L339~342))도 칩으로 — 코드 줄 수 안쪽만, 래더는 L(래치 릴레이) 디바이스와 헷갈려 제외
+const LOOSE_REF=/(?<![\w\[–-])L(\d{1,5})(?:\s*[-–~]\s*L?(\d{1,5}))?(?![\w(])/g;
+function looseRefs(h){
+  if(!S.doc||isLad()) return h;
+  const n=(S.doc.content||'').split('\n').length, ok=(a,b)=>+a>=1&&+(b||a)<=n&&+(b||a)>=+a;
+  const chip=(a,b)=>`<a class="ref" data-a="${a}" data-b="${b||a}">L${a}${b&&b!==a?'–'+b:''}</a>`;
+  return h.split(/(<code>[^<]*<\/code>|<a [^>]*>[^<]*<\/a>)/).map((x,i)=>{
+    if(i%2) return x.replace(/^<code>\s*L(\d{1,5})(?:\s*[-–~]\s*L?(\d{1,5}))?\s*<\/code>$/,(m,a,b)=>ok(a,b)?chip(a,b):m);   // `L811`처럼 줄 번호만 든 코드
+    return x.replace(LOOSE_REF,(m,a,b)=>ok(a,b)?chip(a,b):m);
+  }).join('');
+}
 function inline(t){
   let h=esc(t);
   h=h.replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>')
      .replace(/^#{1,4}\s*(.+)$/gm,'<div class="h">$1</div>').replace(/^\s*(?:[-*]|\d+\.)\s+(.+)$/gm,'<div class="li">• $1</div>')
-     .replace(REF,(m,a,b)=>`<a class="ref" data-a="${a}" data-b="${b||a}">L${a}${b&&b!==a?'–'+b:''}</a>`)
-     .replace(/\n/g,'<br>').replace(/<\/div><br>/g,'</div>');
+     .replace(REF,(m,a,b)=>`<a class="ref" data-a="${a}" data-b="${b||a}">L${a}${b&&b!==a?'–'+b:''}</a>`);
+  h=looseRefs(h);
+  h=h.replace(/\n/g,'<br>').replace(/<\/div><br>/g,'</div>');
   return h;
 }
 const annKey=(n,t)=>`${n}|${String(t).split(/\s+/).filter(Boolean).join(' ')}`;
