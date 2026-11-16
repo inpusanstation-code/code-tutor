@@ -1959,11 +1959,16 @@ class Api:
             time.sleep(mins * 60)
 
     def app_restart(self):
-        """run.bat으로 새로 띄우고(새 패키지가 있으면 설치) 이 앱은 끈다"""
+        """run.bat으로 새로 띄우고(새 패키지가 있으면 설치) 이 앱은 끈다.
+        터미널 창 없이 실행 — 'start run.bat'은 배치 파일을 cmd /K로 열어 창이 남았다. 창이 없으니 run.bat은
+        CODETUTOR_QUIET이면 pause(보이지 않는 채로 멈춤)를 건너뛰고, 출력은 data/restart.log에"""
         try:
             if os.name == "nt":
-                subprocess.Popen(["cmd", "/c", "start", "", "/min", str(BASE / "run.bat")], cwd=str(BASE),
-                                 creationflags=0x00000008 | 0x00000200)     # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+                with open(DATA / "restart.log", "w", encoding="utf-8") as log:
+                    subprocess.Popen(["cmd", "/c", str(BASE / "run.bat")], cwd=str(BASE),
+                                     env={**os.environ, "CODETUTOR_QUIET": "1"},
+                                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                     creationflags=0x08000000 | 0x00000200)     # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
             else:
                 subprocess.Popen([sys.executable, str(BASE / "app.py")], cwd=str(BASE), start_new_session=True)
         except Exception as e:  # noqa: BLE001

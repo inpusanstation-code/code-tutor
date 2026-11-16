@@ -12,11 +12,14 @@ if not exist .venv (
 uv pip install -q pywebview pymcprotocol pdfplumber pypdfium2 keyring
 if errorlevel 1 (
   echo 패키지 설치 실패 - 위의 메시지를 확인하세요.
+  rem 앱이 업데이트 뒤 창 없이 다시 시작하는 중이면 멈추지 않고 이미 깔린 패키지로 켠다 - 출력은 data\restart.log
+  if defined CODETUTOR_QUIET goto start_app
   pause
   exit /b 1
 )
 call :ensure_webview2
 if errorlevel 1 exit /b 1
+:start_app
 start "" ".venv\Scripts\pythonw.exe" app.py
 exit /b 0
 
@@ -29,7 +32,7 @@ where uv >nul 2>nul
 if errorlevel 1 (
   echo uv 설치 실패 - 인터넷 연결을 확인하거나 PowerShell에서 아래 명령을 직접 실행한 뒤 다시 실행하세요.
   echo   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-  pause
+  if not defined CODETUTOR_QUIET pause
   exit /b 1
 )
 echo uv 설치 완료.
@@ -55,7 +58,7 @@ exit /b 0
 del "%WV2_SETUP%" >nul 2>nul
 echo WebView2 설치 실패 - 인터넷 연결을 확인하고 다시 실행하거나,
 echo   https://developer.microsoft.com/microsoft-edge/webview2/ 에서 'Evergreen Bootstrapper'를 받아 설치하세요.
-pause
+if not defined CODETUTOR_QUIET pause
 exit /b 1
 
 :has_webview2
