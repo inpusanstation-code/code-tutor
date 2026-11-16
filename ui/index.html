@@ -91,6 +91,7 @@ g.on .cp,g.on .bx{stroke:var(--on);stroke-width:3} g.on text.dv{fill:var(--on)} 
 .a code{background:var(--p2);padding:0 4px;border-radius:3px;font-family:Consolas,monospace}
 .a pre.cb{background:#0f1115;border:1px solid var(--b);border-radius:5px;padding:8px;overflow:auto;font:12px/1.5 Consolas,monospace;white-space:pre}
 .a .h{font-weight:700;margin:8px 0 2px;color:#88c0d0} .a .li{padding-left:6px}
+.tblw{overflow-x:auto;margin:6px 0} table.md{border-collapse:collapse;font-size:12.5px} table.md th,table.md td{border:1px solid var(--b);padding:4px 8px;vertical-align:top;text-align:left} table.md th{background:rgba(136,192,208,.12);color:#88c0d0;font-weight:700;white-space:nowrap} table.md tr:nth-child(even) td{background:rgba(255,255,255,.03)}
 a.ref{display:inline-block;font:11px Consolas,monospace;background:rgba(var(--hlc),.18);color:rgb(var(--hlc));border-radius:3px;padding:0 5px;margin:0 2px;cursor:pointer;text-decoration:none}
 a.ref:hover,a.ref.on{background:rgba(var(--hlc),.4)} a.ref.on{outline:1px solid rgb(var(--hlc))}
 .annot{border:1px dashed #a3be8c;border-radius:5px;padding:6px 8px;margin:6px 0}
@@ -1723,10 +1724,31 @@ function refreshAnnots(root){
     const h=box.querySelector('.ap.all'); h.textContent=all?'모두 취소':'모두 적용'; h.classList.toggle('on',all);
   });
 }
+// 마크다운 표(| a | b | + |---|:---:| 구분 줄) → <table>, 칸 안은 inline 그대로 (`코드`·**굵게**·줄 번호 칩)
+const tblCells=l=>l.trim().replace(/^\|/,'').replace(/(?<!\\)\|$/,'').split(/(?<!\\)\|/).map(c=>c.trim().replace(/\\\|/g,'|'));
+const TBL_SEP=/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+function mdTables(t){
+  const L=t.split('\n'); let h='',buf=[];
+  const flush=()=>{if(buf.length){h+=inline(buf.join('\n'));buf=[]}};
+  for(let i=0;i<L.length;i++){
+    if(L[i].includes('|')&&TBL_SEP.test(L[i+1]||'')&&L[i+1].includes('|')){
+      const head=tblCells(L[i]), al=tblCells(L[i+1]).map(c=>/^:-+:$/.test(c)?'center':/-:$/.test(c)?'right':'');
+      const rows=[]; i+=2; while(i<L.length&&L[i].trim()&&L[i].includes('|')) rows.push(tblCells(L[i++])); i--;
+      const td=(tag,c,k)=>`<${tag}${al[k]?` style="text-align:${al[k]}"`:''}>${inline(c)}</${tag}>`;
+      while(buf.length&&!buf[buf.length-1].trim()) buf.pop();      // 표 앞뒤 빈 줄은 표 여백으로
+      flush();
+      h+=`<div class="tblw"><table class="md"><thead><tr>${head.map((c,k)=>td('th',c,k)).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${head.map((_,k)=>td('td',r[k]||'',k)).join('')}</tr>`).join('')}</tbody></table></div>`;
+      while(i+1<L.length&&!L[i+1].trim()) i++;
+      continue;
+    }
+    buf.push(L[i]);
+  }
+  flush(); return h;
+}
 function md(t){
   t=t.replace(/^[ \t>*`_]*CATEGORY[*`_ \t]*[:：].*$/gmi,'').trimEnd();
   const parts=t.split(/```([\w-]*)\n([\s\S]*?)```/g); let h='';
-  for(let i=0;i<parts.length;i+=3){h+=inline(parts[i]);if(i+1<parts.length)h+=parts[i+1]==='annotate'?annot(parts[i+2]):`<pre class="cb">${esc(parts[i+2])}</pre>`}
+  for(let i=0;i<parts.length;i+=3){h+=mdTables(parts[i]);if(i+1<parts.length)h+=parts[i+1]==='annotate'?annot(parts[i+2]):`<pre class="cb">${esc(parts[i+2])}</pre>`}
   return h;
 }
 function chain(id){const m=new Map(S.qa.map(x=>[x.id,x])),out=[];let c=m.get(id);while(c){out.unshift(c);c=c.parent_id?m.get(c.parent_id):null}return out}
