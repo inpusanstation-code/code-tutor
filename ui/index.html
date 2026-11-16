@@ -465,7 +465,6 @@ body.trd-drag,body.trd-drag *{cursor:move!important;user-select:none!important}
   <button id="bModviz" title="ModViz 열기 — 설치된 라이브러리·모듈 구조 탐색 (이미 열려 있으면 그 창을 앞으로)">ModViz</button>
   <span class="badge" id="model"></span>
   <span class="badge" id="aiScope" hidden title="마지막 AI 요청에 보낸 코드 범위 — 로컬 모델은 문맥 크기에 맞춰 일부만 보냅니다. 줄 번호를 드래그해 범위를 정하면 그 둘레를 보냅니다."></span>
-  <button id="bBack" hidden>↩ 복귀 <b id="bBackN"></b></button>
   <button id="bUpd" title="앱 업데이트 — GitHub에 올라온 새 버전 확인·받기">🔔<i id="updDot" hidden></i></button>
   <button id="bCfg">설정</button>
 </header>
@@ -484,6 +483,7 @@ body.trd-drag,body.trd-drag *{cursor:move!important;user-select:none!important}
     <div id="ctool">
       <span class="ti2" id="docTitle">코드를 붙여넣거나 파일을 여세요</span>
       <select id="lang"></select>
+      <button id="bBack" hidden>↩ 복귀 <b id="bBackN"></b></button>
       <span style="flex:1"></span>
       <span class="legend" id="legend" hidden title="Ctrl+클릭 또는 F12: 정의로 이동 / 요약 보기 · Alt+←: 돌아가기"><i class="lg-local">●</i>직접 정의 <i class="lg-lib">●</i>라이브러리 <i class="lg-bi">●</i>내장 <i class="lg-file">●</i>파일</span>
       <button id="bWrap" title="창이 좁으면 긴 줄을 접어서 보여줌">줄바꿈</button>
