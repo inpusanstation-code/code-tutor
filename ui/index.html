@@ -136,6 +136,7 @@ dialog .mrow{display:flex;gap:6px} #mFind{width:110px;flex:none} #mSel{flex:1;mi
 dialog .merr{font-size:11px;color:var(--m)} dialog .merr.bad{color:var(--off)}
 dialog hr{border:0;border-top:1px solid var(--b);margin:10px 0}
 dialog h3{margin:0 0 8px} dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+#bBack{border-color:rgba(var(--hlc),.6);color:rgb(var(--hlc))} #bBack b{font-weight:400;font-size:11px;opacity:.8}
 #bUpd{position:relative;padding:2px 8px} #updDot{position:absolute;top:2px;right:3px;width:8px;height:8px;border-radius:50%;background:var(--off)}
 #dlgUpd{width:560px} #dlgUpd .us{display:grid;grid-template-columns:110px 1fr;gap:4px 10px;font-size:12.5px;margin:4px 0 8px} #dlgUpd .us b{font-weight:400;color:var(--m)}
 #dlgUpd .ucl{max-height:220px;overflow:auto;border:1px solid var(--b);border-radius:5px;padding:6px 8px;font-size:12px;margin:6px 0} #dlgUpd .ucl div{padding:2px 0;border-bottom:1px dashed var(--b)} #dlgUpd .ucl div:last-child{border:0}
@@ -464,6 +465,7 @@ body.trd-drag,body.trd-drag *{cursor:move!important;user-select:none!important}
   <button id="bModviz" title="ModViz 열기 — 설치된 라이브러리·모듈 구조 탐색 (이미 열려 있으면 그 창을 앞으로)">ModViz</button>
   <span class="badge" id="model"></span>
   <span class="badge" id="aiScope" hidden title="마지막 AI 요청에 보낸 코드 범위 — 로컬 모델은 문맥 크기에 맞춰 일부만 보냅니다. 줄 번호를 드래그해 범위를 정하면 그 둘레를 보냅니다."></span>
+  <button id="bBack" hidden>↩ 복귀 <b id="bBackN"></b></button>
   <button id="bUpd" title="앱 업데이트 — GitHub에 올라온 새 버전 확인·받기">🔔<i id="updDot" hidden></i></button>
   <button id="bCfg">설정</button>
 </header>
@@ -755,6 +757,7 @@ async function loadDocs(openId){
 }
 function renderDocs(){
   $('#docs').innerHTML=S.docs.map(d=>`<div class="di ${S.doc&&S.doc.id===d.id?'on':''}" data-doc="${d.id}"><span class="k">${d.kind==='ladder'?'LAD':esc(d.lang||'TXT')}</span><span class="nm">${esc(d.title)}</span><b class="x" data-deldoc="${d.id}">✕</b></div>`).join('')||'<div class="empty">코드 없음</div>';
+  if(typeof navUI==='function') navUI();
 }
 async function openDoc(id){
   if(S.wk&&S.wk.doc!==id){
@@ -1330,13 +1333,17 @@ $('#panes').addEventListener('mouseout',e=>{if(e.target.closest('.sym')) S.hover
 
 // 이동 기록 (Alt+← 로 돌아가기)
 function topLine(){const pb=$('#paneA .pb'),r=pb.getBoundingClientRect();const el=document.elementFromPoint(r.left+70,r.top+12);const ln=el&&el.closest('.ln');return ln?+ln.dataset.n:1}
-function navPush(){if(!S.doc)return; S.nav.push({doc:S.doc.id,line:S.focus?S.focus[0]:topLine()}); if(S.nav.length>60)S.nav.shift()}
+// Ctrl+클릭·F12로 멀리 이동할 때 출발한 자리를 쌓아 둔다 → 상단 [↩ 복귀](Alt+←)로 하나씩 되돌아감. line = Ctrl+클릭한 줄
+function navPush(line){if(!S.doc)return; S.nav.push({doc:S.doc.id,line:line||(S.focus?S.focus[0]:topLine()),name:S.doc.title||''}); if(S.nav.length>60)S.nav.shift(); navUI()}
+function navUI(){const b=$('#bBack'),n=S.nav.length; b.hidden=!n; if(!n)return; const x=S.nav[n-1], other=!S.doc||S.doc.id!==x.doc;
+  $('#bBackN').textContent=n>1?n:''; b.title=`Ctrl+클릭한 자리로 돌아가기 — L${x.line}${other&&x.name?` (${x.name})`:''}${n>1?` · 남은 복귀 ${n}번`:''}  (Alt+←)`}
 function jumpLine(n){S.anchor=n; setFocus([n,n]); goRef([n,n],'A')}
 async function navBack(){
-  const x=S.nav.pop(); if(!x){toast('돌아갈 위치가 없습니다');return}
-  if(!S.doc||S.doc.id!==x.doc) await openDoc(x.doc);
-  jumpLine(x.line);
+  const x=S.nav.pop(); navUI(); if(!x){toast('돌아갈 위치가 없습니다');return}
+  if(!S.doc||S.doc.id!==x.doc){ if(!S.docs.some(d=>d.id===x.doc)){toast('돌아갈 문서가 닫혔거나 지워졌습니다');return navUI()} await openDoc(x.doc); }
+  jumpLine(x.line); navUI();
 }
+$('#bBack').onclick=navBack;
 
 async function goDef(el){
   if(!el||!S.symbols) return;
@@ -1344,8 +1351,8 @@ async function goDef(el){
   S.lastSym=el; $$('.symcur').forEach(x=>x.classList.remove('symcur')); el.classList.add('symcur');
   if(k==='local'){
     const d=S.symbols.defs[t]; if(!d) return;
-    navPush(); jumpLine(d.line);
-    toast(`${d.kind==='class'?'클래스':d.kind==='method'?'메서드':'함수'} ${t}${d.sig} — L${d.line}  (Alt+← 돌아가기)`,3000);
+    navPush(line); jumpLine(d.line);
+    toast(`${d.kind==='class'?'클래스':d.kind==='method'?'메서드':'함수'} ${t}${d.sig} — L${d.line}  (↩ 복귀 · Alt+←)`,3000);
     return;
   }
   if(k==='def'){peekLocal(el,t);return}
@@ -1362,7 +1369,7 @@ function hidePeek(){$('#peek').hidden=true; S.peek=null}
 function peekLocal(el,t){
   const d=S.symbols.defs[t]; if(!d) return;
   const refs=[...new Set(S.symbols.syms.filter(x=>x[3]==='local'&&x[4]===t).map(x=>x[0]))];
-  S.peek={kind:'local',target:t,line:d.line,def:d};
+  S.peek={kind:'local',target:t,line:d.line,def:d,from:+(el.closest('.ln')?.dataset.n||0)};
   $('#peek').innerHTML=`<div class="pk-h"><b>${esc(t)}</b><span class="tag local">직접 정의 · ${d.kind==='class'?'클래스':d.kind==='method'?'메서드':'함수'}</span><button class="pk-x">✕</button></div>
   <div class="pk-b"><div class="pk-sig">${esc((d.kind==='class'?'class ':'def ')+d.name+d.sig)}</div>
   ${d.doc?`<div class="pk-sum">${esc(d.doc)}</div>`:''}
@@ -1455,7 +1462,7 @@ async function peekLib(el,k,t,line){
 }
 $('#peek').addEventListener('click',async e=>{
   if(e.target.closest('.pk-x')){hidePeek();return}
-  const go=e.target.dataset.go; if(go){navPush();jumpLine(+go);return}
+  const go=e.target.dataset.go; if(go){navPush(S.peek&&(S.peek.from||S.peek.line));jumpLine(+go);return}
   const fi=e.target.dataset.fi; if(fi!=null&&S.peek&&S.peek.file){const f=S.peek.file.found[+fi], t=S.peek.target; const p=await A.file_preview(f.path); if(S.peek&&S.peek.target===t) showFile(S.lastSym||$('#peek'),f,p); return}
   const b=e.target.closest('[data-pk]'); if(!b||!S.peek) return;
   const P=S.peek, act=b.dataset.pk; hidePeek();
@@ -1470,10 +1477,10 @@ $('#peek').addEventListener('click',async e=>{
     toast(r.ok?`코드 탐색 환경: ${P.info.env.name}`:`환경 변경 실패 — ${r.error}`,3500); return;
   }
   if(act==='fopen'){
-    navPush();
+    navPush(P.line);
     const o=await A.open_found(P.cur.open); if(o.error){toast(o.error);return}
     await loadDocs(o.id);
-    toast(`${P.cur.rel} — Alt+← 로 원래 코드로 돌아가기`,3500); return;
+    toast(`${P.cur.rel} — ↩ 복귀(Alt+←)로 원래 코드로 돌아가기`,3500); return;
   }
   if(act==='fai'){
     const f=P.cur, p=f.prev||{}; S.anchor=P.line; setFocus([P.line,P.line]);
@@ -1482,10 +1489,10 @@ $('#peek').addEventListener('click',async e=>{
     send(); return;
   }
   if(act==='srcopen'){
-    navPush();
+    navPush(P.line);
     const o=await A.open_found(P.src.open); if(o.error){toast(o.error);return}
     await loadDocs(o.id); jumpLine(P.src.line);
-    toast(`${P.src.rel} : ${P.src.line} — Alt+← 로 원래 코드로 돌아가기`,3500); return;
+    toast(`${P.src.rel} : ${P.src.line} — ↩ 복귀(Alt+←)로 원래 코드로 돌아가기`,3500); return;
   }
   if(act==='ai'&&P.src){
     const s=P.src; S.anchor=P.line; setFocus([P.line,P.line]);
@@ -1494,11 +1501,11 @@ $('#peek').addEventListener('click',async e=>{
     send(); return;
   }
   if(act==='src'){
-    navPush();
+    navPush(P.line);
     const o=await A.open_source(P.info.location.file,P.info.location.line);
     if(o.error){toast(o.error);return}
     await loadDocs(o.id); jumpLine(o.line);
-    toast('라이브러리 소스를 열었습니다 — Alt+← 로 원래 코드로 돌아가기',3500); return;
+    toast('라이브러리 소스를 열었습니다 — ↩ 복귀(Alt+←)로 원래 코드로 돌아가기',3500); return;
   }
   if(act==='ai'){
     if(P.kind==='local'){
