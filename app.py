@@ -30,6 +30,7 @@ import office_read
 import ladder_pdf
 import modviz
 import symbols
+import updater
 import work_store
 import explain_edit
 import explain_enrich_prompt
@@ -77,6 +78,8 @@ DEFAULT_CFG = {
     "work_history": "on",       # 해설 작업본의 실행 취소 기록을 앱을 다시 켜도 남길지: on | off(앱을 끄면 사라짐)
     "ui_zoom": 100,             # 앱 전체 글자·화면 배율(%) — WebView2 확대 배율
     "code_font_size": 13,       # 코드 화면 글자 크기 기본값(px) — Ctrl+휠로 그때그때 바꾸고 Ctrl+0으로 이 값으로
+    "update_auto": "on",        # GitHub에 새 버전이 올라오면: on(뒤에서 받아 두고 다시 시작하면 적용) | off(알림만)
+    "update_interval": 30,      #   몇 분마다 확인할지
 }
 
 EXT = {".py": "python", ".pyw": "python", ".js": "javascript", ".mjs": "javascript", ".jsx": "javascript",
@@ -1839,6 +1842,112 @@ class Api:
             except Exception:  # noqa: BLE001  (창이 닫히는 중 등)
                 pass
 
+    # ── 앱 업데이트 (GitHub main → 이 폴더, updater.py) ──
+    def _updater(self):
+        if getattr(self, "_upd", None) is None:
+            self._upd = updater.Updater(BASE, DATA, keystore.github_token)
+            self._upd_last = None           # 마지막 확인·받기 결과 (화면용)
+        return self._upd
+
+    def _upd_view(self, info=None, applied=None, error=""):
+        u = self._updater()
+        st = u.state()
+        info = info or st.get("last") or {}
+        cur = u.current()
+        v = {"mode": u.mode(), "current": cur[:7], "latest": (info.get("latest") or "")[:7],
+             "available": bool(info.get("available")) and info.get("latest") != cur and info.get("latest") != st.get("sha"),
+             "commits": info.get("commits") or [], "latest_msg": info.get("latest_msg", ""), "latest_date": info.get("latest_date", ""),
+             "checked": st.get("last_check"), "dirty": info.get("dirty", False), "ahead": info.get("ahead", False),
+             "pending_restart": bool(st.get("pending_restart")), "token": keystore.github_status(),
+             "keystore": keystore.available(), "error": error, "repo": updater.REPO}
+        if applied is not None:
+            v["applied"] = applied
+        self._upd_last = v
+        return v
+
+    def update_status(self):
+        """업데이트 창용 상태 (네트워크 안 씀)"""
+        return getattr(self, "_upd_last", None) or self._upd_view()
+
+    def update_check(self):
+        try:
+            return self._upd_view(self._updater().check())
+        except Exception as e:  # noqa: BLE001
+            return self._upd_view(error=str(e))
+
+    def update_apply(self):
+        u = self._updater()
+        try:
+            r = u.apply()
+        except Exception as e:  # noqa: BLE001
+            return self._upd_view(error=f"업데이트를 받지 못했습니다 — {e}")
+        if r.get("restart"):
+            u._save(pending_restart=True)
+        info = {**(u.state().get("last") or {}), "available": False}
+        return self._upd_view(info, applied=r)
+
+    def update_set_token(self, token):
+        try:
+            keystore.github_token_set(token or "")
+        except Exception as e:  # noqa: BLE001
+            return {**self._upd_view(), "error": f"토큰을 저장하지 못했습니다 — {e}"}
+        return self.update_check() if token else self._upd_view()
+
+    def _update_loop(self):
+        """뒤에서 주기적으로 확인 — 새 버전이면 알림, 자동 받기면 받아 두고 '다시 시작하면 적용' 알림"""
+        try:
+            if self._updater().state().get("pending_restart"):
+                self._upd._save(pending_restart=False)      # 앱이 새로 켜졌으니 받아 둔 버전이 이미 적용됨
+        except Exception:
+            pass
+        time.sleep(20)
+        tried = set()
+        while True:
+            cfg = load_cfg()
+            u = self._updater()
+            try:
+                if keystore.github_token() or not u.state().get("needs_token"):
+                    info = u.check()
+                    u._save(needs_token=False)
+                    if info["available"]:
+                        auto = cfg.get("update_auto", "on") == "on" and not info.get("dirty") and info["latest"] not in tried
+                        if auto:
+                            tried.add(info["latest"])
+                            self._js("onUpdate", self.update_apply())
+                        else:
+                            self._js("onUpdate", self._upd_view(info))
+            except updater.UpdateError as e:
+                if "토큰" in str(e):
+                    u._save(needs_token=True)       # 토큰을 넣을 때까지 조용히 (넣으면 update_set_token이 바로 확인)
+            except Exception:
+                pass
+            try:
+                mins = max(5, int(cfg.get("update_interval") or 30))
+            except (TypeError, ValueError):
+                mins = 30
+            time.sleep(mins * 60)
+
+    def app_restart(self):
+        """run.bat으로 새로 띄우고(새 패키지가 있으면 설치) 이 앱은 끈다"""
+        try:
+            if os.name == "nt":
+                subprocess.Popen(["cmd", "/c", "start", "", "/min", str(BASE / "run.bat")], cwd=str(BASE),
+                                 creationflags=0x00000008 | 0x00000200)     # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+            else:
+                subprocess.Popen([sys.executable, str(BASE / "app.py")], cwd=str(BASE), start_new_session=True)
+        except Exception as e:  # noqa: BLE001
+            return {"error": f"다시 시작하지 못했습니다 — {e}"}
+        self._updater()._save(pending_restart=False)
+
+        def bye():
+            try:
+                self.monitor_stop()
+                self.shutdown()
+            finally:
+                os._exit(0)
+        threading.Timer(0.6, bye).start()
+        return {"ok": True}
+
     def shutdown(self):
         for b in list(self._probes.values()):
             try:
@@ -3576,6 +3685,7 @@ def main():
     api._window = win
     win.events.closed += api.monitor_stop
     win.events.closed += api.shutdown
+    threading.Thread(target=api._update_loop, daemon=True).start()     # GitHub 새 버전 확인 (설정 update_auto·update_interval)
     webview.start()
 
 

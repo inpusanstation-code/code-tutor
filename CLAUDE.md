@@ -31,6 +31,7 @@
 | `eval_explain.py` | AI 코드 해설 품질 평가 (정답 `fixtures/explain_eval/expected.json`과 일치율, 틀린 유형, 첫 응답의 형식 오류). 실제 AI 호출 |
 | `explain_edit.py` · `ui/exhist.js` | AI 코드 해설 작업본: 주석 층(청크 분석으로 조립, 시작 줄 위·같은 들여쓰기) 넣기·빼기·검증(빼면 원본과 같고 파이썬은 AST도 같아야), 코드 줄→보이는 줄 대응표. 화면의 실행 취소 이력은 `WorkHistory`(50단계, 바닥=최초 원본; node로도 테스트). 원본은 그대로 두고 [저장]할 때만 기존 `save_to_original`로 씀 (.bak 최초 1회) |
 | `explain_fix_prompt.py` | AI 코드 개선 제안 프롬프트(버전 따로) — 결과는 줄 범위 수정 덩어리. 앱은 덩어리마다 diff·문법 검사·수정 전후 동작 비교(`complexity_probe.py`의 compare 모드, 같은 안전장치)를 붙이고, 화면에서 수락한 것만 작업본 이력에 넣는다 |
+| `updater.py` | 앱 업데이트 (Hearth 모바일의 🔔과 같은 생각): GitHub API로 main 최신 커밋 확인 → zip 설치면 그 커밋 zipball에서 바뀐 파일만 덮어쓰고 저장소에서 지운 파일은 지움(먼저 `data/update_backup/`에 백업, 최근 3번), git clone이면 `git pull --ff-only`. `data/`·`.venv/`·`.git/`은 안 건드림. 지금 버전은 `data/update.json`의 sha(zip) / HEAD(git). 비공개 저장소라 읽기 전용 토큰(`keystore.github_token`, 자격 증명 관리자). `Api._update_loop`(main()에서 시작 — 테스트의 `Api()`는 네트워크 안 씀)가 `update_interval`분마다 확인, `update_auto`면 받아 두고 `onUpdate` 알림 → 화면 🔔 → `app_restart`(run.bat으로 다시 띄우고 종료). 표준 라이브러리만 |
 | `work_store.py` | 해설 작업본 실행 취소 이력을 앱을 다시 켜도 쓰게 저장하는 형식(zlib 압축 JSON, 문서당 2MB·전체 50MB·30일). DB 표 `work_hist`(문서별 1행)에 기준 지문(파일 바이트 또는 앱 안 내용)과 함께 저장하고, 다시 열 때 지문이 다르면(앱 밖 수정) 폐기, 깨졌으면 무시. 설정 `work_history` |
 
 - 백엔드 → 화면 알림: `Api._js("함수명", 인자…)` → `window.함수명(...)` (예: `onChunk`, `onDone`, `onPlc`). `_js`는 줄에 넣고 전용 스레드(`_js_pump`)가 순서대로 보낸다 — 부른 스레드는 화면을 기다리지 않음(같은 답변의 밀린 onChunk는 합침). AI 스트리밍 중 창 전환에서 멈추던 원인이라 `evaluate_js`를 다른 스레드에서 직접 부르지 않는다. 화면은 onChunk를 모아 0.12초마다 그린다
@@ -51,7 +52,7 @@
 
 ## 검증 방법
 
-- AI 코드 해설: `python -m unittest tests.test_explain_schema tests.test_explain_ai tests.test_explain_eval tests.test_explain_measure tests.test_explain_edit tests.test_explain_fix tests.test_work_hist tests.test_trace_env tests.test_office tests.test_mv_pool tests.test_practice` (작업본 이력은 `node tests/exhist_test.js`도 함께 돈다) (임시 DB, 가짜 AI 서버 — 실제 키·설정 안 씀)
+- AI 코드 해설: `python -m unittest tests.test_explain_schema tests.test_explain_ai tests.test_explain_eval tests.test_explain_measure tests.test_explain_edit tests.test_explain_fix tests.test_work_hist tests.test_trace_env tests.test_office tests.test_mv_pool tests.test_practice tests.test_updater` (작업본 이력은 `node tests/exhist_test.js`도 함께 돈다) (임시 DB, 가짜 AI 서버 — 실제 키·설정 안 씀)
 - AI 코드 해설 품질(실제 AI 호출): `python eval_explain.py --delay 5` — 정답 샘플 `fixtures/explain_eval/`과의 일치율. 프롬프트를 고치면 전후를 비교
 
 - 문법: `python -c "import ast; ast.parse(open('app.py', encoding='utf-8').read())"`, JS는 `<script>` 본문을 뽑아 `node --check`

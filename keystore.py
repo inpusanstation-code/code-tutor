@@ -99,3 +99,36 @@ def status(url=""):
         out[name] = {"set": bool(v), "source": src,
                      "masked": ("…" + v[-4:]) if len(v) > 12 else ("설정됨" if v else "")}
     return out
+
+
+# ── 앱 업데이트용 GitHub 토큰 (비공개 저장소 읽기 전용) — AI 키와 같은 자격 증명 관리자, 이름만 따로 ──
+GH_NAME = "codetutor-github"
+GH_ENV = "CODETUTOR_GITHUB_TOKEN"
+
+
+def github_token():
+    if keyring is not None:
+        try:
+            v = keyring.get_password(SERVICE, GH_NAME)
+            if v:
+                return v
+        except Exception:
+            pass
+    return os.environ.get(GH_ENV, "")
+
+
+def github_token_set(value):
+    if keyring is None:
+        raise KeyStoreError(f"keyring 패키지가 없어 토큰을 안전하게 저장할 수 없습니다 — run.bat으로 실행하세요 (또는 환경변수 {GH_ENV})")
+    if value and value.strip():
+        keyring.set_password(SERVICE, GH_NAME, value.strip())
+    else:
+        try:
+            keyring.delete_password(SERVICE, GH_NAME)
+        except PasswordDeleteError:
+            pass
+
+
+def github_status():
+    v = github_token()
+    return {"set": bool(v), "masked": ("…" + v[-4:]) if len(v) > 12 else ("설정됨" if v else "")}
