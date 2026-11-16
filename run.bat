@@ -21,6 +21,11 @@ call :ensure_webview2
 if errorlevel 1 exit /b 1
 :start_app
 start "" ".venv\Scripts\pythonw.exe" app.py
+rem 이 창이 run.bat 하나를 돌리려고 열린 것이면 - 더블클릭, 예전 앱이 업데이트 뒤 연 cmd /K - 창까지 닫는다.
+rem 직접 연 cmd 창에서 run.bat을 친 경우는 그 창을 닫지 않는다.
+setlocal EnableDelayedExpansion
+set "CL=!CMDCMDLINE!"
+if /i not "!CL:%~nx0=!"=="!CL!" exit
 exit /b 0
 
 :install_uv
