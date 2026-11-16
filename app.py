@@ -34,6 +34,7 @@ import updater
 import work_store
 import explain_edit
 import explain_enrich_prompt
+import explain_comment_prompt
 import explain_fix_prompt
 import explain_measure as exmeasure
 import explain_prompt
@@ -2280,6 +2281,51 @@ class Api:
             return {"status": "differ", "note": r["note"], "cases": r.get("cases", [])}
         return {"status": "same" if r["same"] else "differ", "cases": r.get("cases", []),
                 "note": f"같은 입력 {len(r.get('cases', []))}가지로 실행해 비교 ({env})"}
+
+    def comment_all_start(self, jid, doc_id, level, code=None, skip=None):
+        """[📝 전체 주석]: 해설 없이 바로 — 난이도에 맞춰 줄마다 '왜'를 쓰는 주석을 AI에게 받는다 (긴 코드는 나눠서 차례로).
+        onCmtAllProgress(jid, {done, total, n}) → onCmtAllDone(jid, {items:[{line, text}]}) / onCmtAllError(jid, {message}).
+        code: 작업본 코드 층, skip: 이미 주석 층에 주석이 있는 줄. 넣는 것은 화면이 미리보기 뒤 작업본 이력에"""
+        d = self._doc_code(doc_id, code)
+        bad = self._explain_ok_doc(d)
+        if bad:
+            return {"error": bad.replace("AI 코드 해설은", "전체 주석은")}
+        self._stops[jid] = False
+        lv = explain_schema.level_of(level) or "beginner"
+        n = len(d["content"].rstrip("\n").split("\n"))
+        wins = explain_comment_prompt.windows(n)
+        threading.Thread(target=self._run_cmtall, args=(jid, d, lv, wins, set(skip or [])), daemon=True).start()
+        return {"started": True, "total": len(wins)}
+
+    def _run_cmtall(self, jid, d, lv, wins, skip):
+        code = d["content"]
+        ok = explain_comment_prompt.comment_lines(code) - skip
+        outline = explain_comment_prompt.outline(code) if len(wins) > 1 else ""
+        system = explain_comment_prompt.system(lv)
+        items = []
+        try:
+            cfg = load_cfg()
+            for k, (lo, hi) in enumerate(wins):
+                msgs = [{"role": "user", "content": explain_comment_prompt.user(d["title"], code, lo, hi, outline)}]
+                out = []
+                for piece in stream_ai(cfg, system, msgs, temperature=0.3):
+                    if self._stops.get(jid):
+                        self._js("onCmtAllError", jid, {"message": "전체 주석을 멈췄습니다.", "stopped": True,
+                                                        "items": items})
+                        return
+                    if piece:
+                        out.append(piece)
+                got = [(n, t) for n, t in explain_comment_prompt.parse("".join(out), lo, hi) if n in ok]
+                items += [{"line": n, "text": t} for n, t in got]
+                self._js("onCmtAllProgress", jid, {"done": k + 1, "total": len(wins), "n": len(items)})
+            if not items:
+                self._js("onCmtAllError", jid, {"message": "AI 답에서 주석을 찾지 못했습니다 — 다른 모델로 다시 해 보세요."})
+                return
+            self._js("onCmtAllDone", jid, {"items": items, "level": lv})
+        except Exception as e:  # noqa: BLE001
+            self._js("onCmtAllError", jid, {"message": f"전체 주석 중 오류 — {e}", "items": items})
+        finally:
+            self._stops.pop(jid, None)
 
     def explain_fix_start(self, jid, doc_id, level, kind, request="", scope=None, code=None):
         """코드 개선 제안: AI가 고칠 덩어리를 내면 검증하고(1회 재시도), 덩어리마다 diff·문법·동작 비교를 붙여

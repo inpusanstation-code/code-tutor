@@ -260,9 +260,9 @@ body.ctrl .sym{cursor:pointer;text-decoration:underline;text-underline-offset:3p
 .exwork .st{color:var(--m)} .exwork .st.dirty{color:var(--gold,#ebcb8b)} .exwork .st.warn{color:var(--off)}
 .ln.excm{background:rgba(90,169,255,.07);position:relative} .ln.excm .src{color:#7f9cc4;font-style:italic}
 .excx{position:absolute;right:2px;top:1px;height:calc(100% - 2px);max-height:18px;padding:0 4px;font-size:10px;line-height:16px;border-radius:3px;opacity:.6} .excx:hover{opacity:1}
-#exCmtDlg,#exSaveDlg{width:min(720px,94vw);max-height:86vh;padding:0;border:1px solid var(--b);border-radius:10px;background:var(--p);color:var(--t)}
+#cmtAllDlg,#exCmtDlg,#exSaveDlg{width:min(720px,94vw);max-height:86vh;padding:0;border:1px solid var(--b);border-radius:10px;background:var(--p);color:var(--t)}
 .exdlg{display:flex;flex-direction:column;gap:8px;padding:14px 16px;max-height:84vh} .exdlg h3{margin:0;font-size:15px}
-.exdlg-top{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:12.5px} .exdlg-n{color:var(--m)}
+.exdlg-top{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:12.5px} .exdlg-n{color:var(--m)} .exdlg-top>label{display:inline-flex;gap:6px;align-items:center;margin:0} .exdlg-top input[type=checkbox]{width:auto;margin:0}
 .exdlg-list{overflow:auto;min-height:80px;border:1px solid var(--b);border-radius:6px;background:#0f1115;padding:4px 0}
 .excmi{display:grid;grid-template-columns:22px 1fr;gap:2px 6px;padding:5px 10px;border-bottom:1px solid #1d2129} .excmi:last-child{border-bottom:0}
 .excmi .t{font-size:12px;color:var(--m)} .excmi .t b{color:var(--t)}
@@ -489,6 +489,7 @@ body.trd-drag,body.trd-drag *{cursor:move!important;user-select:none!important}
       <span class="legend" id="legend" hidden title="Ctrl+클릭 또는 F12: 정의로 이동 / 요약 보기 · Alt+←: 돌아가기"><i class="lg-local">●</i>직접 정의 <i class="lg-lib">●</i>라이브러리 <i class="lg-bi">●</i>내장 <i class="lg-file">●</i>파일</span>
       <button id="bWrap" title="창이 좁으면 긴 줄을 접어서 보여줌">줄바꿈</button>
       <button id="bExplain" hidden>해설</button>
+      <button id="bCmtAll" hidden title="해설 없이 바로 — AI가 위쪽 난이도에 맞춰 줄마다 '왜 이렇게 했는지' 주석을 답니다. 미리보기에서 고른 것만 작업본에 들어갑니다 (Python)">📝 전체 주석</button>
       <button id="bTrace" hidden title="코드를 한 줄씩 실행하며 변수 값과 출력이 어떻게 바뀌는지 보기">실행 추적</button>
       <button id="bEdit">편집</button>
       <button id="bReload" hidden title="원본 파일을 다시 읽어 옵니다 — 다른 에디터(VS Code 등)에서 고친 내용 반영 (F5)">⟳ 새로고침</button>
@@ -624,6 +625,13 @@ body.trd-drag,body.trd-drag *{cursor:move!important;user-select:none!important}
 <div id="ctxMenu" hidden></div>
 <div id="peek" hidden></div>
 <div id="exCard" hidden role="dialog" aria-label="청크 설명"></div>
+<dialog id="cmtAllDlg" aria-label="전체 주석 미리보기"><div class="exdlg">
+  <h3>📝 전체 주석 — 미리보기</h3>
+  <div class="exdlg-top"><span id="cmtAllInfo" class="exdlg-n"></span><label><input type="checkbox" id="cmtAllAll" checked> 전체 선택</label><span class="exdlg-n" id="cmtAllN"></span></div>
+  <div class="exdlg-list" id="cmtAllList" role="group" aria-label="줄별 주석"></div>
+  <div class="exdlg-err" id="cmtAllErr" role="alert" hidden></div>
+  <div class="exdlg-foot"><small>원본 코드는 그대로이고 작업본에만 들어갑니다. 실행 취소(Ctrl+Z)로 되돌리고, 파일에 남기려면 아래 막대의 [저장].</small><button id="cmtAllCancel">취소</button><button class="pri" id="cmtAllOk">적용</button></div>
+</div></dialog>
 <dialog id="exCmtDlg" aria-label="주석 달기 미리보기"><div class="exdlg">
   <h3>주석 달기 — 미리보기</h3>
   <div class="exdlg-top"><label>주석 스타일 <select id="exCmtStyle"><option value="summary">한 줄 요약</option><option value="how" selected>패턴 + 방식 설명</option><option value="data">데이터 변화 예시 포함</option></select></label>
@@ -2910,7 +2918,7 @@ function exOneUnit(code){const L=code.split('\n'); let defs=0, loose=0, inDef=fa
 function exBaseCode(){return S.wk&&S.doc&&S.wk.doc===S.doc.id?S.wk.hist.current.code:(S.doc?S.doc.content:'')}   // 작업본의 코드 층 (주석 빼고)
 function exBtn(){
   const b=$('#bExplain'); if(!b) return;
-  b.hidden=!(S.doc&&!isLad()&&S.doc.lang==='python');
+  b.hidden=!(S.doc&&!isLad()&&S.doc.lang==='python'); $('#bCmtAll').hidden=b.hidden;
   const on=!!(S.ex&&S.ex.on); b.textContent=on?'해설 끄기':'해설'; b.classList.toggle('on',on);
   b.title=on?'해설을 끄고 원래 코드 화면으로':'AI가 코드를 청크로 나눠 패턴을 색 바·태그로 보여 줍니다 (Python)';
 }
@@ -3317,6 +3325,58 @@ async function exUndo(redo){
   if(m==='cmt'&&!cur.comments.length&&cur.code===W.orig) m='orig'; if(m==='orig'&&cur.comments.length) m='cmt'; if(cur.code!==W.orig) m='mod'; else if(m==='mod') m=cur.comments.length?'cmt':'orig';
   await exView(m); exTryCache(); toast(`${redo?'다시 실행':'실행 취소'}: ${label}`,2000);
 }
+// ── 📝 전체 주석: 해설 없이 바로, 난이도에 맞춰 줄마다 '왜' — AI(comment_all_start) → 미리보기 → 고른 것만 작업본 이력에
+let CMTALL=null;           // 받는 중 {jid, doc, code} / 받은 뒤 {items, code}
+const LV_KO={beginner:'초급',intermediate:'중급',advanced:'고급'};
+async function cmtAllStart(){
+  if(CMTALL&&CMTALL.jid){A.stop(CMTALL.jid); return}                     // 받는 중에 다시 누르면 멈춤
+  if(!S.doc) return;
+  const W=S.wk&&S.wk.doc===S.doc.id?S.wk:null, cur=W&&W.hist.current, code=cur?cur.code:S.doc.content;
+  const skip=cur?[...new Set(cur.comments.map(c=>c.line))]:[];
+  const jid='ca'+Date.now().toString(36), lv=$('#level').value;
+  const r=await A.comment_all_start(jid,S.doc.id,lv,code,skip); if(r&&r.error){toast(r.error,3500); return}
+  CMTALL={jid,doc:S.doc.id,code,lv,total:r.total}; cmtAllBtn(`📝 주석 받는 중${r.total>1?` 0/${r.total}`:'…'} ⏹`);
+  toast(`${lv} 수준으로 줄마다 주석을 받는 중 — 버튼을 다시 누르면 멈춤`,2500);
+}
+function cmtAllBtn(t){const b=$('#bCmtAll'); b.textContent=t||'📝 전체 주석'; b.classList.toggle('on',!!t)}
+window.onCmtAllProgress=(jid,p)=>{if(!CMTALL||CMTALL.jid!==jid) return; cmtAllBtn(`📝 주석 받는 중 ${p.done}/${p.total} (${p.n}개) ⏹`)};
+window.onCmtAllError=(jid,e)=>{if(!CMTALL||CMTALL.jid!==jid) return; const C=CMTALL; CMTALL=null; cmtAllBtn();
+  if(e.items&&e.items.length&&!e.stopped){toast(e.message,4000); cmtAllShow({...C,items:e.items}); return}
+  if(e.stopped&&e.items&&e.items.length&&confirm(`멈췄습니다. 받은 주석 ${e.items.length}개만 미리보기로 볼까요?`)){cmtAllShow({...C,items:e.items}); return}
+  toast(e.message,e.stopped?2000:4500)};
+window.onCmtAllDone=(jid,r)=>{if(!CMTALL||CMTALL.jid!==jid) return; const C=CMTALL; CMTALL=null; cmtAllBtn(); cmtAllShow({...C,items:r.items,level:r.level})};
+function cmtAllShow(C){
+  if(!S.doc||S.doc.id!==C.doc){toast('다른 문서를 열어 전체 주석 미리보기를 띄우지 않았습니다',3000); return}
+  const W=S.wk&&S.wk.doc===S.doc.id?S.wk:null, now=W?W.hist.current.code:S.doc.content;
+  if(now!==C.code){toast('주석을 받는 사이 코드가 바뀌어 적용하지 않았습니다 — 다시 눌러 주세요',4000); return}
+  CMTALL={items:C.items.slice().sort((a,b)=>a.line-b.line),code:C.code,doc:C.doc};
+  const lines=C.code.split('\n');
+  $('#cmtAllInfo').textContent=`${C.lv||LV_KO[C.level]||''} 수준 · ${CMTALL.items.length}줄`;
+  $('#cmtAllList').innerHTML=CMTALL.items.map((x,i)=>{const ln=lines[x.line-1]||'', ind=(ln.match(/^\s*/)||[''])[0];
+    return `<label class="excmi"><input type="checkbox" data-i="${i}" checked aria-label="${x.line}줄 주석"><span class="t">${x.line}줄 위</span>`+
+      `<pre><span class="add">+ ${esc(ind+'# '+x.text)}</span>\n<span class="ctx">  ${esc(ln)}</span></pre></label>`}).join('');
+  $('#cmtAllAll').checked=true; $('#cmtAllErr').hidden=true; cmtAllCount(); $('#cmtAllDlg').showModal();
+}
+function cmtAllCount(){const n=$$('#cmtAllList input:checked').length; $('#cmtAllN').textContent=`${n}개 선택`; $('#cmtAllOk').disabled=!n}
+async function cmtAllApply(){
+  const C=CMTALL; if(!C||!C.items) return;
+  const pick=$$('#cmtAllList input:checked').map(b=>C.items[+b.dataset.i]); if(!pick.length) return;
+  const W=exWorkEnsure(), cur=W.hist.current;
+  if(cur.code!==C.code){$('#cmtAllErr').textContent='⚠ 코드가 바뀌어 적용할 수 없습니다 — 다시 받아 주세요'; $('#cmtAllErr').hidden=false; return}
+  const add=pick.map(x=>({id:'a'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),chunkId:null,line:x.line,text:x.text}));
+  const comments=[...cur.comments,...add].sort((a,b)=>a.line-b.line);
+  const r=await A.explain_render(W.lang,cur.code,comments);          // 주석을 빼면 원본과 같고 문법·AST도 같아야 통과
+  if(r.error){$('#cmtAllErr').textContent='⚠ '+r.error; $('#cmtAllErr').hidden=false; return}
+  const sk=new Set((r.skipped||[]).map(x=>x.id)), ok=add.filter(a=>!sk.has(a.id));
+  $('#cmtAllDlg').close(); CMTALL=null;
+  await exWorkPush({code:cur.code,comments:comments.filter(c=>!sk.has(c.id))},`전체 주석 ${ok.length}개 추가`,'cmt');
+  if(sk.size) toast(`넣을 수 없는 자리 ${sk.size}곳은 뺐습니다`,3000);
+}
+$('#bCmtAll').onclick=cmtAllStart;
+$('#cmtAllList').addEventListener('change',cmtAllCount);
+$('#cmtAllAll').onchange=e=>{$$('#cmtAllList input').forEach(b=>b.checked=e.target.checked); cmtAllCount()};
+$('#cmtAllOk').onclick=cmtAllApply; $('#cmtAllCancel').onclick=()=>{$('#cmtAllDlg').close(); CMTALL=null};
+
 // ── 주석 달기: 미리보기(diff) → 고른 것만 적용
 let EXC=[];
 const CTRL_RE=/^\s*\}?\s*(?:(?:async\s+)?for|while|if|elif|else\s+if)\b/;
