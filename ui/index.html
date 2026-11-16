@@ -254,7 +254,7 @@ body.ctrl .sym{cursor:pointer;text-decoration:underline;text-underline-offset:3p
 .exmeas .ok{color:var(--on)} .exmeas small{color:var(--m)}
 .exmeas table{border-collapse:collapse;font:11px Consolas,monospace;color:var(--m)} .exmeas td{padding:0 8px 0 0;text-align:right}
 .exwork{flex:none;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:5px 10px;border-top:1px solid var(--b);background:var(--p);font-size:12px}
-.exwork[hidden]{display:none} .exwork .sep{width:1px;height:16px;background:var(--b)}
+.exwork[hidden]{display:none} .exwork .sep{width:1px;height:16px;background:var(--b)} .exwork .x{margin-left:auto;padding:1px 8px;color:var(--m)} .exwork .x:hover{color:var(--t)}
 .exwork .seg{display:inline-flex} .exwork .seg button{border-radius:0;margin-left:-1px} .exwork .seg button:first-child{border-radius:4px 0 0 4px} .exwork .seg button:last-child{border-radius:0 4px 4px 0}
 .exwork .seg button.on{background:#24527f;border-color:#3b7bc4}
 .exwork .st{color:var(--m)} .exwork .st.dirty{color:var(--gold,#ebcb8b)} .exwork .st.warn{color:var(--off)}
@@ -3278,7 +3278,8 @@ function exWorkDiff(){const c=S.wk&&S.wk.hist.current; return c?(c.comments.leng
 function exWorkBar(){
   const bar=$('#exWork'); if(!bar) return;
   const W=S.wk&&S.doc&&S.wk.doc===S.doc.id?S.wk:null, on=S.ex&&S.ex.on&&S.ex.data;
-  if(!W&&!on){bar.hidden=true; return}
+  const idle=W&&!W.hist.dirty&&!exWorkDiff();          // 되돌려서 원본과 같고 저장할 것도 없음 → 해설을 끄면 막대도 닫힘
+  if((!W||idle)&&!on){bar.hidden=true; return}
   bar.hidden=false;
   const H=W&&W.hist, cur=H&&H.current, n=cur?cur.comments.length:0, codeChanged=cur&&cur.code!==W.orig;
   const mode=W?W.mode:'orig', seg=k=>`<button class="${mode===k?'on':''}" data-exv="${k}" aria-pressed="${mode===k}"${k==='cmt'&&(!n||codeChanged)?` disabled title="${codeChanged?'코드를 바꾼 작업본은 [수정본]에 주석이 함께 보입니다':'넣은 주석이 없습니다'}"`:''}${k==='mod'&&!codeChanged?' disabled title="코드를 바꾼 작업본이 없습니다"':''}>${EX_MODES[k]}</button>`;
@@ -3295,7 +3296,13 @@ function exWorkBar(){
     `<button data-exw="copy" title="지금 보기(${EX_MODES[mode]})의 코드를 그대로 복사">복사</button>`+
     `<button data-exw="save"${H&&H.dirty?' class="pri"':' disabled'}>저장</button>`+
     `<button data-exw="restore"${O&&O.code!=null?` title="${esc(O.label)}에서 가져옵니다"`:` disabled title="${esc(O&&O.error||'아직 저장한 적이 없어 지금 내용이 최초 원본입니다')}"`}>최초 원본으로 복원</button>`+
-    `<span class="sep"></span>${st}${viewing}`;
+    `<span class="sep"></span>${st}${viewing}<button class="x" data-exw="close" title="해설을 끄고 이 막대를 닫습니다${H&&H.dirty?' — 저장 안 된 변경은 버릴지 먼저 묻습니다':''}">✕</button>`;
+}
+// 막대 닫기: 저장 안 된 변경이 있으면 버릴지 묻고 작업본을 끝낸 뒤 해설도 끔
+async function exWorkClose(){
+  const W=S.wk&&S.doc&&S.wk.doc===S.doc.id?S.wk:null;
+  if(W&&!(await exGuard('막대 닫기'))) return;        // 저장한 내용은 그대로, 실행 취소 기록만 정리
+  exOff(); $('#exWork').hidden=true;
 }
 async function exOrigin(){const W=S.wk; if(!W) return; W.origin=await A.explain_origin(W.doc); if(S.wk===W) exWorkBar()}
 async function exWorkPush(state,label,mode){       // 확인을 거친 변경 한 단계
@@ -3388,6 +3395,7 @@ $('#exWork').addEventListener('click',async e=>{
   else if(k==='save') exWorkSave();
   else if(k==='fix') exFixOpen();
   else if(k==='restore') exRestore();
+  else if(k==='close') exWorkClose();
 });
 $('#paneA .code').addEventListener('click',e=>{const x=e.target.closest('[data-excx]'); if(!x||!S.wk) return; e.preventDefault(); e.stopPropagation();
   const cur=S.wk.hist.current, c=cur.comments.find(k=>k.id===x.dataset.excx); if(!c) return;
