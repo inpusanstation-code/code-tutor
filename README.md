@@ -64,6 +64,20 @@ cd $HOME\Downloads\code_tutor
 .venv\Scripts\python app.py
 ```
 
+### 업데이트 받기 — 오른쪽 위 **🔔**
+
+GitHub 저장소(main)에 새 버전이 올라오면 앱이 알아서 확인하고 받습니다. zip을 다시 받아 풀 필요가 없습니다.
+
+1. **🔔** → **GitHub 토큰**에 읽기 전용 토큰을 넣고 **저장** (처음 한 번)
+   - 저장소가 비공개라 필요합니다. GitHub → Settings → Developer settings → **Fine-grained tokens** → Generate new token → Repository access: **code-tutor만** → Permissions: **Contents: Read-only**
+   - 토큰은 Windows 자격 증명 관리자에 저장되고 파일에는 쓰지 않습니다
+2. 이후에는 앱이 켜져 있는 동안 **30분마다**(설정 가능) 확인합니다
+   - 새 버전이 있으면 🔔에 빨간 점이 뜨고, 기본 설정(**자동으로 받아 두기**)이면 뒤에서 바뀐 파일만 받아 둡니다
+   - **다시 시작해서 적용**을 누르면 창이 닫혔다가 `run.bat`으로 다시 열리며 적용됩니다 (새 패키지가 있으면 그때 설치). 그냥 앱을 껐다 켜도 됩니다
+3. 받기 전에 바뀌는 파일은 `data\update_backup\`에 남겨 둡니다 (최근 3번). `data\`(설정·질문 기록)와 `.venv\`는 건드리지 않습니다
+- **알림만** 으로 바꾸면 받지 않고 알리기만 합니다 — 🔔 → **업데이트 받기**
+- git으로 받은(clone) 폴더면 `git pull --ff-only`로 받습니다. 그 폴더에서 고친 파일이 있으면 자동으로 받지 않습니다
+
 ---
 
 ## 3. 첫 설정

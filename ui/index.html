@@ -136,6 +136,12 @@ dialog .mrow{display:flex;gap:6px} #mFind{width:110px;flex:none} #mSel{flex:1;mi
 dialog .merr{font-size:11px;color:var(--m)} dialog .merr.bad{color:var(--off)}
 dialog hr{border:0;border-top:1px solid var(--b);margin:10px 0}
 dialog h3{margin:0 0 8px} dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+#bUpd{position:relative;padding:2px 8px} #updDot{position:absolute;top:2px;right:3px;width:8px;height:8px;border-radius:50%;background:var(--off)}
+#dlgUpd{width:560px} #dlgUpd .us{display:grid;grid-template-columns:110px 1fr;gap:4px 10px;font-size:12.5px;margin:4px 0 8px} #dlgUpd .us b{font-weight:400;color:var(--m)}
+#dlgUpd .ucl{max-height:220px;overflow:auto;border:1px solid var(--b);border-radius:5px;padding:6px 8px;font-size:12px;margin:6px 0} #dlgUpd .ucl div{padding:2px 0;border-bottom:1px dashed var(--b)} #dlgUpd .ucl div:last-child{border:0}
+#dlgUpd .ucl code{color:var(--m);margin-right:6px} #dlgUpd .ucl small{color:var(--m);margin-left:6px}
+#dlgUpd .umsg{font-size:12px;margin:6px 0;padding:6px 8px;border-radius:5px;background:var(--p2);white-space:pre-wrap} #dlgUpd .umsg.bad{color:var(--off)} #dlgUpd .umsg.ok{color:var(--on)}
+#dlgUpd .hint{font-size:11px;color:var(--m);margin:2px 0 6px}
 #newCode{width:100%;height:360px;font:12px Consolas,monospace;white-space:pre}
 .pdfv{position:relative}
 .pdft{position:sticky;top:0;z-index:2;display:flex;gap:6px;align-items:center;padding:5px 8px;background:var(--p);border-bottom:1px solid var(--b)}
@@ -458,6 +464,7 @@ body.trd-drag,body.trd-drag *{cursor:move!important;user-select:none!important}
   <button id="bModviz" title="ModViz 열기 — 설치된 라이브러리·모듈 구조 탐색 (이미 열려 있으면 그 창을 앞으로)">ModViz</button>
   <span class="badge" id="model"></span>
   <span class="badge" id="aiScope" hidden title="마지막 AI 요청에 보낸 코드 범위 — 로컬 모델은 문맥 크기에 맞춰 일부만 보냅니다. 줄 번호를 드래그해 범위를 정하면 그 둘레를 보냅니다."></span>
+  <button id="bUpd" title="앱 업데이트 — GitHub에 올라온 새 버전 확인·받기">🔔<i id="updDot" hidden></i></button>
   <button id="bCfg">설정</button>
 </header>
 <main>
@@ -548,6 +555,18 @@ body.trd-drag,body.trd-drag *{cursor:move!important;user-select:none!important}
   <div class="row"><button id="newCancel">취소</button><button class="pri" id="newOk">만들기</button></div>
 </dialog>
 
+<dialog id="dlgUpd" aria-label="앱 업데이트">
+  <h3>🔔 앱 업데이트</h3>
+  <div class="us" id="updInfo"></div>
+  <div id="updMsg" class="umsg" hidden></div>
+  <div id="updList"></div>
+  <hr>
+  <label>GitHub 토큰 <span class="mrow"><input id="updTok" type="password" autocomplete="off" placeholder="github_pat_… (넣으면 저장)" style="flex:1"><button id="updTokSave">저장</button><button id="updTokDel" title="저장한 토큰 지우기">지우기</button></span></label>
+  <div class="hint" id="updTokHint"></div>
+  <label title="켜 두면 새 버전을 찾았을 때 뒤에서 받아 두고, 앱을 다시 시작하면 적용됩니다. 끄면 알림만 합니다">새 버전이 올라오면 <select id="updAuto"><option value="on">자동으로 받아 두기 (다시 시작하면 적용)</option><option value="off">알림만 (직접 받기)</option></select></label>
+  <label>확인 주기 <select id="updEvery"><option value="10">10분마다</option><option value="30">30분마다</option><option value="60">1시간마다</option><option value="180">3시간마다</option></select></label>
+  <div class="row"><button id="updClose">닫기</button><button id="updCheck">지금 확인</button><button id="updGet" class="pri" hidden>업데이트 받기</button><button id="updRestart" class="pri" hidden>다시 시작해서 적용</button></div>
+</dialog>
 <dialog id="dlgCfg">
   <h3>설정</h3>
   <label>AI 제공자 <select name="provider"><option value="ollama">Ollama</option><option value="gemini">Gemini</option><option value="openrouter">OpenRouter</option><option value="openai">OpenAI 호환</option></select></label>
@@ -1987,6 +2006,43 @@ $('#dlgCfg').addEventListener('click',async e=>{
   const r=await A.set_config({[b.dataset.clr+'_clear']:true,key_url:$('#dlgCfg [name=openai_url]').value}); if(r.error){alert(r.error);return}
   CFG.secrets=r.secrets; $(`#dlgCfg [name=${b.dataset.clr}]`).value=''; keyStatus(); loadModels(); toast('API 키를 삭제했습니다');
 });
+/* ---------- 앱 업데이트 (GitHub main → 이 폴더, updater.py) ---------- */
+let UPD=null;
+const updAgo=t=>{if(!t)return '아직 확인 안 함';const m=Math.round((Date.now()/1000-t)/60);return m<1?'방금':m<60?`${m}분 전`:`${Math.round(m/60)}시간 전`};
+const updDate=d=>d?new Date(d).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+function updDotShow(){ $('#updDot').hidden=!(UPD&&(UPD.available||UPD.pending_restart)); $('#bUpd').title=UPD&&UPD.pending_restart?'새 버전을 받아 두었습니다 — 다시 시작하면 적용':UPD&&UPD.available?'새 버전이 있습니다 — 눌러서 받기':'앱 업데이트 — GitHub에 올라온 새 버전 확인·받기'; }
+function updRender(msg,cls){
+  const u=UPD||{}; updDotShow();
+  const mode=u.mode==='git'?'git으로 받은 폴더 (git pull)':'zip 설치 (바뀐 파일만 덮어쓰기)';
+  $('#updInfo').innerHTML=`<b>지금 버전</b><span>${u.current?`<code>${esc(u.current)}</code>`:'모름 (아직 이 앱으로 업데이트한 적 없음)'}</span><b>GitHub 최신</b><span>${u.latest?`<code>${esc(u.latest)}</code> ${esc(u.latest_msg||'')} <small style="color:var(--m)">${esc(updDate(u.latest_date))}</small>`:'—'}</span><b>마지막 확인</b><span>${esc(updAgo(u.checked))}</span><b>받는 방식</b><span>${esc(mode)}</span>`;
+  const m=msg||u.error||(u.pending_restart?'새 버전을 받아 두었습니다. [다시 시작해서 적용]을 누르면 앱이 새로 켜지며 적용됩니다 (열려 있던 파일·대화 기록은 그대로).':u.available?`새 버전이 있습니다 — 커밋 ${u.commits.length}개`:(u.checked&&!u.error?(u.ahead?'이 폴더가 GitHub보다 앞서 있습니다 (개발 중) — 받을 것이 없습니다.':'최신 버전입니다.'):''));
+  $('#updMsg').hidden=!m; $('#updMsg').textContent=m; $('#updMsg').className='umsg'+(cls?' '+cls:u.error?' bad':u.pending_restart||u.available?' ok':'');
+  $('#updList').innerHTML=u.available&&u.commits.length?`<div class="ucl">${u.commits.slice().reverse().map(c=>`<div><code>${esc(c.sha)}</code>${esc(c.msg)}<small>${esc(updDate(c.date))}</small></div>`).join('')}</div>`+(u.dirty?'<div class="hint">⚠ 이 폴더에서 고친 파일이 있어 자동으로 받지 않습니다. [업데이트 받기]는 git이 합칠 수 있을 때만 됩니다.</div>':''):'';
+  $('#updGet').hidden=!u.available; $('#updRestart').hidden=!u.pending_restart;
+  const t=u.token||{}; $('#updTokHint').innerHTML=(t.set?`저장됨 (${esc(t.masked)}) · `:'')+`비공개 저장소 <b>${esc(u.repo||'')}</b>를 읽는 토큰 — GitHub → Settings → Developer settings → Fine-grained tokens → 이 저장소만, 권한 Contents: Read-only. Windows 자격 증명 관리자에 저장되고 파일에는 쓰지 않습니다.`+(u.keystore===false?' <span style="color:var(--off)">(keyring이 없어 저장 불가 — run.bat으로 실행)</span>':'');
+}
+async function openUpd(){
+  UPD=await A.update_status(); if(!('update_auto' in CFG)) CFG=await A.get_config();
+  $('#updAuto').value=CFG.update_auto||'on'; $('#updEvery').value=String(CFG.update_interval||30); if(!$('#updEvery').value) $('#updEvery').value='30';
+  $('#updTok').value=''; updRender(); $('#dlgUpd').showModal();
+  if(!UPD.checked||Date.now()/1000-UPD.checked>60) updCheck();
+}
+async function updBusy(btn,label,fn){const b=$(btn),t=b.textContent;b.disabled=true;b.textContent=label;try{await fn()}finally{b.disabled=false;b.textContent=t}}
+async function updCheck(){await updBusy('#updCheck','확인 중…',async()=>{UPD=await A.update_check();updRender()})}
+$('#bUpd').onclick=openUpd; $('#updClose').onclick=()=>$('#dlgUpd').close(); $('#updCheck').onclick=updCheck;
+$('#updGet').onclick=()=>updBusy('#updGet','받는 중…',async()=>{UPD=await A.update_apply(); const a=UPD.applied; updRender(a?(a.restart?`받았습니다 — 파일 ${a.changed.length+a.removed.length}개${a.deps?' (새 패키지 포함)':''}. [다시 시작해서 적용]을 누르세요.`:'바뀐 파일이 없습니다.'):'',a?'ok':'')});
+$('#updRestart').onclick=async()=>{ if(!confirm('앱을 다시 시작해서 새 버전을 적용할까요?\n(창이 닫혔다가 다시 열립니다 — 저장하지 않은 편집 중인 내용이 있으면 먼저 저장하세요)')) return; const r=await A.app_restart(); if(r&&r.error){alert(r.error);return} toast('다시 시작합니다…',5000); };
+$('#updTokSave').onclick=()=>{const v=$('#updTok').value.trim(); if(!v){toast('토큰을 넣으세요');return} updBusy('#updTokSave','확인 중…',async()=>{UPD=await A.update_set_token(v);$('#updTok').value='';updRender()})};
+$('#updTokDel').onclick=async()=>{ if(!confirm('저장한 GitHub 토큰을 지울까요?')) return; UPD=await A.update_set_token(''); updRender(); };
+const updSaveCfg=async()=>{const r=await A.set_config({update_auto:$('#updAuto').value,update_interval:+$('#updEvery').value}); if(r&&!r.error) CFG=r};
+$('#updAuto').onchange=updSaveCfg; $('#updEvery').onchange=updSaveCfg;
+// 백엔드가 뒤에서 확인·받은 뒤 알림
+window.onUpdate=u=>{
+  const was=UPD; UPD=u; updDotShow(); if($('#dlgUpd').open) updRender();
+  if(u.applied&&u.applied.restart) toast('🔔 새 버전을 받아 두었습니다 — 오른쪽 위 🔔에서 [다시 시작해서 적용]',6000);
+  else if(u.available&&(!was||was.latest!==u.latest)) toast(`🔔 새 버전이 있습니다 — ${u.latest_msg||''}`,6000);
+};
+window.addEventListener('pywebviewready',()=>setTimeout(async()=>{try{UPD=await A.update_status();updDotShow()}catch(e){}},1500));
 async function openCfg(){
   CFG=await A.get_config(); $$('#dlgCfg [name]').forEach(el=>el.value=CFG[el.name]??''); keyStatus();
   $('#mSel').dataset.mp=''; $('#mFind').value=''; MODELS=[]; fillModels();
