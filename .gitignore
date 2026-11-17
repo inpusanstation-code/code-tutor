@@ -9,3 +9,6 @@ data/
 # 원본 저장 시 생기는 파일
 *.bak
 *.tmp-codetutor
+
+# run.bat이 만드는 바로가기 (Code Tutor.lnk — 이 PC의 경로가 들어 있음)
+*.lnk

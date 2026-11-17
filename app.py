@@ -1960,11 +1960,15 @@ class Api:
             time.sleep(mins * 60)
 
     def app_restart(self):
-        """run.bat으로 새로 띄우고(새 패키지가 있으면 설치) 이 앱은 끈다.
+        """launch.pyw(없으면 run.bat)로 새로 띄우고(새 패키지가 있으면 설치) 이 앱은 끈다.
         터미널 창 없이 실행 — 'start run.bat'은 배치 파일을 cmd /K로 열어 창이 남았다. 창이 없으니 run.bat은
         CODETUTOR_QUIET이면 pause(보이지 않는 채로 멈춤)를 건너뛰고, 출력은 data/restart.log에"""
         try:
-            if os.name == "nt":
+            pyw = Path(sys.executable).with_name("pythonw.exe")
+            if os.name == "nt" and pyw.is_file() and (BASE / "launch.pyw").is_file():   # 실행기: 바뀐 패키지만 설치하고 켬, cmd를 거치지 않음
+                subprocess.Popen([str(pyw), str(BASE / "launch.pyw")], cwd=str(BASE), stdin=subprocess.DEVNULL,
+                                 creationflags=0x08000000 | 0x00000200)
+            elif os.name == "nt":
                 with open(DATA / "restart.log", "w", encoding="utf-8") as log:
                     subprocess.Popen(["cmd", "/c", str(BASE / "run.bat")], cwd=str(BASE),
                                      env={**os.environ, "CODETUTOR_QUIET": "1"},

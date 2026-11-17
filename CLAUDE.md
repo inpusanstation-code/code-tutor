@@ -7,6 +7,7 @@
 
 - `run.bat` — `uv`로 `.venv`를 만들고 `pywebview pymcprotocol pdfplumber pypdfium2 keyring` 설치 후 `app.py` 실행
 - 오류 확인: `.venv\Scripts\python app.py`
+- 터미널 없이: `launch.pyw`(바로가기 `Code Tutor` = `.venv\Scripts\pythonw.exe launch.pyw`) — run.bat의 `uv pip install` 줄 패키지 목록 지문(`data/launch_pkgs.txt`)이 바뀌었을 때만 창 없이 설치하고 app.py를 runpy로 켬. run.bat이 설치 뒤 `launch.pyw --setup`으로 지문 기록·바로가기(앱 폴더, 바탕화면은 처음 한 번)를 만든다. 업데이트 뒤 다시 시작(`app_restart`)도 이 실행기로. 표준 라이브러리만
 - 창(GUI)은 Windows에서만 뜬다. WSL·클라우드 환경에서는 앱을 띄울 수 없으니 import·단위 수준으로만 검증한다.
 - 패키지를 추가하면 `run.bat`의 `uv pip install` 줄에도 넣는다 (requirements 파일 없음).
 
@@ -53,7 +54,7 @@
 
 ## 검증 방법
 
-- AI 코드 해설: `python -m unittest tests.test_explain_schema tests.test_explain_ai tests.test_explain_eval tests.test_explain_measure tests.test_explain_edit tests.test_explain_fix tests.test_work_hist tests.test_trace_env tests.test_office tests.test_mv_pool tests.test_practice tests.test_updater tests.test_qa_title tests.test_comment_all` (작업본 이력은 `node tests/exhist_test.js`도 함께 돈다) (임시 DB, 가짜 AI 서버 — 실제 키·설정 안 씀)
+- AI 코드 해설: `python -m unittest tests.test_explain_schema tests.test_explain_ai tests.test_explain_eval tests.test_explain_measure tests.test_explain_edit tests.test_explain_fix tests.test_work_hist tests.test_trace_env tests.test_office tests.test_mv_pool tests.test_practice tests.test_updater tests.test_qa_title tests.test_comment_all tests.test_launch` (작업본 이력은 `node tests/exhist_test.js`도 함께 돈다) (임시 DB, 가짜 AI 서버 — 실제 키·설정 안 씀)
 - AI 코드 해설 품질(실제 AI 호출): `python eval_explain.py --delay 5` — 정답 샘플 `fixtures/explain_eval/`과의 일치율. 프롬프트를 고치면 전후를 비교
 
 - 문법: `python -c "import ast; ast.parse(open('app.py', encoding='utf-8').read())"`, JS는 `<script>` 본문을 뽑아 `node --check`

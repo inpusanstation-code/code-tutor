@@ -19,6 +19,8 @@ if errorlevel 1 (
 )
 call :ensure_webview2
 if errorlevel 1 exit /b 1
+rem 설치가 끝났음을 기록하고 바로가기 'Code Tutor'를 만든다 - 다음부터는 그 바로가기로 켜면 터미널 창이 뜨지 않는다
+".venv\Scripts\python.exe" launch.pyw --setup >nul 2>nul
 :start_app
 start "" ".venv\Scripts\pythonw.exe" app.py
 rem 이 창이 run.bat 하나를 돌리려고 열린 것이면 - 더블클릭, 예전 앱이 업데이트 뒤 연 cmd /K - 창까지 닫는다.
