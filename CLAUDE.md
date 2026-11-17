@@ -7,7 +7,7 @@
 
 - `run.bat` — `uv`로 `.venv`를 만들고 `pywebview pymcprotocol pdfplumber pypdfium2 keyring` 설치 후 `app.py` 실행
 - 오류 확인: `.venv\Scripts\python app.py`
-- 터미널 없이: `launch.pyw`(바로가기 `Code Tutor` = `.venv\Scripts\pythonw.exe launch.pyw`) — run.bat의 `uv pip install` 줄 패키지 목록 지문(`data/launch_pkgs.txt`)이 바뀌었을 때만 창 없이 설치하고 app.py를 runpy로 켬. run.bat이 설치 뒤 `launch.pyw --setup`으로 지문 기록·바로가기(앱 폴더, 바탕화면은 처음 한 번)를 만든다. 업데이트 뒤 다시 시작(`app_restart`)도 이 실행기로. 표준 라이브러리만
+- 터미널 없이: `launch.pyw` — uv 가상환경의 `Scripts\pythonw.exe`는 대리 실행 파일이라 콘솔이 붙는다(사용자 PC에서 확인). 그래서 앱은 `.venv\pyvenv.cfg`의 `home`에 있는 원래 파이썬 `pythonw.exe`를 `__PYVENV_LAUNCHER__=<.venv\Scripts\pythonw.exe>`로 띄운다(가상환경 대리 실행 파일이 원래 하는 방식, CPython getpath — 파이썬이 시작하며 변수를 지움). 바로가기 `Code Tutor` = 원래 파이썬 pythonw.exe + launch.pyw, run.bat은 `launch.pyw --spawn`(창 없이 다시 띄우고 바로 끝), `app_restart`는 `.venv\Scripts\python.exe launch.pyw`(CREATE_NO_WINDOW). run.bat의 `uv pip install` 줄 패키지 목록 지문(`data/launch_pkgs.txt`)이 바뀌었을 때만 창 없이 설치, 켜지자마자 꺼지면 `data/app_err.log` 끝을 메시지 상자로. run.bat이 설치 뒤 `--setup`으로 지문·바로가기(앱 폴더 늘 새로, 바탕화면은 처음 한 번). 표준 라이브러리만
 - 창(GUI)은 Windows에서만 뜬다. WSL·클라우드 환경에서는 앱을 띄울 수 없으니 import·단위 수준으로만 검증한다.
 - 패키지를 추가하면 `run.bat`의 `uv pip install` 줄에도 넣는다 (requirements 파일 없음).
 

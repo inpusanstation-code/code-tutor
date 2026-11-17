@@ -1,22 +1,31 @@
-"""Code Tutor 실행기 — 터미널 창 없이 켜기 (바로가기 'Code Tutor' → .venv\\Scripts\\pythonw.exe launch.pyw).
+"""Code Tutor 실행기 — 터미널 창 없이 켜기. 표준 라이브러리만 (원래 설치된 파이썬으로도, 가상환경 파이썬으로도 돈다).
 
-run.bat의 'uv pip install' 줄(패키지 목록)이 지난번 설치 때와 달라졌을 때만(업데이트로 패키지가 늘어난 경우 등)
-창 없이 설치하고, 바로 app.py를 켠다. 설치가 안 되면 메시지 상자로 알리고 run.bat으로 안내한다.
-처음 설치(가상환경 만들기·WebView2)는 run.bat이 한다. 표준 라이브러리만.
+uv가 만든 가상환경의 .venv\\Scripts\\pythonw.exe는 진짜 파이썬이 아니라 대리 실행 파일이라 콘솔 창이 붙을 수 있다.
+그래서 앱은 .venv\\pyvenv.cfg의 home에 있는 **원래 파이썬의 pythonw.exe**(콘솔 없음)로 띄우고, 환경변수
+__PYVENV_LAUNCHER__로 가상환경을 알려 준다 (가상환경 대리 실행 파일이 원래 하는 방식 — CPython getpath).
+
+- 바로가기 'Code Tutor' = 원래 파이썬 pythonw.exe "…\\launch.pyw" (run.bat이 'launch.pyw --setup'으로 만든다)
+- run.bat·업데이트 뒤 다시 시작도 이 실행기로 켠다
+- run.bat의 'uv pip install' 줄(패키지 목록)이 지난번 설치 때와 다르면(업데이트로 패키지가 늘면) 창 없이 설치
+- 앱이 켜지자마자 꺼지면 오류(data\\app_err.log 끝부분)를 메시지 상자로
+처음 설치(가상환경 만들기·WebView2)는 run.bat이 한다.
 """
 import hashlib
 import os
 import re
-import runpy
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
+VENV = BASE / ".venv"
 STAMP = BASE / "data" / "launch_pkgs.txt"       # 마지막으로 설치에 성공한 패키지 목록 지문
 LOG = BASE / "data" / "launch.log"
+ERR = BASE / "data" / "app_err.log"              # 앱의 표준 오류 (창이 없으니 파일로)
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+NEW_GROUP = 0x00000200 if os.name == "nt" else 0
 
 
 def packages(bat=None):
@@ -31,6 +40,35 @@ def packages(bat=None):
 
 def stamp(pkgs):
     return hashlib.sha1(" ".join(sorted(pkgs)).encode()).hexdigest()
+
+
+def venv_exe(name, venv=None):
+    """가상환경 안의 실행 파일 (python.exe / pythonw.exe — 리눅스면 bin/python)"""
+    return (venv or VENV) / ("Scripts" if os.name == "nt" else "bin") / (name if os.name == "nt" else "python")
+
+
+def venv_home(venv=None):
+    """pyvenv.cfg의 home (원래 파이썬이 있는 폴더) 또는 None"""
+    try:
+        for ln in ((venv or VENV) / "pyvenv.cfg").read_text(encoding="utf-8", errors="replace").splitlines():
+            k, _, v = ln.partition("=")
+            if k.strip().lower() == "home" and v.strip():
+                return Path(v.strip())
+    except OSError:
+        pass
+    return None
+
+
+def gui_python(venv=None, nt=None):
+    """앱을 띄울 콘솔 없는 파이썬 → (실행 파일, 추가 환경변수). 원래 파이썬 pythonw.exe + __PYVENV_LAUNCHER__,
+    못 찾으면 가상환경의 pythonw.exe (콘솔이 붙을 수 있음)"""
+    venv = venv or VENV
+    if not (os.name == "nt" if nt is None else nt):
+        return str(venv / "bin" / "python"), {}
+    home = venv_home(venv)
+    if home and (home / "pythonw.exe").is_file():
+        return str(home / "pythonw.exe"), {"__PYVENV_LAUNCHER__": str(venv / "Scripts" / "pythonw.exe")}
+    return str(venv / "Scripts" / "pythonw.exe"), {}
 
 
 def find_uv():
@@ -67,9 +105,9 @@ def ensure_packages():
     if not uv:
         return "uv를 찾지 못해 새 패키지를 설치하지 못했습니다."
     STAMP.parent.mkdir(exist_ok=True)
+    py = venv_exe("python.exe")
+    target = ["--python", str(py)] if py.is_file() else []          # 없으면 run.bat처럼 앱 폴더의 .venv
     with open(LOG, "w", encoding="utf-8") as log:
-        py = Path(sys.executable).with_name("python.exe" if os.name == "nt" else Path(sys.executable).name)
-        target = ["--python", str(py)] if py.is_file() else []      # 없으면 run.bat처럼 앱 폴더의 .venv
         r = subprocess.run([uv, "pip", "install", "-q", *target, *pkgs], cwd=str(BASE),
                            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
     if r.returncode:
@@ -83,40 +121,41 @@ $w = New-Object -ComObject WScript.Shell
 foreach ($p in $env:CT_LNKS.Split('|')) {
   if (-not $p) { continue }
   $s = $w.CreateShortcut($p)
-  $s.TargetPath = $env:CT_PYW; $s.Arguments = '"launch.pyw"'; $s.WorkingDirectory = $env:CT_BASE
+  $s.TargetPath = $env:CT_PYW; $s.Arguments = '"' + $env:CT_LAUNCH + '"'; $s.WorkingDirectory = $env:CT_BASE
   $s.Description = 'Code Tutor - 코드·래더 학습 (터미널 창 없이 실행)'; $s.Save()
 }
 """
 
 
 def make_shortcuts():
-    """앱 폴더의 'Code Tutor' 바로가기(없으면 만듦)와 바탕화면 바로가기(처음 한 번만 — 지우면 다시 만들지 않음)"""
+    """'Code Tutor' 바로가기 — 앱 폴더(늘 새로: 예전 바로가기는 콘솔이 붙는 가상환경 pythonw를 가리켰다)와
+    바탕화면(처음 한 번 + 예전 실행기가 만든 것이 남아 있으면 한 번 고침, 지우면 다시 만들지 않음)"""
     if os.name != "nt":
         return
-    pyw = Path(sys.executable).with_name("pythonw.exe")
-    if not pyw.is_file():
+    pyw, _ = gui_python()
+    if not Path(pyw).is_file():
         return
-    links = []
-    if not (BASE / "Code Tutor.lnk").exists():
-        links.append(str(BASE / "Code Tutor.lnk"))
+    links = [str(BASE / "Code Tutor.lnk")]
     flag = BASE / "data" / "shortcut_desktop"
-    if not flag.exists():
+    try:
+        made = flag.read_text(encoding="utf-8").strip()
+    except OSError:
+        made = ""
+    if made != "2":
         try:
             r = subprocess.run(["powershell", "-NoProfile", "-Command", "[Environment]::GetFolderPath('Desktop')"],
                                capture_output=True, text=True, timeout=20, creationflags=NO_WINDOW)
-            desk = r.stdout.strip()
-            if desk and Path(desk).is_dir():
-                links.append(str(Path(desk) / "Code Tutor.lnk"))
+            desk = Path(r.stdout.strip()) if r.stdout.strip() else None
+            if desk and desk.is_dir() and (made == "" or (desk / "Code Tutor.lnk").exists()):
+                links.append(str(desk / "Code Tutor.lnk"))
         except Exception:
             pass
-    if not links:
-        return
-    env = {**os.environ, "CT_LNKS": "|".join(links), "CT_PYW": str(pyw), "CT_BASE": str(BASE)}
+    env = {**os.environ, "CT_LNKS": "|".join(links), "CT_PYW": pyw, "CT_LAUNCH": str(BASE / "launch.pyw"), "CT_BASE": str(BASE)}
     try:
         subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", SHORTCUT_PS], env=env,
                        capture_output=True, timeout=30, creationflags=NO_WINDOW)
         flag.parent.mkdir(exist_ok=True)
-        flag.write_text("1", encoding="utf-8")
+        flag.write_text("2", encoding="utf-8")
     except Exception:
         pass
 
@@ -130,22 +169,47 @@ def setup():
     make_shortcuts()
 
 
+def start_app(wait=6.0):
+    """앱을 콘솔 없는 파이썬으로 띄운다. wait초 안에 오류로 꺼지면 오류를 메시지 상자로. 반환: 종료 코드 또는 None(켜져 있음)"""
+    exe, extra = gui_python()
+    ERR.parent.mkdir(exist_ok=True)
+    env = {**os.environ, **extra}
+    env.pop("CODETUTOR_QUIET", None)
+    with open(ERR, "w", encoding="utf-8") as err:
+        p = subprocess.Popen([exe, str(BASE / "app.py")], cwd=str(BASE), env=env, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=err, creationflags=NEW_GROUP | NO_WINDOW)
+    t0 = time.time()
+    while time.time() - t0 < wait:
+        code = p.poll()
+        if code is not None:
+            if code:
+                try:
+                    tail = "\n".join(ERR.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-8:])
+                except OSError:
+                    tail = ""
+                message(f"Code Tutor가 켜지자마자 꺼졌습니다 (종료 코드 {code}).\n\n{tail}\n\n"
+                        "run.bat을 더블클릭하거나 '.venv\\Scripts\\python app.py'로 실행해 오류를 확인하세요.")
+            return code
+        time.sleep(0.25)
+    return None
+
+
+def spawn():
+    """run.bat용: 이 실행기를 창 없이 다시 띄우고 바로 끝낸다 (앱이 켜지는지 지켜보는 동안 run.bat 창이 남지 않게)"""
+    subprocess.Popen([sys.executable, str(BASE / "launch.pyw")], cwd=str(BASE), stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NEW_GROUP | NO_WINDOW)
+
+
 def main():
     os.chdir(BASE)
     if "--setup" in sys.argv[1:]:
         return setup()
+    if "--spawn" in sys.argv[1:]:
+        return spawn()
     err = ensure_packages()
     if err:
         message(err + "\n\n이미 깔린 패키지로 켜 봅니다. 안 켜지면 run.bat을 더블클릭해 메시지를 확인하세요.")
-    sys.path.insert(0, str(BASE))
-    sys.argv = [str(BASE / "app.py")]
-    try:
-        runpy.run_path(str(BASE / "app.py"), run_name="__main__")
-    except SystemExit:
-        raise
-    except BaseException as e:  # noqa: BLE001  (창이 없으니 오류를 메시지 상자로)
-        message(f"Code Tutor를 켜지 못했습니다:\n{type(e).__name__}: {e}\n\nrun.bat을 더블클릭하거나 '.venv\\Scripts\\python app.py'로 실행해 오류를 확인하세요.")
-        raise
+    start_app()
 
 
 if __name__ == "__main__":

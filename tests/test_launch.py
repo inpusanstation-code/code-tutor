@@ -38,12 +38,26 @@ class LaunchTest(unittest.TestCase):
         self.assertIn("keyring", pk)
         self.assertNotIn("-q", pk)
 
+    def test_gui_python(self):
+        """원래 파이썬의 pythonw.exe(콘솔 없음) + __PYVENV_LAUNCHER__ — 가상환경의 pythonw.exe(대리 실행 파일)는 쓰지 않음"""
+        home, venv = self.tmp / "Python312", self.tmp / ".venv"
+        home.mkdir()
+        (home / "pythonw.exe").write_text("")
+        venv.mkdir()
+        (venv / "pyvenv.cfg").write_text(f"home = {home}\nversion = 3.12.10\n")
+        exe, env = launch.gui_python(venv, nt=True)
+        self.assertEqual(exe, str(home / "pythonw.exe"))
+        self.assertEqual(env, {"__PYVENV_LAUNCHER__": str(venv / "Scripts" / "pythonw.exe")})
+        (home / "pythonw.exe").unlink()                               # 원래 파이썬을 못 찾으면 가상환경 것으로
+        self.assertEqual(launch.gui_python(venv, nt=True), (str(venv / "Scripts" / "pythonw.exe"), {}))
+
     @unittest.skipIf(os.name == "nt", "가짜 uv는 sh 스크립트")
     def test_install_only_when_changed(self):
         launch.packages = lambda: ["pywebview", "keyring"]
         self.fake_uv()
         self.assertEqual(launch.ensure_packages(), "")
-        self.assertIn("pip install -q --python", self.calls.read_text())
+        self.assertIn("pip install -q", self.calls.read_text())
+        self.assertIn("pywebview keyring", self.calls.read_text())
         self.assertEqual(launch.STAMP.read_text(), launch.stamp(["keyring", "pywebview"]))
         self.calls.unlink()
         self.assertEqual(launch.ensure_packages(), "")              # 같으면 설치 안 함

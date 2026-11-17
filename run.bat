@@ -22,7 +22,9 @@ if errorlevel 1 exit /b 1
 rem 설치가 끝났음을 기록하고 바로가기 'Code Tutor'를 만든다 - 다음부터는 그 바로가기로 켜면 터미널 창이 뜨지 않는다
 ".venv\Scripts\python.exe" launch.pyw --setup >nul 2>nul
 :start_app
-start "" ".venv\Scripts\pythonw.exe" app.py
+rem 콘솔 없는 원래 파이썬 pythonw로 켠다 - launch.pyw 참고. 가상환경의 pythonw.exe는 대리 실행 파일이라 콘솔이 붙을 수 있다
+".venv\Scripts\python.exe" launch.pyw --spawn
+if errorlevel 1 start "" ".venv\Scripts\pythonw.exe" app.py
 rem 이 창이 run.bat 하나를 돌리려고 열린 것이면 - 더블클릭, 예전 앱이 업데이트 뒤 연 cmd /K - 창까지 닫는다.
 rem 직접 연 cmd 창에서 run.bat을 친 경우는 그 창을 닫지 않는다.
 setlocal EnableDelayedExpansion

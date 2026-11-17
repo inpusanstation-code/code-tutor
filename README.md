@@ -48,6 +48,8 @@ Expand-Archive code_tutor.zip -DestinationPath . -Force
 
 - 설치가 끝나면 **바로가기 `Code Tutor`**가 앱 폴더와 바탕화면에 생깁니다 — **다음부터는 이 바로가기로 켜면 터미널 창이 뜨지 않습니다**
   - 업데이트로 새 패키지가 생기면 바로가기로 켤 때 창 없이 설치합니다 (실패하면 메시지 상자로 알려 줌, 기록은 `data\launch.log`)
+  - 앱은 원래 설치된 파이썬의 `pythonw.exe`(콘솔 없음)로 켭니다. 켜지자마자 오류로 꺼지면 메시지 상자로 알려 줍니다 (오류 기록 `data\app_err.log`)
+  - `run.bat`으로 켜도 같은 방법으로 앱을 띄우고 창은 바로 닫힙니다
   - 바탕화면 바로가기는 처음 한 번만 만듭니다 (지워도 다시 만들지 않음). 앱 폴더의 바로가기는 없으면 `run.bat`이 다시 만듭니다
   - 오류를 봐야 할 때는 지금처럼 `run.bat` 또는 아래 `.venv\Scripts\python app.py`
 

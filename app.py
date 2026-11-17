@@ -40,6 +40,7 @@ import explain_measure as exmeasure
 import explain_prompt
 import explain_schema
 
+os.environ.pop("__PYVENV_LAUNCHER__", None)   # launch.pyw가 가상환경을 알려 준 표시 — 학생 코드를 다른 파이썬으로 돌릴 때 그 파이썬이 이 가상환경으로 착각하지 않게 지움
 BASE = Path(__file__).resolve().parent
 DATA = BASE / "data"
 DATA.mkdir(exist_ok=True)
@@ -1964,10 +1965,11 @@ class Api:
         터미널 창 없이 실행 — 'start run.bat'은 배치 파일을 cmd /K로 열어 창이 남았다. 창이 없으니 run.bat은
         CODETUTOR_QUIET이면 pause(보이지 않는 채로 멈춤)를 건너뛰고, 출력은 data/restart.log에"""
         try:
-            pyw = Path(sys.executable).with_name("pythonw.exe")
-            if os.name == "nt" and pyw.is_file() and (BASE / "launch.pyw").is_file():   # 실행기: 바뀐 패키지만 설치하고 켬, cmd를 거치지 않음
-                subprocess.Popen([str(pyw), str(BASE / "launch.pyw")], cwd=str(BASE), stdin=subprocess.DEVNULL,
-                                 creationflags=0x08000000 | 0x00000200)
+            py = BASE / ".venv" / "Scripts" / "python.exe"
+            if os.name == "nt" and py.is_file() and (BASE / "launch.pyw").is_file():   # 실행기: 바뀐 패키지만 설치하고 콘솔 없는 원래 파이썬으로 켬
+                subprocess.Popen([str(py), str(BASE / "launch.pyw")], cwd=str(BASE), stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 creationflags=0x08000000 | 0x00000200)              # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
             elif os.name == "nt":
                 with open(DATA / "restart.log", "w", encoding="utf-8") as log:
                     subprocess.Popen(["cmd", "/c", str(BASE / "run.bat")], cwd=str(BASE),
