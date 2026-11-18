@@ -2292,47 +2292,90 @@ class Core:
         m.src = {"file": str(f) if f else "", "line": 1, "end": None, "doc": "", "note": note, "binary": True}
         return [{"note": note, "kind": "none"}]
 
+    SEARCH_DEPTH = 6          # 하위 모듈 → 클래스 → 메서드 → 중첩 클래스 … 몇 단계까지
+    SEARCH_SECONDS = 5.0      # 한 번에 찾는 시간 (넘으면 일부만 — 읽은 하위 목록은 기억해 두므로 다시 찾으면 더 깊이)
+    SEARCH_MAX_HITS = 600
+
+    def _search_kids(self, m, priv, rex, inh, cache):
+        """검색용 자식 Member 목록 (기억해 둠) — 클래스는 멤버, 모듈은 하위 모듈 + 멤버 (import가 안 되면 소스 파일에서)"""
+        k = (m.id, priv, rex, inh)
+        if k in cache:
+            return cache[k]
+        out = []
+        try:
+            if m.kind in ("class", "exception") and inspect.isclass(m.obj):
+                out = class_members(m.obj, priv, inh, parent=m)
+            elif m.kind == "module":
+                try:
+                    mod = m.obj if inspect.ismodule(m.obj) else importlib.import_module(m.qualname)
+                    mem, _ = module_members(mod, priv, rex)
+                    out = list_submodules(mod, priv) + sorted(mem, key=lambda x: (GROUP_ORDER.index(x.kind), x.external, x.name.lower()))
+                except BaseException as e:  # noqa: BLE001
+                    if isinstance(e, KeyboardInterrupt):
+                        raise
+                    f, binary = find_module_file(m.qualname)
+                    out = static_members(f, m.qualname, priv)[0] if f and not binary else []
+        except Exception:
+            out = []
+        cache[k] = [self._register(x) if not x.id else x for x in out]
+        return cache[k]
+
     def search(self, query, opts=None):
-        """구조 탭 거르기: 클래스·예외 안쪽 멤버(중첩 클래스는 한 단계 더)까지 이름으로 찾기.
-        반환: {상위 항목 id: [일치하는 자식 노드(중첩 일치는 'hits'에)]}"""
+        """구조 탭 거르기: 하위 모듈·클래스 안쪽까지(SEARCH_DEPTH단계) 이름으로 찾기 — 얕은 곳부터(너비 우선), SEARCH_SECONDS초까지.
+        반환: {맨 위 항목 id: [일치하거나 일치하는 것을 품은 자식 노드(그 아래는 'hits')]}, 다 못 찾았으면 '__partial': True"""
         q = (query or "").strip().lower()
         if not q or self._cur is None:
             return {}
-        priv, _, inh = self._opts(opts)
-        key = (priv, inh)
+        priv, rex, inh = self._opts(opts)
         cache = getattr(self, "_kid_cache", None)
         if cache is None or cache.get("_cur") is not self._cur:
             cache = self._kid_cache = {"_cur": self._cur}
-
-        def kids_of(m):
-            k = (m.id, key)
-            if k not in cache:
-                try:
-                    cache[k] = [self._register(x) for x in class_members(m.obj, priv, inh, parent=m)]
-                except Exception:
-                    cache[k] = []
-            return cache[k]
-
-        def walk(m, depth):
-            out = []
-            for c in kids_of(m):
-                sub = walk(c, depth + 1) if depth < 2 and c.kind in ("class", "exception") and inspect.isclass(c.obj) else []
-                if q in c.name.lower() or sub:
-                    n = self._node(c)
-                    if sub:
-                        n["hits"] = sub
-                    out.append(n)
-                if len(out) >= 300:
-                    break
-            return out
-
-        res = {}
+        roots = [m for m in list(self._cur.submodules) + list(self._cur.members)
+                 if m.id in self._reg and ((m.kind in ("class", "exception") and inspect.isclass(m.obj)) or m.kind == "module")]
+        parent, seen, hits = {}, set(), []
+        queue = collections.deque((m, 1) for m in roots)
+        t0, partial = time.time(), False
         with quiet():
-            for m in self._cur.members:
-                if m.kind in ("class", "exception") and inspect.isclass(m.obj) and m.id in self._reg:
-                    h = walk(m, 1)
-                    if h:
-                        res[m.id] = h
+            while queue:
+                if time.time() - t0 > self.SEARCH_SECONDS or len(hits) >= self.SEARCH_MAX_HITS:
+                    partial = True
+                    break
+                m, depth = queue.popleft()
+                key = id(m.obj) if m.obj is not None and m.kind != "module" else m.qualname
+                if key in seen:                       # 여러 곳에 다시 내보낸 같은 클래스·모듈, 서로 참조하는 클래스는 한 번만
+                    continue
+                seen.add(key)
+                for c in self._search_kids(m, priv, rex, inh, cache):
+                    parent[c.id] = m
+                    if q in c.name.lower():
+                        hits.append(c)
+                    if depth < self.SEARCH_DEPTH and ((c.kind in ("class", "exception") and inspect.isclass(c.obj)) or c.kind == "module"):
+                        queue.append((c, depth + 1))
+        root_ids = {m.id for m in roots}
+        res, nodes = {}, {}
+
+        def node_of(m):
+            if m.id not in nodes:
+                nodes[m.id] = self._node(m)
+            return nodes[m.id]
+        for c in hits:                                # 맨 위 항목까지 거슬러 올라가며 이어 붙이기
+            chain, cur = [c], parent.get(c.id)
+            while cur is not None and cur.id not in root_ids:
+                chain.append(cur)
+                cur = parent.get(cur.id)
+            if cur is None:
+                continue
+            kids = res.setdefault(cur.id, [])
+            for m in reversed(chain):
+                n = node_of(m)
+                if not any(x is n for x in kids):
+                    kids.append(n)
+                kids = n.setdefault("hits", []) if m is not c else kids
+        for n in nodes.values():                      # 일치한 것 자체가 품은 것이 없으면 hits 빈 목록 지움
+            if not n.get("hits"):
+                n.pop("hits", None)
+        if partial:
+            res["__partial"] = True
         return res
 
     # ── 상세 ─────────────────────────────────────────────────────
@@ -5045,12 +5088,17 @@ function renderTree() {
   clearTimeout(treeTimer);
   if (!f) return;
   const seq = ++treeSeq;
-  $("#tree").insertAdjacentHTML("beforeend", `<div class="hint tsearching" style="padding:8px 12px">클래스 안쪽 멤버도 찾는 중…</div>`);
+  $("#tree").insertAdjacentHTML("beforeend", `<div class="hint tsearching" style="padding:8px 12px">하위 모듈·클래스 안쪽까지 찾는 중…</div>`);
   treeTimer = setTimeout(async () => {
-    let hits = {};
-    try { hits = await call("search", f, S.opts) || {}; } catch (e) { hits = {}; }
-    if (seq !== treeSeq || $("#tfilter").value.trim().toLowerCase() !== f) return;
-    drawTree(f, hits);
+    for (let round = 0; round < 6; round++) {     // 큰 패키지: 한 번에 5초씩 — 읽은 목록은 엔진이 기억하므로 다시 부르면 더 깊이
+      let hits = {};
+      try { hits = await call("search", f, S.opts) || {}; } catch (e) { hits = {}; }
+      if (seq !== treeSeq || $("#tfilter").value.trim().toLowerCase() !== f) return;
+      const more = !!hits.__partial; delete hits.__partial;
+      drawTree(f, hits);
+      if (!more) return;
+      $("#tree").insertAdjacentHTML(round < 5 ? "afterbegin" : "beforeend", `<div class="hint tsearching" style="padding:6px 12px">${round < 5 ? "더 깊이 찾는 중… (패키지가 커서 나눠서 찾습니다)" : "패키지가 너무 커서 일부만 찾았습니다 — 점 경로(예: 모듈.클래스.)로 범위를 좁혀 보세요"}</div>`);
+    }
   }, 180);
 }
 /* 점으로 따라가며 거르기: 'keras.' → keras 펼쳐 하위 전부, 'keras.layers.De' → keras › layers 안에서 'de'가 든 멤버.

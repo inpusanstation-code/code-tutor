@@ -202,6 +202,43 @@ class DocFieldsTest(unittest.TestCase):
         self.assertEqual(b[0], {"t": "dl", "term": "Term", "desc": "a long sentence that wraps onto a second line."})
 
 
+class DeepSearchTest(unittest.TestCase):
+    """구조 탭 거르기: 패키지 → 하위 패키지 → 모듈 → 클래스 → 중첩 클래스 → 메서드까지, import 안 되는 모듈은 소스로, 서로 참조해도 끝남"""
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        pkg = self.tmp / "fakedeep"
+        (pkg / "sub").mkdir(parents=True)
+        (pkg / "__init__.py").write_text("", encoding="utf-8")
+        (pkg / "sub" / "__init__.py").write_text("", encoding="utf-8")
+        (pkg / "sub" / "robot.py").write_text(
+            "class Robot:\n    class Arm:\n        def get_control_state(self):\n            pass\n    def move_home(self):\n        pass\n"
+            "Robot.Self = Robot\n", encoding="utf-8")
+        (pkg / "broken.py").write_text("import 없는_모듈_xyz\ndef get_control_data():\n    pass\n", encoding="utf-8")
+        sys.path.insert(0, str(self.tmp))
+
+    def tearDown(self):
+        sys.path.remove(str(self.tmp))
+        for k in [k for k in sys.modules if k.startswith("fakedeep")]:
+            sys.modules.pop(k)
+
+    def test_deep(self):
+        c = modviz.Core()
+        c.load("fakedeep")
+        r = c.search("get_control")
+        self.assertNotIn("__partial", r)
+        flat = []
+
+        def walk(ns, path):
+            for n in ns:
+                flat.append(path + [n["name"]])
+                walk(n.get("hits") or [], path + [n["name"]])
+        for v in r.values():
+            walk(v, [])
+        self.assertIn(["robot", "Robot", "Arm", "get_control_state"], flat)     # sub › robot › Robot › Arm › 메서드
+        self.assertIn(["get_control_data"], flat)                               # import 안 되는 broken.py → 소스에서
+        self.assertFalse(any("move_home" in p for p in flat))
+
+
 class EnvHasTest(unittest.TestCase):
     def test_env_has(self):
         import app
