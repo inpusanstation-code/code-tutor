@@ -2,6 +2,8 @@
 import ast
 import base64
 import collections
+import functools
+import inspect
 import difflib
 import hashlib
 import json
@@ -1840,6 +1842,7 @@ class Api:
         self._mv_win, self._mv_app = w, mv
 
         def closed():
+            crashguard.crumb("ModViz 창: 닫힘")
             if self._mv_win is w:
                 self._mv_win = self._mv_app = None
             try:
@@ -3785,8 +3788,24 @@ class Api:
         return True
 
 
+def _crumb_api(cls):
+    """화면이 부르는 Api 메서드마다 이름만 마지막 동작에 남김 (인자 값은 안 남김 — 코드·키가 파일에 안 들어가게)"""
+    for name, fn in list(vars(cls).items()):
+        if name.startswith("_") or not inspect.isfunction(fn):
+            continue
+
+        def make(fn, name):
+            @functools.wraps(fn)
+            def w(self, *a, **k):
+                crashguard.crumb(name)
+                return fn(self, *a, **k)
+            return w
+        setattr(cls, name, make(fn, name))
+
+
 def main():
-    crashguard.setup(DATA)                      # 갑자기 꺼질 때 기록 (data/crash.log) — 다음 실행 때 화면이 알림
+    crashguard.setup(DATA)
+    _crumb_api(Api)                      # 갑자기 꺼질 때 기록 (data/crash.log) — 다음 실행 때 화면이 알림
     modviz.require_webview2("Code Tutor")
     init_db()
     crashguard.install_dotnet()                 # WinForms·WebView2 예외로 프로세스가 통째로 꺼지지 않게 (창 만들기 전에)
@@ -3795,10 +3814,11 @@ def main():
                                 js_api=api, width=1580, height=950, min_size=(1100, 700),
                                 text_select=True)  # 기본값 False면 코드 드래그 선택이 막힘
     api._window = win
-    win.events.loaded += lambda: crashguard.watch_webview(win)       # 화면 프로세스가 죽으면 기록·다시 불러오기
+    win.events.loaded += lambda: (crashguard.crumb("창: 화면 다 불러옴"), crashguard.watch_webview(win))   # 화면 프로세스가 죽으면 기록·다시 불러오기
+    win.events.closing += lambda: crashguard.crumb("창: 닫는 중")
     win.events.closed += api.monitor_stop
     win.events.closed += api.shutdown
-    win.events.closed += lambda: setattr(api, "_window", None)       # 닫힌 창에 화면 호출(evaluate_js)을 보내지 않게
+    win.events.closed += lambda: (crashguard.crumb("창: 닫힘"), setattr(api, "_window", None))   # 닫힌 창에 화면 호출(evaluate_js)을 보내지 않게
     threading.Thread(target=api._update_loop, daemon=True).start()     # GitHub 새 버전 확인 (설정 update_auto·update_interval)
     webview.start()
     crashguard.mark_clean()

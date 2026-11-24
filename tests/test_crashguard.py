@@ -79,6 +79,35 @@ class CrashGuardTest(unittest.TestCase):
         self.assertIn("처리 안 된 예외로 종료", (self.data / "crash.log").read_text(encoding="utf-8"))
         self.assertIn("PREV True", run(self.data, "pass\n").stdout)
 
+    def test_crumbs_in_next_run(self):
+        run(self.data, """
+            crashguard.crumb("ask"); crashguard.crumb("open_modviz")
+            time.sleep(1.6)                                   # 1초마다 파일로
+            import os; os._exit(1)
+        """)
+        self.assertIn("open_modviz", (self.data / "last_actions.log").read_text(encoding="utf-8"))
+        r = run(self.data, """
+            pass
+        """)
+        self.assertIn("PREV True", r.stdout)
+        out = subprocess.run([sys.executable, "-c", textwrap.dedent(f"""
+            import sys; sys.path.insert(0, {str(ROOT)!r})
+            import crashguard
+        """)], capture_output=True, text=True)
+        self.assertTrue((self.data / "last_actions.prev.log").exists())          # 지난 실행의 마지막 동작은 따로 보관
+
+    def test_crumb_api_keeps_signature(self):
+        sys.path.insert(0, str(ROOT))
+        import inspect
+        import types
+        import app
+        C = type("FakeApi", (), {"ask": lambda self, qid, doc_id, question="": (qid, question), "_hidden": lambda self: 1,
+                                 "st": staticmethod(lambda x: x)})
+        app._crumb_api(C)
+        self.assertEqual(list(inspect.signature(C.ask).parameters), ["self", "qid", "doc_id", "question"])
+        self.assertEqual(C().ask("q", "d", question="x"), ("q", "x"))
+        self.assertIsInstance(vars(C)["st"], staticmethod)                      # staticmethod·비공개는 그대로
+
     def test_log_trim(self):
         (self.data / "crash.log").write_bytes(b"x" * (600 * 1024))
         run(self.data, "crashguard.mark_clean()\n")

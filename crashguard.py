@@ -19,6 +19,8 @@ from pathlib import Path
 
 MAX_LOG = 512 * 1024            # crash.log가 이보다 커지면 뒷부분 절반만 남김
 _state = {"file": None, "dir": None, "prev": None, "clean": False}
+_crumbs, _crumb_lock = [], threading.Lock()     # 마지막 동작 (화면 → 백엔드 요청 이름 등) — data/last_actions.log에 1초마다
+CRUMBS = 60
 HEADER = "==== 시작 "
 
 
@@ -35,6 +37,42 @@ def log(msg):
         f.flush()
     except Exception:
         pass
+
+
+def crumb(what):
+    """마지막 동작 한 줄 (인자 값은 넣지 않는다 — 코드·키가 파일에 남지 않게)"""
+    with _crumb_lock:
+        _crumbs.append(f"{time.strftime('%H:%M:%S')} {what}")
+        del _crumbs[:-CRUMBS]
+        _state["crumb_dirty"] = True
+
+
+def _crumb_writer():
+    while True:
+        time.sleep(1)
+        if not _state.get("crumb_dirty") or _state["dir"] is None:
+            continue
+        with _crumb_lock:
+            text, _state["crumb_dirty"] = "\n".join(_crumbs) + "\n", False
+        try:
+            tmp = _state["dir"] / "last_actions.tmp"
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, _state["dir"] / "last_actions.log")
+        except OSError:
+            pass
+
+
+def _real_exe():
+    """실제로 돌고 있는 실행 파일 (sys.executable은 __PYVENV_LAUNCHER__면 가상환경 경로로 보임)"""
+    if os.name != "nt":
+        return sys.executable
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(1024)
+        ctypes.windll.kernel32.GetModuleFileNameW(None, buf, 1024)
+        return buf.value
+    except Exception:
+        return "?"
 
 
 def _pid_alive(pid):
@@ -77,7 +115,7 @@ def setup(data_dir, app="Code Tutor"):
             last = text.rsplit(HEADER, 1)[-1] if HEADER in text else text
             err = _tail(d / "app_err.log", 3000)
             _state["prev"] = {"start": prev.get("start", ""), "log": (HEADER + last)[-6000:] if last else "",
-                              "stderr": err.strip()[-3000:]}
+                              "stderr": err.strip()[-3000:], "actions": _tail(d / "last_actions.log", 4000).strip()}
     except Exception:
         pass
     try:                                                                       # 크면 뒷부분만
@@ -91,8 +129,15 @@ def setup(data_dir, app="Code Tutor"):
     except OSError:
         return
     _state["file"] = f
-    f.write(f"\n{HEADER}{_now()} pid={os.getpid()} python={sys.version.split()[0]} exe={sys.executable}\n")
+    f.write(f"\n{HEADER}{_now()} pid={os.getpid()} python={sys.version.split()[0]} exe={sys.executable}\n"
+            f"  실제 실행 파일={_real_exe()} 켠 방법={os.environ.get('CODETUTOR_LAUNCHED_BY') or '직접(run.bat의 pythonw 또는 가상환경 대리 실행 파일)'}"
+            f" 부모 pid={os.getppid() if hasattr(os, 'getppid') else '?'}\n")
     f.flush()
+    try:                                                                       # 지난 실행의 마지막 동작은 last_crash가 읽은 뒤 새로
+        (d / "last_actions.log").replace(d / "last_actions.prev.log")
+    except OSError:
+        pass
+    threading.Thread(target=_crumb_writer, name="crumbs", daemon=True).start()
     try:
         faulthandler.enable(file=f, all_threads=True)                          # 접근 위반 등 네이티브 충돌 때 모든 스레드 위치
     except Exception:
@@ -170,6 +215,7 @@ def install_dotnet():
     def on_ui(sender, args):
         log(f".NET UI 스레드 예외 (잡음 — 앱은 계속): {args.Exception}")
     Application.ThreadException += ThreadExceptionEventHandler(on_ui)
+    log(".NET 예외 처리기 걸림 (WinForms UI 스레드 예외는 잡아서 기록)")
 
     def on_any(sender, args):
         log(f".NET 처리 안 된 예외 (종료 중={args.IsTerminating}): {args.ExceptionObject}")
@@ -205,6 +251,7 @@ def watch_webview(window):
                         log(f"다시 불러오기 실패: {e}")
             core.ProcessFailed += failed
             window._cg_watch = failed
+            log("WebView2 감시 걸림")
         form.Invoke(Action(attach))
     except Exception as e:  # noqa: BLE001
         log(f"WebView2 감시를 걸지 못함: {e}")

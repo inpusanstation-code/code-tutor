@@ -173,7 +173,7 @@ def start_app(wait=6.0):
     """앱을 콘솔 없는 파이썬으로 띄운다. wait초 안에 오류로 꺼지면 오류를 메시지 상자로. 반환: 종료 코드 또는 None(켜져 있음)"""
     exe, extra = gui_python()
     ERR.parent.mkdir(exist_ok=True)
-    env = {**os.environ, **extra}
+    env = {**os.environ, **extra, "CODETUTOR_LAUNCHED_BY": "launch.pyw (원래 파이썬 pythonw)" if extra else "launch.pyw (가상환경 pythonw)"}
     env.pop("CODETUTOR_QUIET", None)
     try:                                                            # 이어 쓰되 커지면 뒷부분만 (꺼진 이유가 다음 실행에 지워지지 않게)
         if ERR.exists() and ERR.stat().st_size > 256 * 1024:
