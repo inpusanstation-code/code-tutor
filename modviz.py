@@ -2042,6 +2042,76 @@ def doc_return_type(fn):
     return None
 
 
+def resolve_typevar(tv, owner):
+    """제네릭 타입 변수 T → owner 클래스가 상속할 때 정한 실제 타입 (class C(Mixin[ModbusPDU]) → ModbusPDU), 모르면 None"""
+    import typing
+    if not isinstance(owner, type):
+        return None
+    for c in owner.__mro__:
+        for base in getattr(c, "__orig_bases__", ()) or ():
+            origin, args = typing.get_origin(base), typing.get_args(base)
+            params = getattr(origin, "__parameters__", ()) or ()
+            if tv in params and len(args) == len(params):
+                got = args[params.index(tv)]
+                return resolve_typevar(got, owner) if isinstance(got, typing.TypeVar) and got is not tv else got
+    return None
+
+
+class InstAttr:
+    """클래스 속성이 아니라 메서드 안에서 self.이름 = … 으로 만드는 인스턴스 속성 (lookup에서 pydantic 필드처럼 보여 줌)"""
+    def __init__(self, cls, name, method, value, ann, file, line, fn):
+        self.cls, self.name, self.method, self.value, self.annotation, self.fn = cls, name, method, value, ann or "표기 없음", fn
+        self.description = f"{cls.__qualname__}.{method}()에서 만드는 인스턴스 속성 — self.{name} = {value}"
+        self.note = "인스턴스 속성"
+        self.loc = {"file": file, "line": line} if file else None
+
+    def __repr__(self):
+        return f"self.{self.name} = {self.value}"
+
+
+_INST_CACHE = {}
+
+
+def instance_attr(cls, name):
+    """cls(와 부모 클래스)의 메서드 소스에서 self.name = … 를 찾는다 (__init__ 먼저) → InstAttr | None"""
+    key = (cls, name)
+    if key in _INST_CACHE:
+        return _INST_CACHE[key]
+    found = None
+    for c in getattr(cls, "__mro__", ())[:-1]:
+        if c.__module__ == "builtins":
+            continue
+        fns = [(k, v) for k, v in vars(c).items() if inspect.isfunction(unwrapped(v))]
+        fns.sort(key=lambda kv: kv[0] != "__init__")
+        for mname, fn in fns:
+            fn = unwrapped(fn)
+            try:
+                lines, start = inspect.getsourcelines(fn)
+                tree = ast.parse(textwrap.dedent("".join(lines)))
+            except Exception:
+                continue
+            for n in ast.walk(tree):
+                tg = n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, (ast.AnnAssign, ast.AugAssign)) else []
+                for t in tg:
+                    if isinstance(t, ast.Attribute) and t.attr == name and isinstance(t.value, ast.Name) and t.value.id == "self":
+                        ann = ast.unparse(n.annotation) if isinstance(n, ast.AnnAssign) and hasattr(ast, "unparse") else ""
+                        val = ast.unparse(n.value)[:120] if getattr(n, "value", None) is not None and hasattr(ast, "unparse") else "…"
+                        try:
+                            f = inspect.getsourcefile(fn)
+                        except Exception:
+                            f = None
+                        found = InstAttr(c, name, mname, val, ann, f, start + n.lineno - 1, fn)
+                        break
+                if found:
+                    break
+            if found:
+                break
+        if found:
+            break
+    _INST_CACHE[key] = found
+    return found
+
+
 SELF_RE = re.compile(r"\s*(?:typing(?:_extensions)?\.)?Self\s*(?:\|\s*None\s*)?")
 
 
@@ -2057,10 +2127,10 @@ def return_type(fn, owner=None):
         if isinstance(oc, type):
             return oc
     q = f"{getattr(fn, '__module__', '') or ''}.{getattr(fn, '__qualname__', '')}"
-    owner = getattr(getattr(fn, "__objclass__", None), "__qualname__", None)
+    oname = getattr(getattr(fn, "__objclass__", None), "__qualname__", None)     # (owner 인자를 덮어쓰지 않게 다른 이름)
     cands = [q]
-    if owner:
-        cands.append(f"{getattr(fn.__objclass__, '__module__', '')}.{owner}.{fn.__name__}")
+    if oname:
+        cands.append(f"{getattr(fn.__objclass__, '__module__', '')}.{oname}.{fn.__name__}")
     for c in cands:
         for k, v in KNOWN_RETURNS.items():
             if c == k or c.endswith("." + k.split(".", 1)[-1]) and c.split(".")[0] in (k.split(".")[0], "_" + k.split(".")[0]):
@@ -2077,6 +2147,15 @@ def return_type(fn, owner=None):
             ann = inspect.signature(fn).return_annotation
         except Exception:
             ann = None
+    if isinstance(ann, str):                            # -> "T" 문자열 표기인데 그 이름이 타입 변수면
+        g = getattr(unwrapped(fn), "__globals__", None) or {}
+        tv = g.get(ann.strip())
+        if type(tv).__name__ == "TypeVar":
+            ann = tv
+    if type(ann).__name__ == "TypeVar":                 # -> T (제네릭): 메서드를 꺼낸 클래스가 정한 실제 타입으로
+        ann = resolve_typevar(ann, owner if isinstance(owner, type) else getattr(fn, "__objclass__", None))
+        if ann is None:
+            return doc_return_type(fn)
     if isinstance(ann, str):                            # -> "AIMessage" (from __future__ import annotations 등): 그 함수의 모듈에서 이름 풀기
         ann = _ann_from_str(ann, fn)
     if ann is None or ann is inspect.Signature.empty:
@@ -2581,6 +2660,16 @@ class Core:
             try:
                 obj = getattr(obj, name)
             except AttributeError:
+                ia = instance_attr(obj, name) if isinstance(obj, type) else None   # __init__ 등에서 self.bits = … 로 만드는 속성
+                if ia is not None:
+                    if k + 1 < len(rest) and ia.annotation != "표기 없음":        # .bits.count 처럼 이어지면 타입 표기로
+                        t = _ann_from_str(ia.annotation, ia.fn)
+                        if isinstance(t, type):
+                            obj = t
+                            continue
+                    field = (ia.cls, name, ia)
+                    obj = ia
+                    continue
                 # x = MobileNetV2(...) 처럼 대문자 이름이 사실 '객체를 만들어 돌려주는 함수'면 → 그 함수가 돌려주는 타입에서 찾기
                 rt = return_type(obj) if callable(obj) and not isinstance(obj, type) and not inspect.ismodule(obj) else None
                 if (rt is None or not hasattr(rt, name)) and k > 0 and not inspect.ismodule(obj):   # 타입을 모르는 값의 멤버 → 이름으로 추정
@@ -2613,7 +2702,7 @@ class Core:
         if field is not None and obj is field[2]:            # pydantic 필드: 설명(description)·타입 표기
             fd = getattr(field[2], "description", None) or ""
             fa = getattr(field[2], "annotation", None)
-            doc = (fd + "\n\n" if fd else "") + f"{field[0].__qualname__}의 필드 — 타입: {fa.__name__ if isinstance(fa, type) else str(fa).replace('typing.', '')}"
+            doc = (fd + "\n\n" if fd else "") + f"{field[0].__qualname__}의 {getattr(field[2], 'note', '필드')} — 타입: {fa.__name__ if isinstance(fa, type) else str(fa).replace('typing.', '')}"
         loc = None
         try:
             f = inspect.getsourcefile(target)
@@ -2622,6 +2711,8 @@ class Core:
                 loc = {"file": f, "line": line or 1}
         except Exception:
             pass
+        if field is not None and obj is field[2] and getattr(field[2], "loc", None):   # 인스턴스 속성: self.x = … 줄로
+            loc = field[2].loc
         defined_in = getattr(obj, "__module__", None) if kind not in ("module", "data") else None
         if loc is None:  # frozen 표준 모듈(os, posixpath, ntpath …): 표준 라이브러리 폴더의 .py에서 찾기
             src_mod = target.__name__ if inspect.ismodule(target) else (defined_in or modname)

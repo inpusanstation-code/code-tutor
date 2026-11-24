@@ -239,6 +239,34 @@ class DeepSearchTest(unittest.TestCase):
         self.assertFalse(any("move_home" in p for p in flat))
 
 
+class GenericInstTest(unittest.TestCase):
+    """제네릭 반환 타입(-> T, class Client(Mixin[PDU])) 풀기 + __init__의 self.bits = … 인스턴스 속성 (pymodbus 꼴)"""
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        (self.tmp / "fakegen.py").write_text(
+            "from __future__ import annotations\nfrom typing import Generic, TypeVar\nT = TypeVar('T')\n\n"
+            "class PDU:\n    def __init__(self, bits=None):\n        self.bits: list[bool] = bits or []\n    def isError(self):\n        return False\n\n"
+            "class Mixin(Generic[T]):\n    def read_inputs(self, address) -> T:\n        pass\n\n"
+            "class Client(Mixin[PDU]):\n    pass\n", encoding="utf-8")
+        sys.path.insert(0, str(self.tmp))
+
+    def tearDown(self):
+        sys.path.remove(str(self.tmp))
+        sys.modules.pop("fakegen", None)
+
+    def test_generic_and_instance_attr(self):
+        import fakegen
+        self.assertIs(modviz.return_type(fakegen.Client.read_inputs, fakegen.Client), fakegen.PDU)
+        c = modviz.Core()
+        d = c.lookup("fakegen.Client.read_inputs().bits")
+        self.assertEqual((d["member"], d["location"]["line"]), ("PDU.bits", 7))
+        self.assertIn("인스턴스 속성", d["doc"])
+        self.assertIn("list[bool]", d["doc"])
+        self.assertEqual(c.lookup("fakegen.Client.read_inputs().isError")["member"], "PDU.isError")
+        with self.assertRaises(ValueError):
+            c.lookup("fakegen.Client.read_inputs().없는것")
+
+
 class EnvHasTest(unittest.TestCase):
     def test_env_has(self):
         import app
