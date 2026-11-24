@@ -24,6 +24,7 @@ from pathlib import Path
 
 import webview
 
+import crashguard
 import keystore
 import ladder
 import office_read
@@ -1336,8 +1337,8 @@ class Api:
             a = ",".join(json.dumps(x, ensure_ascii=False) for x in args)
             try:
                 w.evaluate_js(f"window.{fn}&&window.{fn}({a})")
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001
+                crashguard.log(f"화면 호출 실패 {fn}: {type(e).__name__}: {e}")
 
     def _doc(self, doc_id):
         with db() as c:
@@ -1984,12 +1985,17 @@ class Api:
 
         def bye():
             try:
+                crashguard.mark_clean("업데이트 뒤 다시 시작")
                 self.monitor_stop()
                 self.shutdown()
             finally:
                 os._exit(0)
         threading.Timer(0.6, bye).start()
         return {"ok": True}
+
+    def crash_info(self):
+        """지난 실행이 갑자기 꺼졌으면 그때 기록 끝부분 {start, log, stderr} (한 번만), 아니면 None"""
+        return crashguard.last_crash()
 
     def shutdown(self):
         for b in list(self._probes.values()):
@@ -3780,17 +3786,22 @@ class Api:
 
 
 def main():
+    crashguard.setup(DATA)                      # 갑자기 꺼질 때 기록 (data/crash.log) — 다음 실행 때 화면이 알림
     modviz.require_webview2("Code Tutor")
     init_db()
+    crashguard.install_dotnet()                 # WinForms·WebView2 예외로 프로세스가 통째로 꺼지지 않게 (창 만들기 전에)
     api = Api()
     win = webview.create_window("Code Tutor — 코드·래더 학습 리뷰", str(BASE / "ui" / "index.html"),
                                 js_api=api, width=1580, height=950, min_size=(1100, 700),
                                 text_select=True)  # 기본값 False면 코드 드래그 선택이 막힘
     api._window = win
+    win.events.loaded += lambda: crashguard.watch_webview(win)       # 화면 프로세스가 죽으면 기록·다시 불러오기
     win.events.closed += api.monitor_stop
     win.events.closed += api.shutdown
+    win.events.closed += lambda: setattr(api, "_window", None)       # 닫힌 창에 화면 호출(evaluate_js)을 보내지 않게
     threading.Thread(target=api._update_loop, daemon=True).start()     # GitHub 새 버전 확인 (설정 update_auto·update_interval)
     webview.start()
+    crashguard.mark_clean()
 
 
 if __name__ == "__main__":

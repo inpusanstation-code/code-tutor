@@ -34,6 +34,7 @@
 | `explain_comment_prompt.py` | 📝 전체 주석 프롬프트(버전 따로): 해설 없이 바로, 난이도별로 줄마다 '왜'를 쓰는 주석 — 출력 `L줄번호: 주석`, 120줄씩 나눠 받음(`windows`, 앞 20줄 참고·전체 구성 `outline`), `parse`·`comment_lines`(빈 줄·주석 줄·여러 줄 문자열 안쪽 제외)로 거름. `Api.comment_all_start`→`onCmtAllProgress/Done/Error`, 화면은 미리보기 후 해설 작업본 주석 층(`explain_render` 검증)·이력에 넣는다. 이 주석은 `pos:'auto'` — `explain_edit._eol_plan`이 짧으면 줄 끝(오른쪽, 연속 줄은 칸 맞춤), 길거나 넣을 수 없는 줄이면 줄 위 (`render`의 `eol`, `strip`이 떼어 냄). 해설 청크 주석은 pos 없음 = 줄 위 |
 | `explain_fix_prompt.py` | AI 코드 개선 제안 프롬프트(버전 따로) — 결과는 줄 범위 수정 덩어리. 앱은 덩어리마다 diff·문법 검사·수정 전후 동작 비교(`complexity_probe.py`의 compare 모드, 같은 안전장치)를 붙이고, 화면에서 수락한 것만 작업본 이력에 넣는다 |
 | `updater.py` | 앱 업데이트 (Hearth 모바일의 🔔과 같은 생각): GitHub API로 main 최신 커밋 확인 → zip 설치면 그 커밋 zipball에서 바뀐 파일만 덮어쓰고 저장소에서 지운 파일은 지움(먼저 `data/update_backup/`에 백업, 최근 3번), git clone이면 `git pull --ff-only`. `data/`·`.venv/`·`.git/`은 안 건드림. 지금 버전은 `data/update.json`의 sha(zip) / HEAD(git). 비공개 저장소라 읽기 전용 토큰(`keystore.github_token`, 자격 증명 관리자). `Api._update_loop`(main()에서 시작 — 테스트의 `Api()`는 네트워크 안 씀)가 `update_interval`분마다 확인, `update_auto`면 받아 두고 `onUpdate` 알림 → 화면 🔔 → `app_restart`(run.bat으로 다시 띄우고 종료). 표준 라이브러리만 |
+| `crashguard.py` | 갑자기 꺼짐 진단·완화: `data/crash.log`에 네이티브 충돌(faulthandler, 모든 스레드)·처리 안 된 예외(메인·스레드)·.NET 예외를 기록, WinForms UI 스레드 예외는 `CatchException`으로 잡아 앱 유지(`install_dotnet` — 창 만들기 전, pywebview와 같은 pythonnet 런타임 순서), WebView2 렌더러가 죽으면 기록·`Reload`(`watch_webview`). `data/session.json`으로 지난 실행이 정상 종료(`mark_clean` — webview.start 끝·업데이트 재시작·atexit, 메인 예외는 제외)했는지 보고 아니면 `Api.crash_info`→화면이 알리고 기록 복사. 표준 라이브러리만 |
 | `work_store.py` | 해설 작업본 실행 취소 이력을 앱을 다시 켜도 쓰게 저장하는 형식(zlib 압축 JSON, 문서당 2MB·전체 50MB·30일). DB 표 `work_hist`(문서별 1행)에 기준 지문(파일 바이트 또는 앱 안 내용)과 함께 저장하고, 다시 열 때 지문이 다르면(앱 밖 수정) 폐기, 깨졌으면 무시. 설정 `work_history` |
 
 - 백엔드 → 화면 알림: `Api._js("함수명", 인자…)` → `window.함수명(...)` (예: `onChunk`, `onDone`, `onPlc`). `_js`는 줄에 넣고 전용 스레드(`_js_pump`)가 순서대로 보낸다 — 부른 스레드는 화면을 기다리지 않음(같은 답변의 밀린 onChunk는 합침). AI 스트리밍 중 창 전환에서 멈추던 원인이라 `evaluate_js`를 다른 스레드에서 직접 부르지 않는다. 화면은 onChunk를 모아 0.12초마다 그린다
@@ -54,7 +55,7 @@
 
 ## 검증 방법
 
-- AI 코드 해설: `python -m unittest tests.test_explain_schema tests.test_explain_ai tests.test_explain_eval tests.test_explain_measure tests.test_explain_edit tests.test_explain_fix tests.test_work_hist tests.test_trace_env tests.test_office tests.test_mv_pool tests.test_practice tests.test_updater tests.test_qa_title tests.test_comment_all tests.test_launch` (작업본 이력은 `node tests/exhist_test.js`도 함께 돈다) (임시 DB, 가짜 AI 서버 — 실제 키·설정 안 씀)
+- AI 코드 해설: `python -m unittest tests.test_explain_schema tests.test_explain_ai tests.test_explain_eval tests.test_explain_measure tests.test_explain_edit tests.test_explain_fix tests.test_work_hist tests.test_trace_env tests.test_office tests.test_mv_pool tests.test_practice tests.test_updater tests.test_qa_title tests.test_comment_all tests.test_launch tests.test_crashguard` (작업본 이력은 `node tests/exhist_test.js`도 함께 돈다) (임시 DB, 가짜 AI 서버 — 실제 키·설정 안 씀)
 - AI 코드 해설 품질(실제 AI 호출): `python eval_explain.py --delay 5` — 정답 샘플 `fixtures/explain_eval/`과의 일치율. 프롬프트를 고치면 전후를 비교
 
 - 문법: `python -c "import ast; ast.parse(open('app.py', encoding='utf-8').read())"`, JS는 `<script>` 본문을 뽑아 `node --check`

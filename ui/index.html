@@ -2083,6 +2083,11 @@ window.onUpdate=u=>{
   else if(u.available&&(!was||was.latest!==u.latest)) toast(`🔔 새 버전이 있습니다 — ${u.latest_msg||''}`,6000);
 };
 window.addEventListener('pywebviewready',()=>setTimeout(async()=>{try{UPD=await A.update_status();updDotShow()}catch(e){}},1500));
+// 지난 실행이 갑자기 꺼졌으면 알리고 원인 기록(data\\crash.log)을 복사할 수 있게 — 보내 주면 원인을 고칠 수 있다
+window.addEventListener('pywebviewready',()=>setTimeout(async()=>{let c=null; try{c=await A.crash_info()}catch(e){} if(!c) return;
+  const txt=`Code Tutor 비정상 종료 기록 (그 실행 시작: ${c.start||'?'})\n\n[crash.log]\n${c.log||'(기록 없음 — 충돌 순간을 잡지 못했습니다)'}\n\n[app_err.log]\n${c.stderr||'(없음)'}`;
+  if(confirm(`지난번에 Code Tutor가 갑자기 종료됐습니다 (그 실행 시작: ${c.start||'?'}).\n\n원인 기록을 클립보드에 복사할까요? 개발자에게 보내 주면 고칠 수 있습니다.\n(기록 파일: data\\crash.log)`)){
+    try{await navigator.clipboard.writeText(txt); toast('종료 기록을 복사했습니다',3000)}catch(e){toast('복사하지 못했습니다 — data\\crash.log 파일을 보내 주세요',4000)}}},2500));
 async function openCfg(){
   CFG=await A.get_config(); $$('#dlgCfg [name]').forEach(el=>el.value=CFG[el.name]??''); keyStatus();
   $('#mSel').dataset.mp=''; $('#mFind').value=''; MODELS=[]; fillModels();

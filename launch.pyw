@@ -175,7 +175,14 @@ def start_app(wait=6.0):
     ERR.parent.mkdir(exist_ok=True)
     env = {**os.environ, **extra}
     env.pop("CODETUTOR_QUIET", None)
-    with open(ERR, "w", encoding="utf-8") as err:
+    try:                                                            # 이어 쓰되 커지면 뒷부분만 (꺼진 이유가 다음 실행에 지워지지 않게)
+        if ERR.exists() and ERR.stat().st_size > 256 * 1024:
+            ERR.write_bytes(ERR.read_bytes()[-128 * 1024:])
+    except OSError:
+        pass
+    with open(ERR, "a", encoding="utf-8") as err:
+        err.write(f"\n==== {time.strftime('%Y-%m-%d %H:%M:%S')} 실행\n")
+        err.flush()
         p = subprocess.Popen([exe, str(BASE / "app.py")], cwd=str(BASE), env=env, stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=err, creationflags=NEW_GROUP | NO_WINDOW)
     t0 = time.time()
