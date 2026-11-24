@@ -1882,9 +1882,22 @@ $('#msgs').onclick=async e=>{
     toast(msg,3500);
   }
 };
+// 주석 포함·수정본 보기에서 고른 범위 → 원본 보기 줄 번호로 (보기의 줄 번호는 주석 줄만큼 밀려 있다. 그대로 보내면 AI가 엉뚱한 줄을 가리킴)
+function exAskToOrig(){
+  const W=S.wk, v=W&&W.view, cur=W&&W.hist.current; if(!v||!cur) return '';
+  const clean=t=>{if(!t) return t; const cl=new Set(v.commentLines||[]), tails=Object.values(v.eol||{}), shown=S.doc.content.split('\n');
+    const cmt=new Set([...cl].map(n=>shown[n-1]));                      // 주석 층이 넣은 줄 위 주석 줄의 글
+    return t.split('\n').filter(l=>!cmt.has(l)).map(l=>{for(const x of tails) if(x&&l.endsWith(x)) return l.slice(0,-x.length); return l}).join('\n')};
+  if(!S.focus){S.selText=clean(S.selText); return ''}
+  if(cur.code!==W.orig){S.focus=null; S.anchor=null; S.selText=clean(S.selText); return '수정본에서 고른 범위는 원본과 줄이 달라 범위는 빼고 고른 글만 보냅니다 — 원본 보기로 바꿨습니다'}
+  const m=v.map, toCode=s=>{for(let n=1;n<m.length;n++) if(m[n]>=s) return n; return m.length-1};   // 주석 줄이면 그 주석이 붙은 코드 줄
+  const a=toCode(S.focus[0]), b=Math.max(a,toCode(S.focus[1])), moved=a!==S.focus[0]||b!==S.focus[1];
+  S.focus=[a,b]; S.anchor=a; S.selText=clean(S.selText);
+  return moved?`주석 포함 보기의 줄 번호를 원본 줄 번호(L${a}${b!==a?'–'+b:''})로 맞추고 원본 보기로 바꿨습니다`:'';
+}
 async function send(){
   const q=$('#q').value.trim(); if(!q||!S.doc||S.pending) return;
-  if(S.wk&&S.wk.doc===S.doc.id&&S.wk.mode!=='orig'){await exView('orig'); toast('질문의 줄 번호가 맞도록 원본 보기로 바꿨습니다',2500)}
+  if(S.wk&&S.wk.doc===S.doc.id&&S.wk.mode!=='orig'){const fixed=exAskToOrig(); await exView('orig'); if(S.focus) markFocus(); toast(fixed||'질문의 줄 번호가 맞도록 원본 보기로 바꿨습니다',3000)}
   if(S.editing) await toggleEdit();
   const qid=(crypto.randomUUID?crypto.randomUUID():Date.now()+''+Math.random()).replace(/[^0-9a-z]/gi,'');
   if(!S.replyTo) S.sel=null;
