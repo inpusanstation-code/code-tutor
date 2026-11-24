@@ -2808,10 +2808,11 @@ class Api:
         return {"content": content, "annots": list(annots), "failed": failed, "done": done}
 
     # 질문/답변
-    def ask(self, qid, doc_id, question, level, parent_id=None, focus=None, plc=None, page=None, sel=None, hint=None, sim=None, mode=None):
-        """mode: None(일반 대화) | "explain"(해설 화면에서 한 질문 — 해설 답변 원칙을 덧붙임) | "trace_error"(실행 추적 오류 해설)"""
+    def ask(self, qid, doc_id, question, level, parent_id=None, focus=None, plc=None, page=None, sel=None, hint=None, sim=None, mode=None, code=None):
+        """mode: None(일반 대화) | "explain"(해설 화면에서 한 질문 — 해설 답변 원칙을 덧붙임) | "trace_error"(실행 추적 오류 해설)
+        code: 화면에 보이는 코드 — 주면 AI에 이 코드로 줄 번호를 매겨 보낸다 (해설 작업본 등으로 DB 내용과 다를 때 줄 번호가 어긋나지 않게)"""
         self._stops[qid] = False
-        threading.Thread(target=self._run_ask, args=(qid, doc_id, question, level, parent_id, focus, plc, page, sel, hint, sim, mode),
+        threading.Thread(target=self._run_ask, args=(qid, doc_id, question, level, parent_id, focus, plc, page, sel, hint, sim, mode, code),
                          daemon=True).start()
         return qid
 
@@ -2827,11 +2828,11 @@ class Api:
                 w["cancel"] = True
         return True
 
-    def _run_ask(self, qid, doc_id, question, level, parent_id, focus, plc, page=None, sel=None, hint=None, sim=None, mode=None):
+    def _run_ask(self, qid, doc_id, question, level, parent_id, focus, plc, page=None, sel=None, hint=None, sim=None, mode=None, code=None):
         asked_focus = focus             # 학생이 정한 범위 (아래에서 로컬 모델용으로 추정해 채우기 전) — 질문 기록 꼬리표용
         try:
             cfg = load_cfg()
-            d = self._doc(doc_id)
+            d = self._doc_code(doc_id, code if isinstance(code, str) else None)   # 화면에 보이는 코드로 (줄 번호가 화면과 같게)
             with db() as c:
                 rows = {r["id"]: dict(r) for r in c.execute("SELECT * FROM qa WHERE doc_id=?", (doc_id,))}
             cats = sorted({r["category"] for r in rows.values() if r["category"]})

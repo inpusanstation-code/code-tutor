@@ -1906,7 +1906,7 @@ async function send(){
   S.pending={id:qid,question:q,parent_id:S.replyTo,focus:S.focus,sel:selText,level:$('#level').value,answer:'',nref:0};
   $('#q').value=''; S.lastRef=null; $('#bStop').hidden=false; $('#bSend').disabled=true; renderChat(); renderCtx();
   const page=isPdf()&&$('#att').checked?((S.focus&&markerFor(S.focus[0])||{}).page||S.pdfPage):null;
-  await A.ask(qid,S.doc.id,q,S.pending.level,S.replyTo,S.focus,S.plcOn?S.plc:null,page,selText,hint,S.sim?S.sim.values():null,mode);
+  await A.ask(qid,S.doc.id,q,S.pending.level,S.replyTo,S.focus,S.plcOn?S.plc:null,page,selText,hint,S.sim?S.sim.values():null,mode,S.doc.content);   // 화면에 보이는 코드 그대로 — AI의 줄 번호가 화면과 같게
 }
 $('#bSend').onclick=send;
 $('#q').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
@@ -3442,9 +3442,12 @@ async function exWorkSaveGo(){
   let r=await A.explain_save(W.doc,r0.shown,false);
   if(r.conflict){if(!confirm(`원본 파일이 다른 곳(VS Code 등)에서 바뀌었습니다.\n덮어쓰면 그 변경이 사라집니다. 그래도 저장할까요?\n\n${r.path}`)) return; r=await A.explain_save(W.doc,r0.shown,true)}
   if(r.error){alert('저장하지 못했습니다\n'+r.error); return}
-  W.hist.markSaved(); exWorkBar(); refreshSaveBtn(); exOrigin();
-  W.base=await A.work_hist_base(W.doc); exPersistNow();   // 파일이 바뀌었으니 기준 지문도 새로
-  toast(r.where==='app'?'앱 안에 저장했습니다':`저장했습니다: ${r.path}`+(r.backup?`\n최초 원본을 백업했습니다: ${r.backup}`:''),4500);
+  // 저장한 내용(주석 포함)이 이제 원본 — 작업본을 끝내고 다시 읽음. 그대로 두면 '원본 보기'가 주석 넣기 전 코드를 보여 줘서
+  // 주석이 사라진 것처럼 보이고, 질문할 때 화면과 AI가 받는 코드의 줄 번호가 어긋났다
+  const d=await A.get_doc(W.doc); if(S.wk===W){S.wk=null; clearTimeout(PERSIST_T); A.work_hist_clear(W.doc)}
+  if(d&&S.doc&&S.doc.id===W.doc) S.doc.content=d.doc.content;
+  renderCode(); exRender(); refreshSaveBtn();
+  toast((r.where==='app'?'앱 안에 저장했습니다':`저장했습니다: ${r.path}`+(r.backup?`\n최초 원본을 백업했습니다: ${r.backup}`:''))+'\n저장한 내용(주석 포함)이 이제 원본입니다',5000);
 }
 // ── 최초 원본으로 복원 (.bak) — 확인 후 한 단계로 기록
 async function exRestore(){

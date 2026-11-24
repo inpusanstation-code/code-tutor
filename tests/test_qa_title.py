@@ -80,6 +80,17 @@ class QaTitleTest(unittest.TestCase):
         q3 = self.ask("답\nTITLE: 이어서\nCATEGORY: 파일", q="그럼 f는?", parent_id=q2["id"])     # 범위 없는 이어서 질문 → 앞 질문 범위
         self.assertEqual(q3["scope"]["where"], "load_cfg()")
 
+    def test_code_from_screen(self):
+        """화면 코드(code)를 주면 AI에 그 코드로 줄 번호를 매겨 보냄 — 저장한 작업본 등으로 DB 내용과 달라도 줄이 맞게"""
+        seen = []
+        app.stream_ai = lambda cfg, system, msgs: (seen.append(system), iter(["답\nCATEGORY: x"]))[1]
+        screen = "# 화면에만 있는 줄\n" + CODE
+        self.api._js = lambda *a: None
+        self.api._run_ask("qc", self.did, "질문", "초급", None, [6, 6], None, code=screen)
+        self.assertIn("   6|         for j in range(6):", seen[0])               # DB(CODE)라면 5번째 줄
+        q = next(x for x in self.api.get_doc(self.did)["qa"] if x["id"] == "qc")
+        self.assertEqual(q["scope"]["role"], "for 반복")
+
     def test_backfill_old_rows(self):
         with app.db() as c:
             c.execute("INSERT INTO qa(id,doc_id,parent_id,level,category,question,answer,focus,created) VALUES(?,?,?,?,?,?,?,?,?)",
