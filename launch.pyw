@@ -26,6 +26,19 @@ LOG = BASE / "data" / "launch.log"
 ERR = BASE / "data" / "app_err.log"              # 앱의 표준 오류 (창이 없으니 파일로)
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 NEW_GROUP = 0x00000200 if os.name == "nt" else 0
+BREAKAWAY = 0x01000000 if os.name == "nt" else 0   # CREATE_BREAKAWAY_FROM_JOB
+
+
+def popen_free(args, **kw):
+    """부모의 작업 묶음(Job object)에서 빠져나와 띄운다 — uv 가상환경의 python.exe(대리 실행 파일)는 자식을
+    '내가 끝나면 같이 끝나는' 묶음에 넣어서, 그걸 거쳐 켠 앱이 아무 기록 없이 꺼질 수 있다. 묶음이 허락하지 않으면 그냥"""
+    flags = kw.pop("creationflags", 0)
+    if BREAKAWAY:
+        try:
+            return subprocess.Popen(args, creationflags=flags | BREAKAWAY, **kw)
+        except OSError:
+            pass
+    return subprocess.Popen(args, creationflags=flags, **kw)
 
 
 def packages(bat=None):
@@ -183,8 +196,8 @@ def start_app(wait=6.0):
     with open(ERR, "a", encoding="utf-8") as err:
         err.write(f"\n==== {time.strftime('%Y-%m-%d %H:%M:%S')} 실행\n")
         err.flush()
-        p = subprocess.Popen([exe, str(BASE / "app.py")], cwd=str(BASE), env=env, stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=err, creationflags=NEW_GROUP | NO_WINDOW)
+        p = popen_free([exe, str(BASE / "app.py")], cwd=str(BASE), env=env, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=err, creationflags=NEW_GROUP | NO_WINDOW)
     t0 = time.time()
     while time.time() - t0 < wait:
         code = p.poll()
@@ -203,8 +216,11 @@ def start_app(wait=6.0):
 
 def spawn():
     """run.bat용: 이 실행기를 창 없이 다시 띄우고 바로 끝낸다 (앱이 켜지는지 지켜보는 동안 run.bat 창이 남지 않게)"""
-    subprocess.Popen([sys.executable, str(BASE / "launch.pyw")], cwd=str(BASE), stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NEW_GROUP | NO_WINDOW)
+    exe = gui_python()[0]                      # 원래 파이썬으로 (대리 실행 파일 python.exe의 작업 묶음을 물려받지 않게) — 실행기는 표준 라이브러리만
+    if not Path(exe).is_file():
+        exe = sys.executable
+    popen_free([exe, str(BASE / "launch.pyw")], cwd=str(BASE), stdin=subprocess.DEVNULL,
+               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NEW_GROUP | NO_WINDOW)
 
 
 def main():

@@ -1970,10 +1970,19 @@ class Api:
         CODETUTOR_QUIET이면 pause(보이지 않는 채로 멈춤)를 건너뛰고, 출력은 data/restart.log에"""
         try:
             py = BASE / ".venv" / "Scripts" / "python.exe"
+            try:                                         # 원래 파이썬 pythonw로 실행기를 (uv 대리 실행 파일 python.exe는 자식을 작업 묶음에 넣는다)
+                home = next((ln.split("=", 1)[1].strip() for ln in (BASE / ".venv" / "pyvenv.cfg").read_text(encoding="utf-8").splitlines()
+                             if ln.split("=", 1)[0].strip().lower() == "home"), "")
+                if home and (Path(home) / "pythonw.exe").is_file():
+                    py = Path(home) / "pythonw.exe"
+            except Exception:
+                pass
             if os.name == "nt" and py.is_file() and (BASE / "launch.pyw").is_file():   # 실행기: 바뀐 패키지만 설치하고 콘솔 없는 원래 파이썬으로 켬
-                subprocess.Popen([str(py), str(BASE / "launch.pyw")], cwd=str(BASE), stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                 creationflags=0x08000000 | 0x00000200)              # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+                kw = dict(cwd=str(BASE), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                try:                                     # 이 앱이 든 작업 묶음(Job)에서 빠져나와 — 이 앱이 끝날 때 새 앱까지 끝나지 않게
+                    subprocess.Popen([str(py), str(BASE / "launch.pyw")], creationflags=0x08000000 | 0x00000200 | 0x01000000, **kw)
+                except OSError:                          # 묶음이 허락하지 않으면 그냥 (CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
+                    subprocess.Popen([str(py), str(BASE / "launch.pyw")], creationflags=0x08000000 | 0x00000200, **kw)
             elif os.name == "nt":
                 with open(DATA / "restart.log", "w", encoding="utf-8") as log:
                     subprocess.Popen(["cmd", "/c", str(BASE / "run.bat")], cwd=str(BASE),

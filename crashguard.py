@@ -48,8 +48,12 @@ def crumb(what):
 
 
 def _crumb_writer():
+    beat = time.time()
     while True:
         time.sleep(1)
+        if time.time() - beat >= 60:                  # 1분마다 '살아 있음' — 갑자기 꺼지면 언제였는지 1분 단위로
+            beat = time.time()
+            crumb("살아 있음")
         if not _state.get("crumb_dirty") or _state["dir"] is None:
             continue
         with _crumb_lock:
@@ -60,6 +64,19 @@ def _crumb_writer():
             os.replace(tmp, _state["dir"] / "last_actions.log")
         except OSError:
             pass
+
+
+def _in_job():
+    """이 프로세스가 작업 묶음(Job object) 안에 있는지 — 묶음을 만든 쪽이 끝나면 같이 끝날 수 있다 ('예'/'아니오'/'?')"""
+    if os.name != "nt":
+        return "-"
+    try:
+        import ctypes
+        b = ctypes.c_int(0)
+        ok = ctypes.windll.kernel32.IsProcessInJob(ctypes.windll.kernel32.GetCurrentProcess(), None, ctypes.byref(b))
+        return ("예" if b.value else "아니오") if ok else "?"
+    except Exception:
+        return "?"
 
 
 def _real_exe():
@@ -131,7 +148,7 @@ def setup(data_dir, app="Code Tutor"):
     _state["file"] = f
     f.write(f"\n{HEADER}{_now()} pid={os.getpid()} python={sys.version.split()[0]} exe={sys.executable}\n"
             f"  실제 실행 파일={_real_exe()} 켠 방법={os.environ.get('CODETUTOR_LAUNCHED_BY') or '직접(run.bat의 pythonw 또는 가상환경 대리 실행 파일)'}"
-            f" 부모 pid={os.getppid() if hasattr(os, 'getppid') else '?'}\n")
+            f" 부모 pid={os.getppid() if hasattr(os, 'getppid') else '?'} 작업 묶음(Job) 안={_in_job()}\n")
     f.flush()
     try:                                                                       # 지난 실행의 마지막 동작은 last_crash가 읽은 뒤 새로
         (d / "last_actions.log").replace(d / "last_actions.prev.log")
