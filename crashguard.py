@@ -47,13 +47,41 @@ def crumb(what):
         _state["crumb_dirty"] = True
 
 
+def _usage():
+    """메모리(작업 집합·커밋)·스레드 수 — 메모리가 계속 늘다 꺼지는지 보려고"""
+    out = [f"스레드 {threading.active_count()}"]
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class PMC(ctypes.Structure):
+                _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD), ("PeakWorkingSetSize", ctypes.c_size_t),
+                            ("WorkingSetSize", ctypes.c_size_t), ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaPagedPoolUsage", ctypes.c_size_t), ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaNonPagedPoolUsage", ctypes.c_size_t), ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+            m = PMC()
+            m.cb = ctypes.sizeof(PMC)
+            k, ps = ctypes.windll.kernel32, ctypes.windll.psapi
+            k.GetCurrentProcess.restype = wintypes.HANDLE
+            ps.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
+            if ps.GetProcessMemoryInfo(k.GetCurrentProcess(), ctypes.byref(m), m.cb):
+                out.insert(0, f"메모리 {m.WorkingSetSize // 1048576}MB (커밋 {m.PagefileUsage // 1048576}MB)")
+        except Exception:
+            pass
+    return " · ".join(out)
+
+
 def _crumb_writer():
-    beat = time.time()
+    beat, beats = time.time(), 0
     while True:
         time.sleep(1)
         if time.time() - beat >= 60:                  # 1분마다 '살아 있음' — 갑자기 꺼지면 언제였는지 1분 단위로
-            beat = time.time()
-            crumb("살아 있음")
+            beat, beats = time.time(), beats + 1
+            u = _usage()
+            crumb(f"살아 있음 · {u}")
+            if beats % 5 == 0:                        # crash.log에도 5분마다 (파일 하나만 봐도 언제까지 살아 있었는지)
+                log(f"살아 있음 · {u}")
         if not _state.get("crumb_dirty") or _state["dir"] is None:
             continue
         with _crumb_lock:
@@ -72,9 +100,13 @@ def _in_job():
         return "-"
     try:
         import ctypes
-        b = ctypes.c_int(0)
-        ok = ctypes.windll.kernel32.IsProcessInJob(ctypes.windll.kernel32.GetCurrentProcess(), None, ctypes.byref(b))
-        return ("예" if b.value else "아니오") if ok else "?"
+        from ctypes import wintypes
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype = wintypes.HANDLE                       # 64비트 핸들 (기본 int면 잘려서 실패했다)
+        k.IsProcessInJob.argtypes = [wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]
+        b = wintypes.BOOL(0)
+        ok = k.IsProcessInJob(k.GetCurrentProcess(), None, ctypes.byref(b))
+        return ("예" if b.value else "아니오") if ok else f"? (오류 {ctypes.GetLastError()})"
     except Exception:
         return "?"
 
