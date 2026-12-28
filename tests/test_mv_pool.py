@@ -283,5 +283,25 @@ class EnvHasTest(unittest.TestCase):
         self.assertFalse(app.Api._env_has(fake, "tensorflow"))           # 없는 환경은 프로세스를 띄우지 않고 건너뜀
 
 
+class StaleTest(unittest.TestCase):
+    def test_new_package_shows_without_restart(self):
+        """창·환경 프로세스를 켜 둔 채 패키지를 깔아도(폴더에 새 모듈) 목록에 나온다"""
+        import os
+        import time
+        d = tempfile.mkdtemp()
+        sys.path.insert(0, d)
+        try:
+            core = modviz.Core()
+            self.assertNotIn("zz_newpkg_cm", [r[0] for r in core.scan()["rows"]])
+            self.assertFalse(core.stale())
+            Path(d, "zz_newpkg_cm.py").write_text("x = 1\n", encoding="utf-8")
+            os.utime(d, ns=(time.time_ns(), os.stat(d).st_mtime_ns + 10**9))   # 시각 해상도가 낮은 파일 시스템 대비
+            self.assertTrue(core.stale())
+            self.assertIn("zz_newpkg_cm", [r[0] for r in core.scan()["rows"]])
+            self.assertFalse(core.stale())
+        finally:
+            sys.path.remove(d)
+
+
 if __name__ == "__main__":
     unittest.main()

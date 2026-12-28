@@ -2238,10 +2238,31 @@ class Core:
             raise KeyError("항목을 찾을 수 없습니다. 모듈을 다시 열어보세요.")
         return m
 
+    @staticmethod
+    def _path_sig():
+        """sys.path 폴더들의 수정 시각 — 패키지를 깔거나 지우면 site-packages 폴더 시각이 바뀐다"""
+        sig = []
+        for d in sys.path:
+            try:
+                sig.append((d, os.stat(d or ".").st_mtime_ns))
+            except OSError:
+                sig.append((d, 0))
+        return tuple(sig)
+
+    def stale(self):
+        """목록을 읽은 뒤 패키지가 설치·삭제됐는지 (창을 켜 둔 채 uv add / pip install 한 경우)"""
+        with self._lock:
+            return self._catalog is not None and getattr(self, "_cat_sig", None) != self._path_sig()
+
     def _catalog_ready(self):
         with self._lock:
+            if self.stale():                      # 환경 프로세스를 재사용하므로 그 사이 설치한 패키지가 안 보이던 것 → 다시 읽음
+                importlib.invalidate_caches()
+                self._catalog = None
             if self._catalog is None:
+                sig = self._path_sig()
                 self._catalog = Catalog()
+                self._cat_sig = sig
             return self._catalog
 
     @staticmethod
@@ -3062,7 +3083,7 @@ class Core:
 SCRIPT_PATH = os.path.abspath(__file__)
 IS_WIN = platform.system() == "Windows"
 CORE_METHODS = {"scan", "load", "children", "detail", "source", "map_data", "inherit",
-                "cheatsheet", "pydoc_text", "ai_prompt", "lookup", "search"}
+                "cheatsheet", "pydoc_text", "ai_prompt", "lookup", "search", "stale"}
 TIMEOUTS = {"load": 300, "scan": 180, "pydoc_text": 180, "children": 180, "search": 180}
 
 
@@ -3546,6 +3567,10 @@ class App:
         d["env"] = self._env_id
         d["warning"] = getattr(self, "_startup_warning", None)
         return d
+
+    @_wrap
+    def stale(self):
+        return self._call("stale")
 
     @_wrap
     def load(self, name, opts=None):
@@ -6830,6 +6855,8 @@ window.mvNavigate = async function (name, member, envChanged) {
   if (envChanged) { await loadEnvs(); await scan(); }
   if (name) await openModuleMember(name, member || null);
 };
+// 창으로 돌아왔을 때 그 사이 패키지를 깔았으면(uv add·pip install) 목록을 다시 읽음
+window.addEventListener("focus", async () => { try { if (booted && S.rows && await call("stale")) { await scan(); toast("설치된 패키지가 바뀌어 목록을 다시 읽었습니다"); } } catch (e) {} });
 async function boot() {
   if (booted) return; booted = true;
   const t = store("modviz-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
