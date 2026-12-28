@@ -1,6 +1,23 @@
-# Code Tutor
+# Code Tutor — 코드를 AI와 대화하며 이해하는 학습 앱
 
-코드와 GX Works2 래더를 AI와 대화하며 이해하는 학습용 리뷰 어시스턴트 (pywebview GUI).
+처음 보는 코드나 PLC 래더(GX Works2)를 열고 질문하면, AI가 **설명하는 줄을 코드에 바로 표시하면서** 답하는 Windows 데스크톱 앱입니다.
+
+![질문에 답하면서 설명하는 줄을 표시하는 화면](docs/chat.png)
+
+긴 설명 대신 코드 위에서 구조를 먼저 볼 수도 있습니다. **해설**을 누르면 줄마다 준비·순회·필터·누적·정렬 같은 역할이 붙고, 아래에 데이터가 흘러가는 순서가 나옵니다.
+
+<img src="docs/explain.png" width="620" alt="코드 위에 역할 태그와 흐름을 붙인 해설 화면">
+
+## AI의 답을 그대로 믿지 않게
+
+배우는 사람은 AI가 틀려도 알아채기 어렵습니다. 그래서 확인할 수 있는 것은 앱이 직접 확인합니다.
+
+- **형식 검사**: AI의 해설을 정해 둔 형식(JSON 스키마)으로 받고, 어긋나면 틀린 곳을 알려 주고 한 번 더 시킵니다. 반복문과 조건문은 앱이 코드에서 직접 찾아 빠뜨린 설명이 없는지 봅니다.
+- **실제 실행**: 결과 예측 문제의 정답은 AI가 아니라 코드를 실행해서 구합니다. AI가 말한 복잡도는 입력 크기를 늘려 가며 실행한 줄 수와 비교합니다.
+- **고치기 전후 비교**: AI가 고친 코드는 같은 입력으로 전후를 실행해, 결과가 다르면 경고합니다. 원본 파일은 사용자가 저장하기 전까지 바꾸지 않습니다.
+- **품질 채점**: 정답을 적어 둔 코드 14개로 해설을 채점하는 도구(`eval_explain.py`)가 있습니다. 프롬프트를 고칠 때 나아졌는지 숫자로 비교합니다.
+
+## 할 수 있는 일
 
 - 코드를 붙여넣거나 파일을 열고, 초급/중급/고급 난이도로 질문
 - AI가 설명하는 부분을 자동으로 하이라이트하고 스크롤, 떨어진 부분은 화면을 나눠 동시에 표시
@@ -14,6 +31,8 @@
 - **퀴즈·결과 예측**: 코드로 문제를 만들어 이해도 확인. 예측 문제의 정답은 실제 실행(파이썬)·시뮬레이션(래더)으로 계산
 - **복습 노트**: 틀린 문제와 저장한 질문을 1일 → 3일 → 7일 … 간격으로 다시 보기
 - **실행 추적**: 파이썬 코드를 한 줄씩 실행하며 변수 값·호출 스택·출력 변화를 보기
+
+AI 코딩 도구(Claude Code)와 함께 만들었습니다. 아래부터는 사용 설명서입니다.
 
 ---
 
@@ -40,11 +59,12 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 ## 2. 설치와 실행
 
 ```powershell
-cd $HOME\Downloads
-Expand-Archive code_tutor.zip -DestinationPath . -Force
+git clone https://github.com/inpusanstation-code/code-tutor.git
 ```
 
-처음에는 `code_tutor` 폴더의 **`run.bat`을 더블클릭**합니다 (설치 진행이 보이도록 터미널 창이 잠깐 뜹니다).
+git이 없으면 GitHub의 **Code → Download ZIP**으로 받아 압축을 풉니다.
+
+처음에는 받은 폴더의 **`run.bat`을 더블클릭**합니다 (설치 진행이 보이도록 터미널 창이 잠깐 뜹니다).
 
 - 설치가 끝나면 **바로가기 `Code Tutor`**가 앱 폴더와 바탕화면에 생깁니다 — **다음부터는 이 바로가기로 켜면 터미널 창이 뜨지 않습니다**
   - 업데이트로 새 패키지가 생기면 바로가기로 켤 때 창 없이 설치합니다 (실패하면 메시지 상자로 알려 줌, 기록은 `data\launch.log`)
@@ -59,14 +79,14 @@ Expand-Archive code_tutor.zip -DestinationPath . -Force
 PowerShell에서 직접 실행하려면:
 
 ```powershell
-cd $HOME\Downloads\code_tutor
+cd code-tutor
 .\run.bat
 ```
 
 창이 안 뜨고 오류를 봐야 할 때 (콘솔에 오류가 그대로 보임):
 
 ```powershell
-cd $HOME\Downloads\code_tutor
+cd code-tutor
 .venv\Scripts\python app.py
 ```
 
@@ -74,9 +94,8 @@ cd $HOME\Downloads\code_tutor
 
 GitHub 저장소(main)에 새 버전이 올라오면 앱이 알아서 확인하고 받습니다. zip을 다시 받아 풀 필요가 없습니다.
 
-1. **🔔** → **GitHub 토큰**에 읽기 전용 토큰을 넣고 **저장** (처음 한 번)
-   - 저장소가 비공개라 필요합니다. GitHub → Settings → Developer settings → **Fine-grained tokens** → Generate new token → Repository access: **code-tutor만** → Permissions: **Contents: Read-only**
-   - 토큰은 Windows 자격 증명 관리자에 저장되고 파일에는 쓰지 않습니다
+1. 따로 설정할 것은 없습니다. 공개 저장소라 토큰 없이 받습니다
+   - GitHub 요청 한도에 걸린다는 안내가 나오면 **🔔** → **GitHub 토큰**에 읽기 전용 토큰을 넣으면 한도가 늘어납니다 (선택). 토큰은 Windows 자격 증명 관리자에 저장되고 파일에는 쓰지 않습니다
 2. 이후에는 앱이 켜져 있는 동안 **30분마다**(설정 가능) 확인합니다
    - 새 버전이 있으면 🔔에 빨간 점이 뜨고, 기본 설정(**자동으로 받아 두기**)이면 뒤에서 바뀐 파일만 받아 둡니다
    - **다시 시작해서 적용**을 누르면 창이 닫혔다가 `run.bat`으로 다시 열리며 적용됩니다 (새 패키지가 있으면 그때 설치). 그냥 앱을 껐다 켜도 됩니다
