@@ -12,6 +12,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def py(code):
+    """새 파이썬으로 실행. 자식의 한글 출력(윈도우 기본 cp949)을 읽다 깨지지 않게 양쪽을 UTF-8로 맞춘다"""
+    return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
+                          encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+
+
 def run(data, body):
     code = textwrap.dedent(f"""
         import sys, threading, time
@@ -19,9 +25,9 @@ def run(data, body):
         import crashguard
         crashguard.setup({str(data)!r})
         info = crashguard.last_crash()
-        print("PREV", bool(info), (info or {{}}).get("start", ""))
+        print("PREV", bool(info), (info or {{}}).get("start", ""), flush=True)   # 충돌하면 쌓아 둔 출력은 사라진다
     """) + textwrap.dedent(body)
-    return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    return py(code)
 
 
 class CrashGuardTest(unittest.TestCase):
@@ -30,22 +36,31 @@ class CrashGuardTest(unittest.TestCase):
 
     def test_native_crash_then_next_run_knows(self):
         r = run(self.data, """
-            t = threading.Thread(target=lambda: time.sleep(5), name="일하는스레드", daemon=True); t.start()
-            import ctypes; ctypes.string_at(0)          # 접근 위반 → 프로세스가 그대로 꺼짐
+            t = threading.Thread(target=lambda: time.sleep(5), name="일하는스레드", daemon=True); t.start(); time.sleep(0.2)
+            import faulthandler
+            faulthandler._read_null()                   # 진짜 접근 위반 → 프로세스가 그 자리에서 꺼짐
+            print("살아 있음")                           # (ctypes.string_at(0)은 윈도우에서 OSError로 바뀌어 꺼지지 않는다)
         """)
         self.assertNotEqual(r.returncode, 0)
+        if os.name == "nt":
+            self.assertEqual(r.returncode & 0xFFFFFFFF, 0xC0000005)            # 파이썬 오류가 아니라 접근 위반으로 꺼졌는지
+        self.assertNotIn("살아 있음", r.stdout)
         self.assertIn("PREV False", r.stdout)                                  # 처음 실행이니 지난 충돌 없음
         log = (self.data / "crash.log").read_text(encoding="utf-8")
-        self.assertIn("Fatal Python error", log)                               # faulthandler가 충돌 순간 기록
-        self.assertIn("string_at", log)
+        self.assertRegex(log, r"Windows fatal exception: access violation|Fatal Python error: Segmentation fault")   # faulthandler가 충돌 순간 기록 (운영체제마다 문구가 다름)
+        self.assertRegex(log, r'File "<string>", line \d+ in <module>')         # 충돌한 자리
+        self.assertRegex(log, r'File "<string>", line \d+ in <lambda>')         # 그때 다른 스레드가 있던 자리
+        self.assertNotIn("처리 안 된 예외", log)
         s = json.loads((self.data / "session.json").read_text(encoding="utf-8"))
         self.assertFalse(s["clean"])
         r2 = run(self.data, """
             import crashguard as cg
+            print("LOG", "access violation" in info["log"] or "Segmentation fault" in info["log"])
             print("AGAIN", cg.last_crash())                                    # 한 번만
             cg.mark_clean()
         """)
         self.assertIn("PREV True", r2.stdout)                                  # 다음 실행이 알아챔
+        self.assertIn("LOG True", r2.stdout)                                   # 화면에 보여 줄 기록에 충돌 내용이 들어 있음
         self.assertIn("AGAIN None", r2.stdout)
         r3 = run(self.data, "pass\n")
         self.assertIn("PREV False", r3.stdout)                                 # 정상 종료한 뒤에는 알림 없음
@@ -65,13 +80,13 @@ class CrashGuardTest(unittest.TestCase):
             pass
         """)
         self.assertIn("PREV True", r2.stdout)
-        r3 = subprocess.run([sys.executable, "-c", textwrap.dedent(f"""
+        r3 = py(textwrap.dedent(f"""
             import sys; sys.path.insert(0, {str(ROOT)!r})
             import crashguard
             crashguard.setup({str(self.data)!r})
             i = crashguard.last_crash()
             print(repr(i))
-        """)], capture_output=True, text=True, timeout=60)
+        """))
         self.assertIn("None", r3.stdout)                                       # r2는 파이썬이 정상적으로 끝남(atexit) → 알림 없음
 
     def test_main_exception_counts_as_crash(self):
@@ -90,10 +105,6 @@ class CrashGuardTest(unittest.TestCase):
             pass
         """)
         self.assertIn("PREV True", r.stdout)
-        out = subprocess.run([sys.executable, "-c", textwrap.dedent(f"""
-            import sys; sys.path.insert(0, {str(ROOT)!r})
-            import crashguard
-        """)], capture_output=True, text=True)
         self.assertTrue((self.data / "last_actions.prev.log").exists())          # 지난 실행의 마지막 동작은 따로 보관
 
     def test_crumb_api_keeps_signature(self):
