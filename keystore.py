@@ -101,7 +101,7 @@ def status(url=""):
     return out
 
 
-# ── 앱 업데이트용 GitHub 토큰 (비공개 저장소 읽기 전용) — AI 키와 같은 자격 증명 관리자, 이름만 따로 ──
+# ── 앱 업데이트용 GitHub 토큰 (선택 — 공개 저장소라 없어도 되고, 넣으면 요청 한도가 늘어남) — AI 키와 같은 자격 증명 관리자, 이름만 따로 ──
 GH_NAME = "codetutor-github"
 GH_ENV = "CODETUTOR_GITHUB_TOKEN"
 

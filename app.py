@@ -1943,21 +1943,16 @@ class Api:
             cfg = load_cfg()
             u = self._updater()
             try:
-                if keystore.github_token() or not u.state().get("needs_token"):
-                    info = u.check()
-                    u._save(needs_token=False)
-                    if info["available"]:
-                        auto = cfg.get("update_auto", "on") == "on" and not info.get("dirty") and info["latest"] not in tried
-                        if auto:
-                            tried.add(info["latest"])
-                            self._js("onUpdate", self.update_apply())
-                        else:
-                            self._js("onUpdate", self._upd_view(info))
-            except updater.UpdateError as e:
-                if "토큰" in str(e):
-                    u._save(needs_token=True)       # 토큰을 넣을 때까지 조용히 (넣으면 update_set_token이 바로 확인)
+                info = u.check()
+                if info["available"]:
+                    auto = cfg.get("update_auto", "on") == "on" and not info.get("dirty") and info["latest"] not in tried
+                    if auto:
+                        tried.add(info["latest"])
+                        self._js("onUpdate", self.update_apply())
+                    else:
+                        self._js("onUpdate", self._upd_view(info))
             except Exception:
-                pass
+                pass                                # 인터넷 끊김·요청 한도 등 — 조용히 넘어가고 다음 주기에 다시 확인
             try:
                 mins = max(5, int(cfg.get("update_interval") or 30))
             except (TypeError, ValueError):

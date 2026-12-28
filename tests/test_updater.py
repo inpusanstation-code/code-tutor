@@ -5,9 +5,12 @@ import json
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
+import urllib.error
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import updater  # noqa: E402
@@ -95,6 +98,78 @@ class ZipModeTest(unittest.TestCase):
             (root / n).mkdir(parents=True)
         self.u._prune_backups()
         self.assertEqual(sorted(d.name for d in root.iterdir()), ["3", "4", "5"])
+
+
+class PublicRepoTest(unittest.TestCase):
+    """공개 저장소: 토큰이 없거나 만료돼도 업데이트를 받는다"""
+    def open_with(self, token, answer):
+        """answer(토큰 헤더 또는 None) → 응답 또는 HTTPError 코드. 보낸 토큰 헤더 목록과 결과(또는 오류 글)를 돌려줌"""
+        sent = []
+
+        def urlopen(req, timeout=None):
+            sent.append(req.get_header("Authorization"))
+            r = answer(sent[-1])
+            if isinstance(r, tuple):
+                raise urllib.error.HTTPError(req.full_url, r[0], "", r[1], None)
+            return r
+        u = updater.Updater(tempfile.mkdtemp(), tempfile.mkdtemp(), lambda: token)
+        with mock.patch.object(updater.urllib.request, "urlopen", urlopen):
+            try:
+                return sent, u._open("https://api.github.com/x")
+            except updater.UpdateError as e:
+                return sent, str(e)
+
+    def test_no_token(self):
+        sent, r = self.open_with("", lambda h: FakeResp(b"ok"))
+        self.assertEqual((sent, r.read()), ([None], b"ok"))
+
+    def test_expired_token_falls_back(self):
+        for code in (401, 403, 404):
+            sent, r = self.open_with("old", lambda h: (code, {}) if h else FakeResp(b"ok"))
+            self.assertEqual((sent, r.read()), (["Bearer old", None], b"ok"))
+
+    def test_good_token_used_once(self):
+        sent, _ = self.open_with("good", lambda h: FakeResp(b"ok"))
+        self.assertEqual(sent, ["Bearer good"])
+
+    def test_messages(self):
+        self.assertIn("한도", self.open_with("", lambda h: (403, {"X-RateLimit-Remaining": "0"}))[1])
+        msg = self.open_with("", lambda h: (404, {}))[1]
+        self.assertIn("404", msg)
+        self.assertNotIn("비공개", msg)
+        self.assertEqual(self.open_with("t", lambda h: (500, {})), (["Bearer t"], "GitHub 응답 오류 500"))
+
+    def test_loop_checks_despite_old_flag_and_errors(self):
+        """예전 판이 남긴 needs_token 표시나 한 번의 실패 때문에 자동 확인이 멈추지 않는다"""
+        import app
+
+        class Stop(BaseException):
+            pass
+        data = Path(tempfile.mkdtemp())
+        (data / "update.json").write_text('{"needs_token": true}', encoding="utf-8")
+        u = updater.Updater(data, data, lambda: "")
+        checks, shown, naps = [], [], []
+
+        def check():
+            checks.append(1)
+            if len(checks) == 1:
+                raise updater.UpdateError("GitHub 토큰 …")
+            return {"available": True, "latest": NEW, "dirty": True}
+        u.check = check
+
+        def sleep(s):
+            naps.append(s)
+            if len(naps) == 3:                       # 시작 20초 → 1번째 확인(실패) → 2번째 확인(새 버전) → 끝
+                raise Stop
+        api = types.SimpleNamespace(_updater=lambda: u, _upd=u, _js=lambda fn, v: shown.append((fn, v)), _upd_view=lambda info: info["latest"])
+        with mock.patch.object(app, "time", types.SimpleNamespace(sleep=sleep)), \
+                mock.patch.object(app, "load_cfg", lambda: {"update_interval": 30}), \
+                mock.patch.object(app.keystore, "github_token", lambda: ""):
+            with self.assertRaises(Stop):
+                app.Api._update_loop(api)
+        self.assertEqual(len(checks), 2)
+        self.assertEqual(shown, [("onUpdate", NEW)])
+        self.assertEqual(naps, [20, 1800, 1800])
 
 
 class GitModeTest(unittest.TestCase):

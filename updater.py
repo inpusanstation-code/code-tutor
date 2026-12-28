@@ -5,7 +5,7 @@
   덮어쓰거나 지우는 파일은 data/update_backup/에 먼저 남긴다 (최근 3번). data/·.venv/는 건드리지 않는다.
   git으로 받은(clone) 폴더면 'git pull --ff-only'.
 - 파이썬 파일은 이미 불러와 있으므로 앱을 다시 시작해야 적용된다 (run.bat으로 다시 시작 → 새 패키지도 설치).
-비공개 저장소라 읽기 전용 GitHub 토큰이 필요하다 (Windows 자격 증명 관리자에 보관, keystore.github_token).
+공개 저장소라 토큰 없이 받는다. 토큰은 선택 — 넣으면 GitHub 요청 한도가 늘어난다 (Windows 자격 증명 관리자에 보관, keystore.github_token).
 표준 라이브러리만 쓴다.
 """
 import io
@@ -94,19 +94,21 @@ class Updater:
 
     # ── GitHub ───────────────────────────────────────────
     def _open(self, url, accept="application/vnd.github+json", timeout=20):
-        req = urllib.request.Request(url, headers={"Accept": accept, "X-GitHub-Api-Version": "2022-11-28",
-                                                   "User-Agent": "CodeTutor-Updater"})
+        headers = {"Accept": accept, "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "CodeTutor-Updater"}
         tok = (self.token_fn() or "").strip()
-        if tok:
-            req.add_header("Authorization", f"Bearer {tok}")
         try:
-            return urllib.request.urlopen(req, timeout=timeout)
+            if tok:
+                try:
+                    return urllib.request.urlopen(urllib.request.Request(url, headers={**headers, "Authorization": f"Bearer {tok}"}), timeout=timeout)
+                except urllib.error.HTTPError as e:
+                    if e.code not in (401, 403, 404):
+                        raise                    # 만료되거나 권한이 없는 토큰이면 → 공개 저장소라 토큰 없이 다시
+            return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout)
         except urllib.error.HTTPError as e:
+            if e.code in (403, 429) and e.headers.get("X-RateLimit-Remaining") == "0":
+                raise UpdateError("GitHub 요청 한도를 넘었습니다 — 잠시 뒤 다시 확인하세요 (토큰을 넣으면 한도가 늘어납니다).") from None
             if e.code in (401, 403, 404):
-                if e.code == 403 and e.headers.get("X-RateLimit-Remaining") == "0":
-                    raise UpdateError("GitHub 요청 한도를 넘었습니다 — 잠시 뒤 다시 확인하세요 (토큰을 넣으면 한도가 늘어납니다).") from None
-                raise UpdateError("GitHub 토큰을 넣어야 업데이트를 받을 수 있습니다 (비공개 저장소)." if not tok else
-                                  f"GitHub에서 읽지 못했습니다 ({e.code}) — 토큰이 맞는지, {REPO} 저장소 읽기 권한(Contents: Read-only)이 있는지 확인하세요.") from None
+                raise UpdateError(f"GitHub에서 {REPO} 저장소를 읽지 못했습니다 ({e.code}) — 잠시 뒤 다시 확인하세요.") from None
             raise UpdateError(f"GitHub 응답 오류 {e.code}") from None
         except urllib.error.URLError as e:
             raise UpdateError(f"GitHub에 연결하지 못했습니다 — 인터넷 연결을 확인하세요 ({e.reason})") from None

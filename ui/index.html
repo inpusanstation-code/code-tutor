@@ -567,7 +567,7 @@ body.trd-drag,body.trd-drag *{cursor:move!important;user-select:none!important}
   <div id="updMsg" class="umsg" hidden></div>
   <div id="updList"></div>
   <hr>
-  <label>GitHub 토큰 <span class="mrow"><input id="updTok" type="password" autocomplete="off" placeholder="github_pat_… (넣으면 저장)" style="flex:1"><button id="updTokSave">저장</button><button id="updTokDel" title="저장한 토큰 지우기">지우기</button></span></label>
+  <label>GitHub 토큰 (선택) <span class="mrow"><input id="updTok" type="password" autocomplete="off" placeholder="github_pat_… (넣으면 저장)" style="flex:1"><button id="updTokSave">저장</button><button id="updTokDel" title="저장한 토큰 지우기">지우기</button></span></label>
   <div class="hint" id="updTokHint"></div>
   <label title="켜 두면 새 버전을 찾았을 때 뒤에서 받아 두고, 앱을 다시 시작하면 적용됩니다. 끄면 알림만 합니다">새 버전이 올라오면 <select id="updAuto"><option value="on">자동으로 받아 두기 (다시 시작하면 적용)</option><option value="off">알림만 (직접 받기)</option></select></label>
   <label>확인 주기 <select id="updEvery"><option value="10">10분마다</option><option value="30">30분마다</option><option value="60">1시간마다</option><option value="180">3시간마다</option></select></label>
@@ -2059,7 +2059,7 @@ function updRender(msg,cls){
   $('#updMsg').hidden=!m; $('#updMsg').textContent=m; $('#updMsg').className='umsg'+(cls?' '+cls:u.error?' bad':u.pending_restart||u.available?' ok':'');
   $('#updList').innerHTML=u.available&&u.commits.length?`<div class="ucl">${u.commits.slice().reverse().map(c=>`<div><code>${esc(c.sha)}</code>${esc(c.msg)}<small>${esc(updDate(c.date))}</small></div>`).join('')}</div>`+(u.dirty?'<div class="hint">⚠ 이 폴더에서 고친 파일이 있어 자동으로 받지 않습니다. [업데이트 받기]는 git이 합칠 수 있을 때만 됩니다.</div>':''):'';
   $('#updGet').hidden=!u.available; $('#updRestart').hidden=!u.pending_restart;
-  const t=u.token||{}; $('#updTokHint').innerHTML=(t.set?`저장됨 (${esc(t.masked)}) · `:'')+`비공개 저장소 <b>${esc(u.repo||'')}</b>를 읽는 토큰 — GitHub → Settings → Developer settings → Fine-grained tokens → 이 저장소만, 권한 Contents: Read-only. Windows 자격 증명 관리자에 저장되고 파일에는 쓰지 않습니다.`+(u.keystore===false?' <span style="color:var(--off)">(keyring이 없어 저장 불가 — run.bat으로 실행)</span>':'');
+  const t=u.token||{}; $('#updTokHint').innerHTML=(t.set?`저장됨 (${esc(t.masked)}) · `:'')+`없어도 업데이트를 받습니다. GitHub 요청 한도에 걸린다는 안내가 나올 때만 넣으세요 — GitHub → Settings → Developer settings → Fine-grained tokens → Public repositories(읽기 전용). Windows 자격 증명 관리자에 저장되고 파일에는 쓰지 않습니다.`+(u.keystore===false?' <span style="color:var(--off)">(keyring이 없어 저장 불가 — run.bat으로 실행)</span>':'');
 }
 async function openUpd(){
   UPD=await A.update_status(); if(!('update_auto' in CFG)) CFG=await A.get_config();
